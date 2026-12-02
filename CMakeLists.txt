@@ -1,19 +1,25 @@
-cmake_minimum_required(VERSION 3.22.1)
-
-project(Gladio C)
-message("Building ${PROJECT_NAME}")
-
-set(CMAKE_VERBOSE_MAKEFILE on)
-set(WARNS "-Wall -Wno-discarded-qualifiers -Wno-unused-function -Wimplicit-function-declaration -Werror=incompatible-pointer-types")
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 ${WARNS} -DGL_GLEXT_PROTOTYPES")
-
-include_directories(include)
-
-add_library(GL SHARED
-            src/main.c
-            src/gl_calls.c
-            src/glx_calls.c
-            src/arrays.c
-            src/ring_buffer.c
-            src/gl_buffer.c
-            src/gl_vao.c)
+cmake_minimum_required(VERSION 3.22)
+project(GladioDirectCore C)
+find_package(Threads REQUIRED)
+find_path(GD_GLES_INCLUDE GLES3/gl32.h REQUIRED)
+find_path(GD_EGL_INCLUDE EGL/egl.h REQUIRED)
+find_path(GD_KHR_INCLUDE KHR/khrplatform.h REQUIRED)
+add_library(gladio_core OBJECT
+    src/arrays.c src/arb_program.c src/attrib_stack.c src/compressed_texture.c
+    src/gl_buffer.c src/gl_formats.c src/gl_framebuffer.c src/gl_query.c
+    src/gl_renderer.c src/gl_texture.c src/gl_vao.c src/shader_converter.c
+    src/shader_material.c src/core.c src/gles_dispatch.c)
+set_target_properties(gladio_core PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+target_compile_features(gladio_core PUBLIC c_std_11)
+target_compile_definitions(gladio_core PRIVATE _GNU_SOURCE)
+target_include_directories(gladio_core PUBLIC include ${GD_GLES_INCLUDE} ${GD_EGL_INCLUDE} ${GD_KHR_INCLUDE})
+target_link_libraries(gladio_core PUBLIC Threads::Threads m)
+target_compile_options(gladio_core PRIVATE -Werror=implicit-function-declaration -Werror=incompatible-pointer-types)
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(dispatch_test tests/dispatch_test.c)
+    target_include_directories(dispatch_test PRIVATE include ${GD_GLES_INCLUDE} ${GD_KHR_INCLUDE})
+    target_link_libraries(dispatch_test PRIVATE gladio_core)
+    target_compile_options(dispatch_test PRIVATE -UNDEBUG)
+    add_test(NAME private_dispatch COMMAND dispatch_test)
+endif()

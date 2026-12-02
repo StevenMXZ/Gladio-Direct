@@ -1,30 +1,27 @@
-#define HEADER_SIZE 6
-
-#define DEBUG_MODE_GL_ERROR (1<<0)
-#define DEBUG_MODE_SHADER_INFO (1<<1)
-#define DEBUG_MODE_TEXTURE_FORMAT (1<<2)
-#define DEBUG_MODE_HANDLE_REQUEST (1<<3)
-#define DEBUG_MODE (0) // FIXME 0=DISABLE or (FIRST | SECOND)
-#define IS_DEBUG_ENABLED(type) ((DEBUG_MODE & type) != 0)
-
-#define GLX_EXT_MAJOR_OPCODE -106
-#define SERVER_RING_BUFFER_SIZE 67108864
-#define CLIENT_RING_BUFFER_SIZE 33554432
-#define THREAD_POOL_NUM_THREADS 4
-#define PIXEL_READ_CACHE_SKIP_FRAMES 3
-#define SKIP_GL_FINISH 1
-#define X11_SERVER_PATH "/data/data/com.winlator/files/rootfs/tmp/.X11-unix/X0"
-
+#ifndef GLADIO_H
+#define GLADIO_H
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <limits.h>
+#include <unistd.h>
+#include <pthread.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl32.h>
+#include <GLES2/gl2ext.h>
+#include "gles_dispatch.h"
+#include "winlator.h"
+#define GL_SERVER 1
+#define DEBUG_MODE 0
+#define IS_DEBUG_ENABLED(type) 0
+#define PIXEL_READ_CACHE_SKIP_FRAMES 0
+#define SKIP_GL_FINISH 0
 #define GL_STRING_VERSION "3.3"
 #define GL_STRING_RENDERER "Gladio"
 #define GL_STRING_SHADING_LANGUAGE_VERSION "3.30"
-
-#include "winlator.h"
-
-#ifdef __ANDROID__
-#define GL_SERVER 1
-#endif
-
 #define MAX_LIGHTS 4
 #define MAX_TEXTURES 8
 #define MAX_TEXTURE_TARGETS 4
@@ -36,149 +33,15 @@
 #define MAX_GENERIC_VERTEX_ATTRIBS 16
 #define VERTEX_ATTRIB_COUNT (MIN_VERTEX_ATTRIBS + MAX_TEXTURES + MAX_GENERIC_VERTEX_ATTRIBS)
 
-#define GL_SEND_CHECKED(requestCode, outputBuffer, bufferSize, ...) \
-    do { \
-        if (!gl_send(currentGLContext->serverRing, requestCode, outputBuffer, bufferSize)) { \
-            GL_CALL_UNLOCK(); \
-            return __VA_OPT__(GL_FALSE); \
-        } \
-    } \
-    while (0)
 
-#define GL_RECV_CHECKED(...) \
-    do { \
-        if (!gl_recv(currentGLContext->clientRing, NULL, &inputBuffer)) { \
-            GL_CALL_UNLOCK(); \
-            return __VA_OPT__(GL_FALSE); \
-        } \
-    } \
-    while (0)
-
-#ifndef GLADIO_H
-#define GLADIO_H
-
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <stdbool.h>
-#include <unistd.h>
-#include <pthread.h>
-
-#include "request_codes.h"
-#include "socket_utils.h"
+typedef struct GLClientState GLClientState;
+typedef struct GLRenderer GLRenderer;
+typedef struct ShaderMaterial ShaderMaterial;
 #include "arrays.h"
-#include "ring_buffer.h"
 #include "image_utils.h"
 #include "texture_utils.h"
 #include "time_utils.h"
 #include "string_utils.h"
-#include "events.h"
-
-typedef struct GLClientState GLClientState;
-
-#ifdef GL_SERVER
-
-#include <jni.h>
-#include <android/log.h>
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
-
-#define GL_GLEXT_PROTOTYPES 1
-#include <GLES2/gl2.h>
-#include <GLES2/gl2ext.h>
-#include <GLES3/gl3.h>
-#include <GLES3/gl31.h>
-#include <GLES3/gl32.h>
-#include <GLES3/gl3ext.h>
-
-typedef struct GLRenderer GLRenderer;
-typedef struct GLContext GLContext;
-typedef struct ShaderMaterial ShaderMaterial;
-
-typedef struct JMethods {
-    JavaVM* jvm;
-    JNIEnv* env;
-    jobject obj;
-    jmethodID getWindowSize;
-    jmethodID clearWindowContent;
-    jmethodID updateWindowContent;
-    jmethodID getGLXContextPtr;
-} JMethods;
-
-#else // GL_SERVER
-#include "GL/gl.h"
-#include "GL/glext.h"
-#include "GL/glx.h"
-#include "gl_dsa.h"
-#endif
-
-static inline bool gl_send(RingBuffer* ring, short requestCode, void* data, int size) {
-    char header[HEADER_SIZE];
-    *(short*)(header + 0) = requestCode;
-    *(int*)(header + 2) = size;
-
-    bool result = RingBuffer_write(ring, header, HEADER_SIZE);
-    if (!result) return false;
-
-    if (size > 0) {
-        result = RingBuffer_write(ring, data, size);
-        if (!result) return false;
-    }
-    return true;
-}
-
-static inline bool gl_recv(RingBuffer* ring, short* outRequestCode, ArrayBuffer* data) {
-    char header[HEADER_SIZE] = {0};
-    bool result = RingBuffer_read(ring, header, HEADER_SIZE);
-    if (!result) return false;
-
-    if (outRequestCode != NULL) *outRequestCode = *(short*)(header + 0);
-    int size = *(int*)(header + 2);
-
-    ArrayBuffer_rewind(data);
-
-    if (size > 0) {
-        ENSURE_ARRAY_CAPACITY(size, data->capacity, data->buffer, 1);
-        result = RingBuffer_read(ring, data->buffer, size);
-        if (!result) return false;
-        data->size = size;
-    }
-    return true;
-}
-
-static inline bool glx_send(int fd, char opcode, void* data, int size) {
-    char header[4];
-    header[0] = GLX_EXT_MAJOR_OPCODE;
-    header[1] = opcode;
-    *(short*)(header + 2) = size / 4 + 1;
-
-    bool result = sock_write(fd, header, 4) == 4;
-    if (!result) return false;
-
-    if (size > 0) {
-        result = sock_write(fd, data, size) == size;
-        if (!result) return false;
-    }
-    return true;
-}
-
-static inline bool glx_recv(int fd, ArrayBuffer* data) {
-    char header[8] = {0};
-    bool result = sock_read(fd, header, sizeof(header)) == sizeof(header);
-    if (!result) return false;
-    int replyLength = *(int*)(header + 4);
-
-    int size = 24 + replyLength * 4;
-    ArrayBuffer_rewind(data);
-
-    ENSURE_ARRAY_CAPACITY(size, data->capacity, data->buffer, 1);
-    result = sock_read(fd, data->buffer, size) == size;
-    if (!result || header[0] != 1) return false;
-
-    data->size = size;
-    return true;
-}
-
 static inline int getGLCallParamsCount(GLenum pname, bool* isColor) {
     if (isColor) *isColor = false;
     switch (pname) {
