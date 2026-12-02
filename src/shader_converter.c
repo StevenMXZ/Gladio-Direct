@@ -673,7 +673,9 @@ static char* implicitConvertIntToFloat(ShaderCode* shaderCode, char* line) {
         for (i = subwords.size-1; i >= 0; i--) {
             Subword* subword = subwords.elements[i];
             subword->word = implicitConvertIntToFloat(shaderCode, subword->word);
+            char* oldLine = line;
             line = substr_replace(subword->word, subword->start, subword->end, line);
+            free(oldLine);
             free(subword->word);
         }
         ArrayList_free(&subwords, true);
@@ -1015,7 +1017,9 @@ static char* implicitConvertFunctionParams(ShaderCode* shaderCode, char* line) {
         for (i = subwords.size-1; i >= 0; i--) {
             Subword* subword = subwords.elements[i];
             subword->word = implicitConvertFunctionParams(shaderCode, subword->word);
+            char* oldLine = line;
             line = substr_replace(subword->word, subword->start, subword->end, line);
+            free(oldLine);
             free(subword->word);
         }
         ArrayList_free(&subwords, true);
@@ -1467,13 +1471,7 @@ static void injectBuiltinVariables(ShaderProgram* program, ShaderObject* shader)
     }
 }
 
-static void destroyShaderObject(GLClientState* clientState, ShaderObject* shader) {
-    if (!shader) return;
-    for (int i = 0; i < clientState->programs->size; i++) {
-        ShaderProgram* program = clientState->programs->entries[i].value;
-        ArrayList_remove(&program->attachedShaders, shader);
-    }
-
+static void clearShaderCode(ShaderObject* shader) {
     for (int i = 0; i < shader->code.functions.size; i++) {
         ShaderFunction* function = shader->code.functions.elements[i];
         IntArray_clear(&function->paramTypes);
@@ -1499,33 +1497,95 @@ static void destroyShaderObject(GLClientState* clientState, ShaderObject* shader
     ArrayMap_free(&shader->code.variables, false, false);
     ArrayMap_free(&shader->code.definedMacros, true, true);
     ArrayList_free(&shader->code.lines, true);
+    memset(&shader->code, 0, sizeof(shader->code));
+}
+
+static void destroyShaderObject(GLClientState* clientState, ShaderObject* shader) {
+    if (!shader) return;
+    for (int i = 0; i < clientState->programs->size; i++) {
+        ShaderProgram* program = clientState->programs->entries[i].value;
+        ArrayList_remove(&program->attachedShaders, shader);
+    }
+
+    clearShaderCode(shader);
+    free(shader->source);
+    free(shader->compiledSource);
     free(shader);
 }
 
 static void destroyShaderProgram(ShaderProgram* program) {
     if (!program) return;
     SparseArray_free(&program->fragDataLocations, true);
+    ArrayList_free(&program->attachedShaders, false);
     free(program);
 }
 
-void ShaderConverter_setShaderSource(GLuint shaderId, GLsizei count, ArrayBuffer* inputBuffer) {
+bool ShaderConverter_setShaderSource(GLuint shaderId, GLsizei count, const GLchar* const* strings, const GLint* lengths) {
+    if (count < 0 || (count && !strings)) return false;
+    size_t total = 0;
+    for (int i = 0; i < count; ++i) {
+        if (!strings[i]) return false;
+        size_t n = lengths && lengths[i] >= 0 ? (size_t)lengths[i] : strlen(strings[i]);
+        if (n > INT_MAX - total) return false;
+        total += n;
+    }
+    char* source = malloc(total + 1);
+    if (!source) return false;
+    size_t offset = 0;
+    for (int i = 0; i < count; ++i) {
+        size_t n = lengths && lengths[i] >= 0 ? (size_t)lengths[i] : strlen(strings[i]);
+        memcpy(source + offset, strings[i], n); offset += n;
+    }
+    source[total] = 0;
     GLX_CONTEXT_LOCK();
     ShaderObject* shader = SparseArray_get(currentRenderer->clientState.shaders, shaderId);
-    if (!shader) {
-        GLX_CONTEXT_UNLOCK();
-        return;
+    if (shader) { free(shader->source); shader->source = source; }
+    else free(source);
+    GLX_CONTEXT_UNLOCK();
+    return shader != NULL;
+}
+/* Injection uses source-line boundaries. Keep braces of compact function
+   bodies on distinct lines without changing comments or preprocessor text. */
+static char* splitShaderBlocks(const char* source) {
+    size_t size = strlen(source);
+    if (size > (SIZE_MAX - 1) / 3) return NULL;
+    char* result = malloc(size * 3 + 1);
+    if (!result) return NULL;
+    size_t out = 0;
+    bool lineComment = false, blockComment = false, directive = false, lineStart = true;
+    for (size_t i = 0; i < size; ++i) {
+        char c = source[i], next = source[i+1];
+        if (lineStart && c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+            directive = c == '#'; lineStart = false;
+        }
+        if (!directive && !lineComment && !blockComment && c == '/' && next == '/') lineComment = true;
+        if (!directive && !lineComment && !blockComment && c == '/' && next == '*') {
+            blockComment = true; result[out++] = c; result[out++] = source[++i]; continue;
+        }
+        if (blockComment && c == '*' && next == '/') {
+            result[out++] = c; result[out++] = source[++i]; blockComment = false; continue;
+        }
+        if (!directive && !lineComment && !blockComment && c == '}') {
+            if (out && result[out-1] != '\n') result[out++] = '\n';
+        }
+        result[out++] = c;
+        if (!directive && !lineComment && !blockComment && c == '{' && next != '\n') result[out++] = '\n';
+        if (c == '\n') {
+            lineComment = false;
+            if (!directive || !i || source[i-1] != '\\') { directive = false; lineStart = true; }
+        }
     }
+    result[out] = 0;
+    return result;
+}
 
-    for (int i = 0; i < count; i++) {
-        int size = ArrayBuffer_getInt(inputBuffer);
-        char* code = ArrayBuffer_getBytes(inputBuffer, size);
-
-        iterateShaderSource(shader, code, size);
-    }
-
+static void parseCompiledSource(ShaderObject* shader) {
+    clearShaderCode(shader);
+    char* source = splitShaderBlocks(shader->compiledSource ? shader->compiledSource : "");
+    iterateShaderSource(shader, source, strlen(source));
+    free(source);
     removeReservedBuiltinNames(shader);
     injectVariableDecorations(shader);
-    GLX_CONTEXT_UNLOCK();
 }
 
 void ShaderConverter_getShaderSource(ShaderObject* shader, ArrayBuffer* outSource) {
@@ -1540,6 +1600,7 @@ void ShaderConverter_getShaderSource(ShaderObject* shader, ArrayBuffer* outSourc
 GLuint ShaderConverter_createShader(GLenum type) {
     GLX_CONTEXT_LOCK();
     GLuint shaderId = glCreateShader(type);
+    if (!shaderId) { GLX_CONTEXT_UNLOCK(); return 0; }
     ShaderObject* shaderObject = calloc(1, sizeof(ShaderObject));
     shaderObject->id = shaderId;
     shaderObject->type = type;
@@ -1584,7 +1645,8 @@ void ShaderConverter_deleteProgram(GLuint programId) {
     if (program) {
         while (program->attachedShaders.size > 0) {
             ShaderObject* shader = ArrayList_removeAt(&program->attachedShaders, 0);
-            if (shader->deleted) {
+            if (shader->attached) --shader->attached;
+            if (shader->deleted && !shader->attached) {
                 glDeleteShader(shader->id);
                 SparseArray_remove(currentRenderer->clientState.shaders, shader->id);
                 destroyShaderObject(&currentRenderer->clientState, shader);
@@ -1602,6 +1664,7 @@ void ShaderConverter_deleteProgram(GLuint programId) {
 GLuint ShaderConverter_createProgram() {
     GLX_CONTEXT_LOCK();
     GLuint programId = glCreateProgram();
+    if (!programId) { GLX_CONTEXT_UNLOCK(); return 0; }
     ShaderProgram* program = calloc(1, sizeof(ShaderProgram));
     program->id = programId;
     for (int i = 0; i < sizeof(program->location); i += sizeof(GLint)) *(GLint*)((char*)&program->location + i) = -1;
@@ -1617,7 +1680,7 @@ void ShaderConverter_attachShader(GLuint programId, GLuint shaderId) {
     ShaderObject* shader = SparseArray_get(currentRenderer->clientState.shaders, shaderId);
 
     if (program && shader && ArrayList_indexOf(&program->attachedShaders, shader) == -1) {
-        shader->attached = true;
+        ++shader->attached;
         ArrayList_add(&program->attachedShaders, shader);
     }
     GLX_CONTEXT_UNLOCK();
@@ -1628,10 +1691,10 @@ void ShaderConverter_detachShader(GLuint programId, GLuint shaderId) {
     ShaderProgram* program = SparseArray_get(currentRenderer->clientState.programs, programId);
     ShaderObject* shader = SparseArray_get(currentRenderer->clientState.shaders, shaderId);
 
-    if (program && shader) {
-        shader->attached = false;
+    if (program && shader && ArrayList_indexOf(&program->attachedShaders, shader) >= 0) {
+        if (shader->attached) --shader->attached;
         ArrayList_remove(&program->attachedShaders, shader);
-        if (shader->deleted) {
+        if (shader->deleted && !shader->attached) {
             glDeleteShader(shader->id);
             SparseArray_remove(currentRenderer->clientState.shaders, shader->id);
             destroyShaderObject(&currentRenderer->clientState, shader);
@@ -1650,11 +1713,16 @@ static void compileShaderObject(ShaderProgram* program, ShaderObject* shader) {
 
     glShaderSource(shader->id, 1, (const GLchar* const*)&shaderSource.buffer, NULL);
     glCompileShader(shader->id);
-    ArrayBuffer_free(&shaderSource);
-
     GLint compileStatus;
     glGetShaderiv(shader->id, GL_COMPILE_STATUS, &compileStatus);
     shader->compileStatus = compileStatus ? COMPILE_STATUS_SUCCESS : COMPILE_STATUS_ERROR;
+    if (!compileStatus) {
+        char log[2048] = {0};
+        glGetShaderInfoLog(shader->id, sizeof(log), NULL, log);
+        println("gladio: shader %u compile failed: %s", shader->id, log);
+        if (getenv("GLADIO_SHADER_DEBUG")) println("gladio: translated shader %u:\n%s", shader->id, shaderSource.buffer);
+    }
+    ArrayBuffer_free(&shaderSource);
 
 #if IS_DEBUG_ENABLED(DEBUG_MODE_SHADER_INFO)
     if (!compileStatus) {
@@ -1664,6 +1732,22 @@ static void compileShaderObject(ShaderProgram* program, ShaderObject* shader) {
         exit(1);
     }
 #endif
+}
+
+void ShaderConverter_compileShader(GLuint shaderId) {
+    GLX_CONTEXT_LOCK();
+    ShaderObject* shader = SparseArray_get(currentRenderer->clientState.shaders, shaderId);
+    if (shader) {
+        char* source = strdup(shader->source ? shader->source : "");
+        if (source) {
+            free(shader->compiledSource); shader->compiledSource = source;
+            parseCompiledSource(shader);
+            ShaderProgram standalone = {0};
+            injectBuiltinVariables(&standalone, shader);
+            compileShaderObject(&standalone, shader);
+        }
+    }
+    GLX_CONTEXT_UNLOCK();
 }
 
 static ShaderFunction* findOriginFunction(ShaderFunction* targetFunction, ArrayList* functions) {
@@ -1791,15 +1875,27 @@ void ShaderConverter_linkProgram(GLuint programId) {
         return;
     }
 
-    for (int i = 0; i < program->attachedShaders.size; i++) {
+    GLint attachedCount = 0;
+    glGetProgramiv(programId, GL_ATTACHED_SHADERS, &attachedCount);
+    GLuint* attached = attachedCount > 0 ? malloc(attachedCount * sizeof(GLuint)) : NULL;
+    if (attached) {
+        glGetAttachedShaders(programId, attachedCount, NULL, attached);
+        for (int i = 0; i < attachedCount; ++i) glDetachShader(programId, attached[i]);
+        free(attached);
+    }
+    /* Start each link from the last compiled source, never from already
+       injected code or a new source that has not been compiled yet. */
+    for (int i = 0; i < program->attachedShaders.size; ++i) {
         ShaderObject* shader = program->attachedShaders.elements[i];
-
-        if (shader->compileStatus == COMPILE_STATUS_PENDING && countMainFunctions(shader) > 0) {
+        if (shader->compileStatus == COMPILE_STATUS_SUCCESS) parseCompiledSource(shader);
+    }
+    for (int i = 0; i < program->attachedShaders.size; ++i) {
+        ShaderObject* shader = program->attachedShaders.elements[i];
+        if (shader->compileStatus == COMPILE_STATUS_SUCCESS && countMainFunctions(shader) > 0) {
             mergeSeparateShaders(program, shader);
             injectBuiltinVariables(program, shader);
             compileShaderObject(program, shader);
         }
-
         if (shader->compileStatus == COMPILE_STATUS_SUCCESS) glAttachShader(programId, shader->id);
     }
 
@@ -1817,6 +1913,9 @@ void ShaderConverter_getShaderiv(GLuint shaderId, GLenum pname, GLint* params) {
     }
 
     switch (pname) {
+        case GL_SHADER_SOURCE_LENGTH:
+            *params = shader->source ? strlen(shader->source) + 1 : 0;
+            break;
         case GL_SHADER_TYPE:
             *params = shader->type;
             break;
@@ -1824,7 +1923,7 @@ void ShaderConverter_getShaderiv(GLuint shaderId, GLenum pname, GLint* params) {
             *params = shader->deleted;
             break;
         case GL_COMPILE_STATUS:
-            *params = shader->compileStatus != COMPILE_STATUS_ERROR ? GL_TRUE : GL_FALSE;
+            *params = shader->compileStatus == COMPILE_STATUS_SUCCESS ? GL_TRUE : GL_FALSE;
             break;
         case GL_INFO_LOG_LENGTH:
             glGetShaderiv(shaderId, pname, params);

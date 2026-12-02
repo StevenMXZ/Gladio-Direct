@@ -3,8 +3,10 @@
 This is the first implementation stage of a single `libGL.so.1` for Ludashi.
 The translation core builds as position-independent **objects**, so it can be
 linked into that library without installing a separate `gladiorenderer.so`.
-It does not yet export desktop OpenGL/GLX or present windows; it is not an
-installable graphics driver. The app's existing drivers are unchanged.
+It now also links into an experimental **single `libGL.so.1`** with private
+EGL/GLES dispatch, local pbuffer contexts and an initial desktop OpenGL frontend.
+There is no window presentation or GLX context/drawable implementation yet;
+this is not an installable game driver. The app's existing drivers are unchanged.
 
 ## Sources and adaptations
 
@@ -34,6 +36,28 @@ Local adaptations:
   could return stale data after drawing again within the same frame.
 - The legacy light attenuation copy uses the attenuation array's size,
   fixing a four-byte overread/overwrite.
+- The direct runtime requires GLES 3.2 because the upstream converter generates
+  GLSL ES 3.20. Contexts use TLS ownership, reject simultaneous binding on another
+  thread, defer destruction while current, and retain shared metadata until the
+  final context is destroyed. `gd_runtime_shutdown` releases EGL after the final
+  context; it refuses shutdown while contexts still exist.
+- The initial OpenGL frontend exports immediate-mode drawing, matrix/state
+  calls, shader/program calls and selected queries. `glXGetProcAddress[ARB]`
+  resolves only functions in this library, never untranslated host functions.
+  The reported 2.1 string is experimental, not a conformance claim: many 2.1
+  entry points, client arrays, textures and buffer APIs remain unimplemented.
+- Shader sources use typed pointers/lengths directly, with no serialized request
+  buffer. Compilation now runs immediately and returns the driver's real status
+  and log. Source replacement and relinking rebuild translation from the correct
+  compiled source, preserving the source/compile distinction. Shader attachment
+  counts protect a deleted shader used by multiple programs.
+- Compact function bodies are split at braces before line-based injection;
+  previously a one-line `main()` could put alpha-test code outside the function.
+  Comments and preprocessor directives are preserved by that normalization.
+- `GLADIO_SHADER_DEBUG=1` prints translated source on a compile failure. Driver
+  compile errors are logged without terminating the application.
+- Host sanitizer tests also caught and fixed unaligned material-hash writes,
+  shader-parser/material leaks and matrix-stack cleanup.
 - No desktop extensions are advertised by the core's temporary catalogue.
   Context/version/extension negotiation belongs to the pending GLX frontend.
 
@@ -55,15 +79,32 @@ GLES call sites. Tests check atomic dispatch failure/retry, driver readback
 after changing contents within one frame, and staging-buffer allocation.
 They link every core object, catching missing internal dependencies.
 
+To exercise real rendering through the library's **public symbols** with host
+Mesa, configure with `-DGLADIO_GPU_TESTS=ON` and install `libegl-mesa0` and
+`libgl1-mesa-dri`. CTest sets `EGL_PLATFORM=surfaceless` and
+`LIBGL_ALWAYS_SOFTWARE=1`. These tests draw/read back an immediate-mode triangle
+and a translated desktop GLSL program, check a failed compile's status/log,
+source lengths, source replacement, relinking and shared context lifetimes.
+All three tests pass with ASan/UBSan and leak detection enabled.
+
+`GLADIO_EGL_LIBRARY` and `GLADIO_GLES_LIBRARY` select explicit host libraries.
+Defaults on Android are `/system/lib64/libEGL.so` and
+`/system/lib64/libGLESv2.so`; on Linux they are `libEGL.so.1` and
+`libGLESv2.so.2`. GLES entry points may also resolve via the explicitly loaded
+EGL library's `eglGetProcAddress`. Android builds still require testing in the
+actual Wine runtime/ABI; the successful host build is x86-64 Linux.
+The exported `gd_context_*` helpers in `include/direct.h` are development APIs,
+not a substitute for GLX. Current limitations include deletion of a bound
+program (rejected until deferred deletion is implemented), incomplete GL error
+validation and no per-context capability negotiation.
+
 ## Remaining integration
 
-1. Implement local GL/GLX entry points with TLS current-context state,
-   shared-object lifetime and private EGL dispatch. Replace the original
-   client's serialized command calls with typed calls into this core.
-2. Reuse the Lorica presentation approach from
-   `Innersargento/Winlator-Ludashi`, branch `5.0`. That branch packages Lorica
-   in `assets/graphics_driver/opengl_lorica.tzst`; its Java driver setup uses
-   system EGL/GLES. Its packaged binary is a reference, not source to link.
+1. Complete the desktop OpenGL frontend (arrays, textures/buffers, remaining
+   entry points and GL error semantics) and implement GLX contexts/drawables,
+   including separate draw/read surfaces and deferred program deletion.
+2. Implement presentation directly for Ludashi, without depending on Lorica.
+   The current pbuffer runtime is an offscreen rendering path, not an AHB path.
 3. Implement AHB/EGLImage default framebuffers and the Ludashi-specific DRI3
    handle-socket handshake, Present events, buffer release and resize.
    Reuse `upstream2`'s existing server importer in `native_extensions.cpp`.

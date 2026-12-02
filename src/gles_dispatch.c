@@ -11,8 +11,10 @@ PFNGLBINDBUFFERPROC gd_glBindBuffer;
 PFNGLBINDFRAMEBUFFERPROC gd_glBindFramebuffer;
 PFNGLBINDRENDERBUFFERPROC gd_glBindRenderbuffer;
 PFNGLBINDTEXTUREPROC gd_glBindTexture;
+PFNGLBLENDEQUATIONPROC gd_glBlendEquation;
 PFNGLBLENDFUNCPROC gd_glBlendFunc;
 PFNGLBUFFERDATAPROC gd_glBufferData;
+PFNGLCLEARPROC gd_glClear;
 PFNGLCLEARCOLORPROC gd_glClearColor;
 PFNGLCLEARDEPTHFPROC gd_glClearDepthf;
 PFNGLCLEARSTENCILPROC gd_glClearStencil;
@@ -20,6 +22,7 @@ PFNGLCOLORMASKPROC gd_glColorMask;
 PFNGLCOMPILESHADERPROC gd_glCompileShader;
 PFNGLCREATEPROGRAMPROC gd_glCreateProgram;
 PFNGLCREATESHADERPROC gd_glCreateShader;
+PFNGLCULLFACEPROC gd_glCullFace;
 PFNGLDELETEBUFFERSPROC gd_glDeleteBuffers;
 PFNGLDELETEFRAMEBUFFERSPROC gd_glDeleteFramebuffers;
 PFNGLDELETEPROGRAMPROC gd_glDeleteProgram;
@@ -29,6 +32,7 @@ PFNGLDELETETEXTURESPROC gd_glDeleteTextures;
 PFNGLDEPTHFUNCPROC gd_glDepthFunc;
 PFNGLDEPTHMASKPROC gd_glDepthMask;
 PFNGLDEPTHRANGEFPROC gd_glDepthRangef;
+PFNGLDETACHSHADERPROC gd_glDetachShader;
 PFNGLDISABLEPROC gd_glDisable;
 PFNGLDISABLEVERTEXATTRIBARRAYPROC gd_glDisableVertexAttribArray;
 PFNGLDISABLEIPROC gd_glDisablei;
@@ -39,15 +43,19 @@ PFNGLENABLEPROC gd_glEnable;
 PFNGLENABLEVERTEXATTRIBARRAYPROC gd_glEnableVertexAttribArray;
 PFNGLENABLEIPROC gd_glEnablei;
 PFNGLENDQUERYPROC gd_glEndQuery;
+PFNGLFINISHPROC gd_glFinish;
 PFNGLFLUSHPROC gd_glFlush;
 PFNGLFRAMEBUFFERRENDERBUFFERPROC gd_glFramebufferRenderbuffer;
 PFNGLFRAMEBUFFERTEXTURE2DPROC gd_glFramebufferTexture2D;
+PFNGLFRONTFACEPROC gd_glFrontFace;
 PFNGLGENBUFFERSPROC gd_glGenBuffers;
 PFNGLGENFRAMEBUFFERSPROC gd_glGenFramebuffers;
 PFNGLGENQUERIESPROC gd_glGenQueries;
 PFNGLGENTEXTURESPROC gd_glGenTextures;
+PFNGLGETATTACHEDSHADERSPROC gd_glGetAttachedShaders;
 PFNGLGETATTRIBLOCATIONPROC gd_glGetAttribLocation;
 PFNGLGETBOOLEANVPROC gd_glGetBooleanv;
+PFNGLGETERRORPROC gd_glGetError;
 PFNGLGETFLOATVPROC gd_glGetFloatv;
 PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC gd_glGetFramebufferAttachmentParameteriv;
 PFNGLGETINTEGERVPROC gd_glGetIntegerv;
@@ -61,6 +69,7 @@ PFNGLGETSHADERIVPROC gd_glGetShaderiv;
 PFNGLGETTEXPARAMETERFVPROC gd_glGetTexParameterfv;
 PFNGLGETTEXPARAMETERIVPROC gd_glGetTexParameteriv;
 PFNGLGETUNIFORMLOCATIONPROC gd_glGetUniformLocation;
+PFNGLLINEWIDTHPROC gd_glLineWidth;
 PFNGLLINKPROGRAMPROC gd_glLinkProgram;
 PFNGLMAPBUFFERRANGEPROC gd_glMapBufferRange;
 PFNGLPIXELSTOREIPROC gd_glPixelStorei;
@@ -84,6 +93,7 @@ PFNGLUNIFORM2FVPROC gd_glUniform2fv;
 PFNGLUNIFORM2IPROC gd_glUniform2i;
 PFNGLUNIFORM2IVPROC gd_glUniform2iv;
 PFNGLUNIFORM3FVPROC gd_glUniform3fv;
+PFNGLUNIFORM4FPROC gd_glUniform4f;
 PFNGLUNIFORM4FVPROC gd_glUniform4fv;
 PFNGLUNIFORM4IPROC gd_glUniform4i;
 PFNGLUNIFORM4IVPROC gd_glUniform4iv;
@@ -113,10 +123,14 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glBindRenderbuffer) { if (missing) *missing = "glBindRenderbuffer"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLBINDTEXTUREPROC p_glBindTexture = (PFNGLBINDTEXTUREPROC)resolver("glBindTexture", user);
     if (!p_glBindTexture) { if (missing) *missing = "glBindTexture"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLBLENDEQUATIONPROC p_glBlendEquation = (PFNGLBLENDEQUATIONPROC)resolver("glBlendEquation", user);
+    if (!p_glBlendEquation) { if (missing) *missing = "glBlendEquation"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLBLENDFUNCPROC p_glBlendFunc = (PFNGLBLENDFUNCPROC)resolver("glBlendFunc", user);
     if (!p_glBlendFunc) { if (missing) *missing = "glBlendFunc"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLBUFFERDATAPROC p_glBufferData = (PFNGLBUFFERDATAPROC)resolver("glBufferData", user);
     if (!p_glBufferData) { if (missing) *missing = "glBufferData"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLCLEARPROC p_glClear = (PFNGLCLEARPROC)resolver("glClear", user);
+    if (!p_glClear) { if (missing) *missing = "glClear"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLCLEARCOLORPROC p_glClearColor = (PFNGLCLEARCOLORPROC)resolver("glClearColor", user);
     if (!p_glClearColor) { if (missing) *missing = "glClearColor"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLCLEARDEPTHFPROC p_glClearDepthf = (PFNGLCLEARDEPTHFPROC)resolver("glClearDepthf", user);
@@ -131,6 +145,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glCreateProgram) { if (missing) *missing = "glCreateProgram"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLCREATESHADERPROC p_glCreateShader = (PFNGLCREATESHADERPROC)resolver("glCreateShader", user);
     if (!p_glCreateShader) { if (missing) *missing = "glCreateShader"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLCULLFACEPROC p_glCullFace = (PFNGLCULLFACEPROC)resolver("glCullFace", user);
+    if (!p_glCullFace) { if (missing) *missing = "glCullFace"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLDELETEBUFFERSPROC p_glDeleteBuffers = (PFNGLDELETEBUFFERSPROC)resolver("glDeleteBuffers", user);
     if (!p_glDeleteBuffers) { if (missing) *missing = "glDeleteBuffers"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLDELETEFRAMEBUFFERSPROC p_glDeleteFramebuffers = (PFNGLDELETEFRAMEBUFFERSPROC)resolver("glDeleteFramebuffers", user);
@@ -149,6 +165,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glDepthMask) { if (missing) *missing = "glDepthMask"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLDEPTHRANGEFPROC p_glDepthRangef = (PFNGLDEPTHRANGEFPROC)resolver("glDepthRangef", user);
     if (!p_glDepthRangef) { if (missing) *missing = "glDepthRangef"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLDETACHSHADERPROC p_glDetachShader = (PFNGLDETACHSHADERPROC)resolver("glDetachShader", user);
+    if (!p_glDetachShader) { if (missing) *missing = "glDetachShader"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLDISABLEPROC p_glDisable = (PFNGLDISABLEPROC)resolver("glDisable", user);
     if (!p_glDisable) { if (missing) *missing = "glDisable"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLDISABLEVERTEXATTRIBARRAYPROC p_glDisableVertexAttribArray = (PFNGLDISABLEVERTEXATTRIBARRAYPROC)resolver("glDisableVertexAttribArray", user);
@@ -169,12 +187,16 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glEnablei) { if (missing) *missing = "glEnablei"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLENDQUERYPROC p_glEndQuery = (PFNGLENDQUERYPROC)resolver("glEndQuery", user);
     if (!p_glEndQuery) { if (missing) *missing = "glEndQuery"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLFINISHPROC p_glFinish = (PFNGLFINISHPROC)resolver("glFinish", user);
+    if (!p_glFinish) { if (missing) *missing = "glFinish"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLFLUSHPROC p_glFlush = (PFNGLFLUSHPROC)resolver("glFlush", user);
     if (!p_glFlush) { if (missing) *missing = "glFlush"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLFRAMEBUFFERRENDERBUFFERPROC p_glFramebufferRenderbuffer = (PFNGLFRAMEBUFFERRENDERBUFFERPROC)resolver("glFramebufferRenderbuffer", user);
     if (!p_glFramebufferRenderbuffer) { if (missing) *missing = "glFramebufferRenderbuffer"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLFRAMEBUFFERTEXTURE2DPROC p_glFramebufferTexture2D = (PFNGLFRAMEBUFFERTEXTURE2DPROC)resolver("glFramebufferTexture2D", user);
     if (!p_glFramebufferTexture2D) { if (missing) *missing = "glFramebufferTexture2D"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLFRONTFACEPROC p_glFrontFace = (PFNGLFRONTFACEPROC)resolver("glFrontFace", user);
+    if (!p_glFrontFace) { if (missing) *missing = "glFrontFace"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGENBUFFERSPROC p_glGenBuffers = (PFNGLGENBUFFERSPROC)resolver("glGenBuffers", user);
     if (!p_glGenBuffers) { if (missing) *missing = "glGenBuffers"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGENFRAMEBUFFERSPROC p_glGenFramebuffers = (PFNGLGENFRAMEBUFFERSPROC)resolver("glGenFramebuffers", user);
@@ -183,10 +205,14 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glGenQueries) { if (missing) *missing = "glGenQueries"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGENTEXTURESPROC p_glGenTextures = (PFNGLGENTEXTURESPROC)resolver("glGenTextures", user);
     if (!p_glGenTextures) { if (missing) *missing = "glGenTextures"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLGETATTACHEDSHADERSPROC p_glGetAttachedShaders = (PFNGLGETATTACHEDSHADERSPROC)resolver("glGetAttachedShaders", user);
+    if (!p_glGetAttachedShaders) { if (missing) *missing = "glGetAttachedShaders"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETATTRIBLOCATIONPROC p_glGetAttribLocation = (PFNGLGETATTRIBLOCATIONPROC)resolver("glGetAttribLocation", user);
     if (!p_glGetAttribLocation) { if (missing) *missing = "glGetAttribLocation"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETBOOLEANVPROC p_glGetBooleanv = (PFNGLGETBOOLEANVPROC)resolver("glGetBooleanv", user);
     if (!p_glGetBooleanv) { if (missing) *missing = "glGetBooleanv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLGETERRORPROC p_glGetError = (PFNGLGETERRORPROC)resolver("glGetError", user);
+    if (!p_glGetError) { if (missing) *missing = "glGetError"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETFLOATVPROC p_glGetFloatv = (PFNGLGETFLOATVPROC)resolver("glGetFloatv", user);
     if (!p_glGetFloatv) { if (missing) *missing = "glGetFloatv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC p_glGetFramebufferAttachmentParameteriv = (PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC)resolver("glGetFramebufferAttachmentParameteriv", user);
@@ -213,6 +239,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glGetTexParameteriv) { if (missing) *missing = "glGetTexParameteriv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETUNIFORMLOCATIONPROC p_glGetUniformLocation = (PFNGLGETUNIFORMLOCATIONPROC)resolver("glGetUniformLocation", user);
     if (!p_glGetUniformLocation) { if (missing) *missing = "glGetUniformLocation"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLLINEWIDTHPROC p_glLineWidth = (PFNGLLINEWIDTHPROC)resolver("glLineWidth", user);
+    if (!p_glLineWidth) { if (missing) *missing = "glLineWidth"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLLINKPROGRAMPROC p_glLinkProgram = (PFNGLLINKPROGRAMPROC)resolver("glLinkProgram", user);
     if (!p_glLinkProgram) { if (missing) *missing = "glLinkProgram"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLMAPBUFFERRANGEPROC p_glMapBufferRange = (PFNGLMAPBUFFERRANGEPROC)resolver("glMapBufferRange", user);
@@ -259,6 +287,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glUniform2iv) { if (missing) *missing = "glUniform2iv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLUNIFORM3FVPROC p_glUniform3fv = (PFNGLUNIFORM3FVPROC)resolver("glUniform3fv", user);
     if (!p_glUniform3fv) { if (missing) *missing = "glUniform3fv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLUNIFORM4FPROC p_glUniform4f = (PFNGLUNIFORM4FPROC)resolver("glUniform4f", user);
+    if (!p_glUniform4f) { if (missing) *missing = "glUniform4f"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLUNIFORM4FVPROC p_glUniform4fv = (PFNGLUNIFORM4FVPROC)resolver("glUniform4fv", user);
     if (!p_glUniform4fv) { if (missing) *missing = "glUniform4fv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLUNIFORM4IPROC p_glUniform4i = (PFNGLUNIFORM4IPROC)resolver("glUniform4i", user);
@@ -286,8 +316,10 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glBindFramebuffer = p_glBindFramebuffer;
     gd_glBindRenderbuffer = p_glBindRenderbuffer;
     gd_glBindTexture = p_glBindTexture;
+    gd_glBlendEquation = p_glBlendEquation;
     gd_glBlendFunc = p_glBlendFunc;
     gd_glBufferData = p_glBufferData;
+    gd_glClear = p_glClear;
     gd_glClearColor = p_glClearColor;
     gd_glClearDepthf = p_glClearDepthf;
     gd_glClearStencil = p_glClearStencil;
@@ -295,6 +327,7 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glCompileShader = p_glCompileShader;
     gd_glCreateProgram = p_glCreateProgram;
     gd_glCreateShader = p_glCreateShader;
+    gd_glCullFace = p_glCullFace;
     gd_glDeleteBuffers = p_glDeleteBuffers;
     gd_glDeleteFramebuffers = p_glDeleteFramebuffers;
     gd_glDeleteProgram = p_glDeleteProgram;
@@ -304,6 +337,7 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glDepthFunc = p_glDepthFunc;
     gd_glDepthMask = p_glDepthMask;
     gd_glDepthRangef = p_glDepthRangef;
+    gd_glDetachShader = p_glDetachShader;
     gd_glDisable = p_glDisable;
     gd_glDisableVertexAttribArray = p_glDisableVertexAttribArray;
     gd_glDisablei = p_glDisablei;
@@ -314,15 +348,19 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glEnableVertexAttribArray = p_glEnableVertexAttribArray;
     gd_glEnablei = p_glEnablei;
     gd_glEndQuery = p_glEndQuery;
+    gd_glFinish = p_glFinish;
     gd_glFlush = p_glFlush;
     gd_glFramebufferRenderbuffer = p_glFramebufferRenderbuffer;
     gd_glFramebufferTexture2D = p_glFramebufferTexture2D;
+    gd_glFrontFace = p_glFrontFace;
     gd_glGenBuffers = p_glGenBuffers;
     gd_glGenFramebuffers = p_glGenFramebuffers;
     gd_glGenQueries = p_glGenQueries;
     gd_glGenTextures = p_glGenTextures;
+    gd_glGetAttachedShaders = p_glGetAttachedShaders;
     gd_glGetAttribLocation = p_glGetAttribLocation;
     gd_glGetBooleanv = p_glGetBooleanv;
+    gd_glGetError = p_glGetError;
     gd_glGetFloatv = p_glGetFloatv;
     gd_glGetFramebufferAttachmentParameteriv = p_glGetFramebufferAttachmentParameteriv;
     gd_glGetIntegerv = p_glGetIntegerv;
@@ -336,6 +374,7 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glGetTexParameterfv = p_glGetTexParameterfv;
     gd_glGetTexParameteriv = p_glGetTexParameteriv;
     gd_glGetUniformLocation = p_glGetUniformLocation;
+    gd_glLineWidth = p_glLineWidth;
     gd_glLinkProgram = p_glLinkProgram;
     gd_glMapBufferRange = p_glMapBufferRange;
     gd_glPixelStorei = p_glPixelStorei;
@@ -359,6 +398,7 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glUniform2i = p_glUniform2i;
     gd_glUniform2iv = p_glUniform2iv;
     gd_glUniform3fv = p_glUniform3fv;
+    gd_glUniform4f = p_glUniform4f;
     gd_glUniform4fv = p_glUniform4fv;
     gd_glUniform4i = p_glUniform4i;
     gd_glUniform4iv = p_glUniform4iv;

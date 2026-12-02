@@ -51,7 +51,9 @@ typedef struct ShaderObject {
     GLuint id;
     GLenum type;
     ShaderCode code;
-    bool attached;
+    unsigned attached;
+    char* source;
+    char* compiledSource;
     bool deleted;
     char compileStatus;
 } ShaderObject;
@@ -74,7 +76,8 @@ typedef struct ShaderProgram {
     } location;
 } ShaderProgram;
 
-extern void ShaderConverter_setShaderSource(GLuint shaderId, GLsizei count, ArrayBuffer* inputBuffer);
+extern bool ShaderConverter_setShaderSource(GLuint shaderId, GLsizei count, const GLchar* const* strings, const GLint* lengths);
+extern void ShaderConverter_compileShader(GLuint shaderId);
 extern void ShaderConverter_getShaderSource(ShaderObject* shader, ArrayBuffer* outSource);
 extern GLuint ShaderConverter_createShader(GLenum type);
 extern ShaderObject* ShaderConverter_getShader(GLuint shaderId);

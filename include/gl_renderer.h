@@ -132,6 +132,7 @@ typedef struct GLState {
 
 typedef struct GLRenderer {
     int contextId;
+    GLenum apiError;
     short displaySize[2];
     GLuint displayBuffer;
     GLuint bufferIds[VERTEX_ATTRIB_COUNT+1];

@@ -78,9 +78,11 @@ extern void ShaderMaterial_updatePointUniforms(ShaderMaterial* material, GLRende
 extern void ShaderMaterial_updateUniforms(ShaderMaterial* material, GLRenderer* renderer, MaterialOptions* options);
 
 static inline uint32_t generateMaterialHash(MaterialOptions* options) {
-    const char key[] = {0, 0, 0, 0, '-', 0, 0, 0, 0, '-', INT2CHR(options->lighting), '-', INT2CHR(options->alphaTest), '-', INT2CHR(options->fog), '-', INT2CHR(options->pointSprite), '-', INT2CHR(options->transformVertex), '-', INT2CHR(options->numTextures)};
-    *(int*)(key+0) = options->vertexProgram ? options->vertexProgram->id : 0;
-    *(int*)(key+5) = options->fragmentProgram ? options->fragmentProgram->id : 0;
+    char key[] = {0, 0, 0, 0, '-', 0, 0, 0, 0, '-', INT2CHR(options->lighting), '-', INT2CHR(options->alphaTest), '-', INT2CHR(options->fog), '-', INT2CHR(options->pointSprite), '-', INT2CHR(options->transformVertex), '-', INT2CHR(options->numTextures)};
+    int vertex = options->vertexProgram ? options->vertexProgram->id : 0;
+    int fragment = options->fragmentProgram ? options->fragmentProgram->id : 0;
+    memcpy(key, &vertex, sizeof(vertex));
+    memcpy(key + 5, &fragment, sizeof(fragment));
     return fnv1aHash32(key, sizeof(key));
 }
 

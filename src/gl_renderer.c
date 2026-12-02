@@ -873,6 +873,8 @@ void GLRenderer_destroy(GLRenderer* renderer) {
         ArrayBuffer_free(&renderer->geometry.texCoords[i]);
     }
 
+    for (int i = 0; i < 3; ++i) ArrayList_free(&renderer->matrixStack[i], true);
+    ArrayList_free(&renderer->attribStacks, true);
     ArrayDeque_free(&renderer->meshes, true);
 
     if (renderer->raster) {

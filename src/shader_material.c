@@ -514,7 +514,7 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
     ShaderMaterial* material = calloc(1, sizeof(ShaderMaterial));
 
     char* vertexShader = strjoin('\n', 2, getVertexShaderHead(), options->vertexProgram ? options->vertexProgram->shaderCode : getVertexShaderBody());
-    char* fragmentShader = strjoin('\n', 2, getFragmentShaderHead(), strdup(options->fragmentProgram ? options->fragmentProgram->shaderCode : getFragmentShaderBody()));
+    char* fragmentShader = strjoin('\n', 2, getFragmentShaderHead(), options->fragmentProgram ? options->fragmentProgram->shaderCode : getFragmentShaderBody());
 
     vertexShader = defineShaderOptions(GL_VERTEX_SHADER, vertexShader, options);
     fragmentShader = defineShaderOptions(GL_FRAGMENT_SHADER, fragmentShader, options);
@@ -582,6 +582,7 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
 void ShaderMaterial_destroy(ShaderMaterial* material) {
     if (!material) return;
     glDeleteProgram(material->program);
+    free(material);
 }
 
 static void setLightUniforms(GLRenderer* renderer, ShaderMaterial* material) {
