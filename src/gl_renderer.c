@@ -122,10 +122,10 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
 
     glGenBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
     const char* stream=getenv("GLADIO_LEGACY_STREAM");
-    renderer->streamDisabled=stream&&!strcmp(stream,"0");
+    renderer->streamDisabled=!stream||strcmp(stream,"1")!=0;
     const char* profile=getenv("GLADIO_PROFILE");
     renderer->profile.enabled=profile&&!strcmp(profile,"1");
-    if(renderer->profile.enabled)println("GladioContext path=stream-v2 gles=%s gpu=%s",glGetString(GL_VERSION),glGetString(GL_RENDERER));
+    if(renderer->profile.enabled)println("GladioContext path=stream-v3 upload=%s gles=%s gpu=%s",renderer->streamDisabled?"payload-orphan":"append",glGetString(GL_VERSION),glGetString(GL_RENDERER));
 
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -164,8 +164,19 @@ static size_t reserve_stream(GLRenderer *r, GLenum target, unsigned slot, size_t
 }
 size_t GLRenderer_stream(GLRenderer *r, GLenum target, unsigned slot, size_t bytes, const void *data) {
     uint64_t start = gd_profile_start(&r->profile);
-    size_t offset = reserve_stream(r, target, slot, bytes);
-    glBufferSubData(target, offset, bytes, data);
+    size_t offset;
+    if(r->streamDisabled){
+        /* One allocation with its payload avoids updating storage already in use.
+           Adreno can stall even for disjoint glBufferSubData ranges. */
+        glBindBuffer(target,r->bufferIds[slot]);
+        glBufferData(target,bytes,data,GL_STREAM_DRAW);
+        r->streamCapacity[slot]=r->streamOffset[slot]=0;
+        if(r->profile.enabled)++r->profile.orphans;
+        offset=0;
+    }else{
+        offset=reserve_stream(r,target,slot,bytes);
+        glBufferSubData(target,offset,bytes,data);
+    }
     gd_profile_end(&r->profile, GD_STREAM, start, bytes);
     return offset;
 }
@@ -656,43 +667,41 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     if (total) {
         // Reserve the entire draw before uploading: wrapping between separate
         // attribute blocks must not orphan an earlier block of the same draw.
-        if (compact && total > 4u * 1024u * 1024u) {
+        if ((compact || (r->streamDisabled && groupCount > 1)) && total > 4u * 1024u * 1024u) {
             restore_legacy_bindings(r);
             return reject_legacy(r, GD_BOUNDS);
         }
-        uint64_t start = gd_profile_start(&r->profile);
-        if (compact && r->vertexScratchSize < total) {
-            void *next = realloc(r->vertexScratch, total);
-            if (!next) {
-                restore_legacy_bindings(r);
-                return reject_legacy(r, GD_BOUNDS);
-            }
-            r->vertexScratch = next;
-            r->vertexScratchSize = total;
+        bool packed=compact||(r->streamDisabled&&groupCount>1);
+        if(packed&&r->vertexScratchSize<total){
+            void* next=realloc(r->vertexScratch,total);
+            if(!next){restore_legacy_bindings(r);return reject_legacy(r,GD_BOUNDS);}
+            r->vertexScratch=next;r->vertexScratchSize=total;
         }
-        size_t base = reserve_stream(r, GL_ARRAY_BUFFER, 1, total);
-        for (unsigned g = 0; g < groupCount; g++) {
-            size_t offset = base + groups[g].offset;
-            if (compact) {
-                unsigned bytes = legacy_component_size(type);
-                for (int v = 0; v < count; v++) {
-                    uint32_t index = 0;
-                    memcpy(&index, (const unsigned char *)sourceIndices + (size_t)v * bytes, bytes);
-                    memcpy(r->vertexScratch + groups[g].offset + (size_t)v * groups[g].stride,
-                           (const void *)(groups[g].low + (uint64_t)index * groups[g].stride),
-                           groups[g].high - groups[g].low);
+        if(packed)for(unsigned g=0;g<groupCount;g++){
+            if(compact){
+                unsigned bytes=legacy_component_size(type);
+                for(int v=0;v<count;v++){
+                    uint32_t index=0;memcpy(&index,(const unsigned char*)sourceIndices+(size_t)v*bytes,bytes);
+                    memcpy(r->vertexScratch+groups[g].offset+(size_t)v*groups[g].stride,
+                        (const void*)(groups[g].low+(uint64_t)index*groups[g].stride),groups[g].high-groups[g].low);
                 }
-            } else
-                glBufferSubData(GL_ARRAY_BUFFER, offset, groups[g].bytes,
-                                (const void *)(groups[g].low + begin * groups[g].stride));
-            for (unsigned j = 0; j < GENERIC_VERTEX_ARRAY_INDEX; j++)
-                if (groups[g].mask & (1u << j))
-                    pointers[j] =
-                        (const void *)(uintptr_t)(offset + (uintptr_t)arrays[j].pointer - groups[g].low);
+            }else memcpy(r->vertexScratch+groups[g].offset,
+                (const void*)(groups[g].low+begin*groups[g].stride),groups[g].bytes);
         }
-        if (compact)
-            glBufferSubData(GL_ARRAY_BUFFER, base, total, r->vertexScratch);
-        gd_profile_end(&r->profile, GD_STREAM, start, total);
+        size_t base;
+        if(packed)base=GLRenderer_stream(r,GL_ARRAY_BUFFER,1,total,r->vertexScratch);
+        else if(r->streamDisabled)base=GLRenderer_stream(r,GL_ARRAY_BUFFER,1,total,
+            (const void*)(groups[0].low+begin*groups[0].stride));
+        else{
+            uint64_t start=gd_profile_start(&r->profile);
+            base=reserve_stream(r,GL_ARRAY_BUFFER,1,total);
+            for(unsigned g=0;g<groupCount;g++)glBufferSubData(GL_ARRAY_BUFFER,base+groups[g].offset,
+                groups[g].bytes,(const void*)(groups[g].low+begin*groups[g].stride));
+            gd_profile_end(&r->profile,GD_STREAM,start,total);
+        }
+        for(unsigned g=0;g<groupCount;g++)for(unsigned j=0;j<GENERIC_VERTEX_ARRAY_INDEX;j++)
+            if(groups[g].mask&(1u<<j))pointers[j]=(const void*)(uintptr_t)(base+groups[g].offset+
+                (uintptr_t)arrays[j].pointer-groups[g].low);
     }
     GLuint arrayBinding = UINT32_MAX;
     for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {

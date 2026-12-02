@@ -196,7 +196,9 @@ second; active sources and their children retain the same counter.
 Producer profiling now includes `GladioCost`, `GladioFallback`,
 `GladioFrameGap`, `GladioMissingProc` and observed driver errors. These separate
 submission, upload, shader compilation and explicit `glFinish` costs from swap
-CPU time. `GLADIO_LEGACY_STREAM=0` disables append streaming for comparison.
+CPU time. The default uses a single payload-bearing `glBufferData` per streamed block.
+`GLADIO_LEGACY_STREAM=1` enables the experimental append/SubData path for comparison;
+`0` explicitly selects the default payload-orphan path.
 See [game performance rework](docs/game-performance-rework.md) for the reviewed
 rollback, synthetic benchmarks, test coverage and outstanding device validation.
 

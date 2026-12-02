@@ -136,7 +136,10 @@ GLXContext glXCreateContextAttribsARB(Display* dpy,GLXFBConfig config,GLXContext
     c=calloc(1,sizeof(*c));if(!c)goto out;
     c->backend=gd_context_create(1,1,shared?shared->backend:NULL);if(!c->backend){free(c);c=NULL;goto out;}
     c->token=gd_context_id(c->backend);c->display=d;c->config=config;c->major=major;c->minor=minor;c->profile=profile;c->flags=flags;c->next=contexts;contexts=c;
-out:pthread_mutex_unlock(&mutex);return c;
+out:
+    {const char* p=getenv("GLADIO_PROFILE");if(p&&!strcmp(p,"1"))
+        println("GladioContextRequest version=%d.%d profile=%d accepted=%d",major,minor,profile,c!=NULL);}
+    pthread_mutex_unlock(&mutex);return c;
 }
 GLXContext glXCreateNewContext(Display* dpy,GLXFBConfig config,int type,GLXContext shared,Bool direct){
     if(type!=GLX_RGBA_TYPE)return NULL;return glXCreateContextAttribsARB(dpy,config,shared,direct,NULL);
