@@ -37,6 +37,40 @@ API(void,glPointParameterfv,(GLenum pname,const GLfloat* p)){if(gd_api_state_cha
 API(void,glPointParameterf,(GLenum pname,GLfloat p)){if(pname==GL_POINT_DISTANCE_ATTENUATION){gd_api_error(GL_INVALID_ENUM);return;}api_glPointParameterfv(pname,&p);}
 API(void,glLoadMatrixd,(const GLdouble* p)){if(gd_api_state_change()){float* m=GLRenderer_getCurrentMatrix(currentRenderer);for(int i=0;i<16;i++)m[i]=p[i];}}
 API(void,glMultMatrixd,(const GLdouble* p)){if(gd_api_state_change()){float m[16];for(int i=0;i<16;i++)m[i]=p[i];float* current=GLRenderer_getCurrentMatrix(currentRenderer);mat4_multiply(current,current,m);}}
+/* Desktop transpose entry points use the same column-major matrix stack. */
+#define TRANSPOSE_MATRIX(NAME, TYPE, MULTIPLY) \
+API(void, NAME, (const TYPE* p)) { \
+    if (!gd_api_state_change()) return; \
+    float m[16]; \
+    for (int i=0;i<4;++i) for (int j=0;j<4;++j) m[4*i+j]=p[4*j+i]; \
+    float* current=GLRenderer_getCurrentMatrix(currentRenderer); \
+    if (MULTIPLY) mat4_multiply(current,current,m); else memcpy(current,m,sizeof(m)); \
+}
+TRANSPOSE_MATRIX(glLoadTransposeMatrixf, GLfloat, 0)
+TRANSPOSE_MATRIX(glLoadTransposeMatrixd, GLdouble, 0)
+TRANSPOSE_MATRIX(glMultTransposeMatrixf, GLfloat, 1)
+TRANSPOSE_MATRIX(glMultTransposeMatrixd, GLdouble, 1)
+#undef TRANSPOSE_MATRIX
+
+API(void,glPointParameteriv,(GLenum pname,const GLint* p)){
+    if(!gd_api_state_change())return;
+    if(pname==GL_POINT_SPRITE_COORD_ORIGIN){
+        if(p[0]!=GL_LOWER_LEFT&&p[0]!=GL_UPPER_LEFT){gd_api_error(GL_INVALID_VALUE);return;}
+        currentRenderer->state.point.spriteCoordOrigin=p[0];
+        return;
+    }
+    if(pname!=GL_POINT_SIZE_MIN&&pname!=GL_POINT_SIZE_MAX&&pname!=GL_POINT_FADE_THRESHOLD_SIZE&&pname!=GL_POINT_DISTANCE_ATTENUATION){
+        gd_api_error(GL_INVALID_ENUM);return;
+    }
+    GLfloat f[3]={p[0],0,0};
+    if(pname==GL_POINT_DISTANCE_ATTENUATION){f[1]=p[1];f[2]=p[2];}
+    else if(p[0]<0){gd_api_error(GL_INVALID_VALUE);return;}
+    GLRenderer_setPointParams(currentRenderer,pname,f);
+}
+API(void,glPointParameteri,(GLenum pname,GLint p)){
+    if(pname==GL_POINT_DISTANCE_ATTENUATION){gd_api_error(GL_INVALID_ENUM);return;}
+    api_glPointParameteriv(pname,&p);
+}
 API(void,glFrustum,(GLdouble l,GLdouble r,GLdouble b,GLdouble t,GLdouble n,GLdouble f)){
     if(!gd_api_state_change())return;if(l==r||b==t||n==f||n<=0||f<=0){gd_api_error(GL_INVALID_VALUE);return;}
     float m[16];mat4_frustum(m,l,r,b,t,n,f);float* current=GLRenderer_getCurrentMatrix(currentRenderer);mat4_multiply(current,current,m);

@@ -36,6 +36,12 @@ int main(int argc,char** argv){
     matrix_mode(0x1700);load_identity();translate(4,0,0);color(0,0,0,1);clear(GL_COLOR_BUFFER_BIT);
     draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,0,0);
     load_identity();draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0);assert(!error());
+    void (*load_transpose)(const GLfloat*)=dlsym(gl,"glLoadTransposeMatrixf");
+    assert(load_transpose);
+    const GLfloat row_major[]={1,0,0,4,0,1,0,0,0,0,1,0,0,0,0,1};
+    load_transpose(row_major);color(0,0,0,1);clear(GL_COLOR_BUFFER_BIT);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,0,0);
+    load_identity();draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0);assert(!error());
     void (*begin)(GLenum)=dlsym(gl,"glBegin");
     void (*end)(void)=dlsym(gl,"glEnd");
     void (*array_element)(GLint)=dlsym(gl,"glArrayElementEXT");
