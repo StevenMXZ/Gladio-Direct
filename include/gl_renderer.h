@@ -136,6 +136,7 @@ typedef struct GLRenderer {
     int apiMajor,apiMinor,apiProfile,apiFlags;
     bool hostAnisotropy;
     uint8_t hostS3TC;
+    uint8_t loggedBCNative, loggedBCEmulated, loggedPresentation;
     char versionString[64],glslString[16];
     GLfloat genericValues[MAX_GENERIC_VERTEX_ATTRIBS][4];
     GLuint genericIntegers[MAX_GENERIC_VERTEX_ATTRIBS][4];

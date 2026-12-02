@@ -541,10 +541,16 @@ out:pthread_mutex_unlock(&runtime_mutex);return ok;
 
 /* X pixmaps are top-left oriented; GLES attachment storage is bottom-left.
    Keep logical back/front contents unflipped and export a separate AHB image. */
+static void log_presentation(GDContext* c,bool direct){
+    unsigned bit=direct?1:2;
+    if(c->renderer.loggedPresentation&bit)return;
+    c->renderer.loggedPresentation|=bit;
+    println("Gladio: Presentation - %s (context %u, %dx%d)",direct?"Direct RGBA (no blit)":"RGBA + Y-flip blit",(unsigned)c->renderer.contextId,c->draw->width,c->draw->height);
+}
 int gd_context_prepare_present(void){
     pthread_mutex_lock(&runtime_mutex);GDContext* c=gd_context_current();int ok=0;
     if(!c||!c->draw)goto out;
-    if(c->draw->direct){ok=1;goto out;}
+    if(c->draw->direct){log_presentation(c,true);ok=1;goto out;}
     if(!c->draw->image){ok=1;goto out;} /* Host wire test has no AHB import. */
     GDView* v=view(c,c->draw);if(!v)goto out;
     GLint draw,read;glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
@@ -553,7 +559,7 @@ int gd_context_prepare_present(void){
     int w=c->draw->width,h=c->draw->height;
     glBlitFramebuffer(0,0,w,h,0,h,w,0,GL_COLOR_BUFFER_BIT,GL_NEAREST);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
-    if(scissor)glEnable(GL_SCISSOR_TEST);ok=1;
+    if(scissor)glEnable(GL_SCISSOR_TEST);log_presentation(c,false);ok=1;
 out:pthread_mutex_unlock(&runtime_mutex);return ok;
 }
 

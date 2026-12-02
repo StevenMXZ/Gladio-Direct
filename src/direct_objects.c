@@ -104,6 +104,17 @@ static bool native_s3tc(GLenum format){
     return format>=0x83f0&&format<=0x83f3&&(currentRenderer->hostS3TC&(1u<<(format-0x83f0)));
 }
 static bool upload_ok(void){GLenum error=glGetError();if(error){gd_api_error(error);return false;}return true;}
+/* Log actual texture data uploads once per format/path/context. */
+static void log_bc_upload(GLenum format,bool native){
+    if(format<0x83f0||format>0x83f3)return;
+    unsigned index=format-0x83f0,bit=1u<<index;
+    uint8_t* seen=native?&currentRenderer->loggedBCNative:&currentRenderer->loggedBCEmulated;
+    if(*seen&bit)return;
+    if(!native&&!upload_ok())return;
+    *seen|=bit;
+    static const char* names[]={"BC1/DXT1 RGB","BC1/DXT1 RGBA","BC2/DXT3","BC3/DXT5"};
+    println("Gladio: %s - %s (context %u)",names[index],native?"Native":"Emulated (CPU)",(unsigned)currentRenderer->contextId);
+}
 static bool compressed_bounds(GLsizei w,GLsizei h,GLsizei size,GLenum format,const void* data){
     if(w<=0||h<=0||w>16384||h>16384||size!=getCompressedImageSize(format,w,h,0)){gd_api_error(GL_INVALID_VALUE);return false;}
     GLBuffer* pbo=GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER);
@@ -142,12 +153,15 @@ API(void,glCompressedTexImage2D,(GLenum target,GLint level,GLenum internal,GLsiz
         if(!upload_ok())return;
         GDBCLevel* entry=gd_bc_define(t,native,level,internal,w,h,true);
         if(!entry||(has_data&&!gd_bc_update(entry,0,0,w,h,data,pbo)))gd_api_error(GL_OUT_OF_MEMORY);
+        if(has_data)log_bc_upload(internal,true);
         texture_size(target,level,internal,w,h);return;
     }
     void* rgba=has_data?decode_blocks(internal,w,h,size,data):NULL;
     if(has_data&&!rgba)return;GLint saved[5];unpack_dense(saved,false);
     glTexImage2D(parseTexTarget(target),level,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
-    unpack_dense(saved,true);free(rgba);gd_bc_define(t,native,level,internal,w,h,false);texture_size(target,level,internal,w,h);
+    unpack_dense(saved,true);free(rgba);
+    if(has_data)log_bc_upload(internal,false);
+    gd_bc_define(t,native,level,internal,w,h,false);texture_size(target,level,internal,w,h);
 }
 API(void,glCompressedTexSubImage2D,(GLenum target,GLint level,GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLsizei size,const void* data)){
     if(!gd_api_state_change())return;
@@ -162,13 +176,14 @@ API(void,glCompressedTexSubImage2D,(GLenum target,GLint level,GLint x,GLint y,GL
         if(!pbo&&!data){gd_api_error(GL_INVALID_OPERATION);return;}
         upload_ok();glCompressedTexSubImage2D(native,level,x,y,w,h,format,size,data);
         if(!upload_ok())return;
+        log_bc_upload(format,true);
         if(!gd_bc_update(entry,x,y,w,h,data,pbo))gd_api_error(GL_INVALID_OPERATION);
         return;
     }
     void* rgba=decode_blocks(format,w,h,size,data);if(!rgba)return;
     GLint saved[5];unpack_dense(saved,false);
     glTexSubImage2D(parseTexTarget(target),level,x,y,w,h,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
-    unpack_dense(saved,true);free(rgba);
+    unpack_dense(saved,true);free(rgba);log_bc_upload(format,false);
 }
 API(void,glGenerateMipmap,(GLenum target)){
     if(!gd_api_state_change())return;
