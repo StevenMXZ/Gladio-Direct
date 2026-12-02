@@ -1,7 +1,7 @@
 #include "direct_api.h"
 #include <limits.h>
 static GLVertexAttrib* attribute(unsigned index){return index<VERTEX_ATTRIB_COUNT?&currentRenderer->clientState.vao->attribs[index]:NULL;}
-static int type_size(GLenum t){switch(t){case GL_BYTE:case GL_UNSIGNED_BYTE:return 1;case GL_SHORT:case GL_UNSIGNED_SHORT:case GL_HALF_FLOAT:return 2;case GL_INT:case GL_UNSIGNED_INT:case GL_FLOAT:return 4;case GL_DOUBLE:return 8;default:return 0;}}
+static int type_size(GLenum t){switch(t){case GL_BYTE:case GL_UNSIGNED_BYTE:return 1;case GL_SHORT:case GL_UNSIGNED_SHORT:case GL_HALF_FLOAT:return 2;case GL_FIXED:case GL_INT:case GL_UNSIGNED_INT:case GL_FLOAT:return 4;case GL_DOUBLE:return 8;default:return 0;}}
 static void pointer(unsigned index,int size,GLenum type,GLboolean normalized,GLsizei stride,const void* ptr){
     if(!gd_api_state_change())return;int bytes=type_size(type);
     if(!bytes||size<1||size>4||stride<0||index>=VERTEX_ATTRIB_COUNT){gd_api_error(GL_INVALID_VALUE);return;}
@@ -42,10 +42,103 @@ API(void,glDisableVertexAttribArray,(GLuint index)){
 API(void,glVertexAttribDivisor,(GLuint index,GLuint divisor)){
     if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}attribute(GENERIC_VERTEX_ARRAY_INDEX+index)->divisor=divisor;
 }
+API(void,glGetVertexAttribiv,(GLuint index,GLenum pname,GLint* params)){
+    if(!gd_api_state_change())return;
+    if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}
+    GLVertexAttrib* attrib=attribute(GENERIC_VERTEX_ARRAY_INDEX+index);
+    switch(pname){
+    case GL_VERTEX_ATTRIB_ARRAY_DIVISOR:*params=attrib->divisor;return;
+    case GL_VERTEX_ATTRIB_ARRAY_ENABLED:*params=attrib->state!=0;return;
+    case GL_VERTEX_ATTRIB_ARRAY_SIZE:*params=attrib->size?attrib->size:4;return;
+    case GL_VERTEX_ATTRIB_ARRAY_TYPE:*params=attrib->type?attrib->type:GL_FLOAT;return;
+    case GL_VERTEX_ATTRIB_ARRAY_NORMALIZED:*params=attrib->normalized;return;
+    case GL_VERTEX_ATTRIB_ARRAY_INTEGER:*params=attrib->integer;return;
+    case GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING:*params=attrib->boundArrayBuffer;return;
+    default:glGetVertexAttribiv(index,pname,params);return;
+    }
+}
+API(void,glGetVertexAttribfv,(GLuint index,GLenum pname,GLfloat* params)){
+    if(!gd_api_state_change())return;
+    if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}
+    if(pname==GL_VERTEX_ATTRIB_ARRAY_DIVISOR){
+        *params=attribute(GENERIC_VERTEX_ARRAY_INDEX+index)->divisor;
+    }else glGetVertexAttribfv(index,pname,params);
+}
 API(void,glVertexAttrib4f,(GLuint index,GLfloat x,GLfloat y,GLfloat z,GLfloat w)){
     if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}
     currentRenderer->genericKind[index]=0;float* v=currentRenderer->genericValues[index];v[0]=x;v[1]=y;v[2]=z;v[3]=w;glVertexAttrib4f(index,x,y,z,w);
 }
+API(void, glVertexAttrib1f, (GLuint index, GLfloat x)) {
+    api_glVertexAttrib4f(index, x, 0, 0, 1);
+}
+
+API(void, glVertexAttrib2f, (GLuint index, GLfloat x, GLfloat y)) {
+    api_glVertexAttrib4f(index, x, y, 0, 1);
+}
+
+API(void, glVertexAttrib3f, (GLuint index, GLfloat x, GLfloat y, GLfloat z)) {
+    api_glVertexAttrib4f(index, x, y, z, 1);
+}
+
+API(void, glVertexAttrib4Nub, (GLuint index, GLubyte x, GLubyte y, GLubyte z, GLubyte w)) {
+    api_glVertexAttrib4f(index, x / 255.f, y / 255.f, z / 255.f, w / 255.f);
+}
+
+API(void, glVertexAttrib4Nubv, (GLuint index, const GLubyte* values)) {
+    api_glVertexAttrib4Nub(index, values[0], values[1], values[2], values[3]);
+}
+
+static void set_normalized_attrib(GLuint index, const double values[4], double maximum) {
+    float normalized[4];
+    for (unsigned i = 0; i < 4; i++)
+        normalized[i] = MAX(-1.0, values[i] / maximum);
+    api_glVertexAttrib4f(index, normalized[0], normalized[1], normalized[2], normalized[3]);
+}
+
+API(void, glVertexAttrib4Nbv, (GLuint index, const GLbyte* values)) {
+    double v[] = {values[0], values[1], values[2], values[3]};
+    set_normalized_attrib(index, v, INT8_MAX);
+}
+
+API(void, glVertexAttrib4Nsv, (GLuint index, const GLshort* values)) {
+    double v[] = {values[0], values[1], values[2], values[3]};
+    set_normalized_attrib(index, v, INT16_MAX);
+}
+
+API(void, glVertexAttrib4Niv, (GLuint index, const GLint* values)) {
+    double v[] = {values[0], values[1], values[2], values[3]};
+    set_normalized_attrib(index, v, INT32_MAX);
+}
+
+API(void, glVertexAttrib4Nusv, (GLuint index, const GLushort* values)) {
+    double v[] = {values[0], values[1], values[2], values[3]};
+    set_normalized_attrib(index, v, UINT16_MAX);
+}
+
+API(void, glVertexAttrib4Nuiv, (GLuint index, const GLuint* values)) {
+    double v[] = {values[0], values[1], values[2], values[3]};
+    set_normalized_attrib(index, v, UINT32_MAX);
+}
+
+API(void, glGetVertexAttribdv, (GLuint index, GLenum pname, GLdouble* params)) {
+    if (!gd_api_state_change())
+        return;
+    if (index >= MAX_GENERIC_VERTEX_ATTRIBS) {
+        gd_api_error(GL_INVALID_VALUE);
+        return;
+    }
+    if (pname == GL_CURRENT_VERTEX_ATTRIB) {
+        GLfloat value[4];
+        glGetVertexAttribfv(index, pname, value);
+        for (unsigned i = 0; i < 4; i++)
+            params[i] = value[i];
+    } else {
+        GLint value = 0;
+        api_glGetVertexAttribiv(index, pname, &value);
+        *params = value;
+    }
+}
+
 API(void,glVertexAttrib4fv,(GLuint index,const GLfloat* v)){api_glVertexAttrib4f(index,v[0],v[1],v[2],v[3]);}
 API(void,glVertexAttribI4iv,(GLuint index,const GLint* v)){
     if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}
@@ -249,6 +342,23 @@ API(void,glDrawElements,(GLenum mode,GLsizei count,GLenum type,const void* indic
 API(void,glDrawArraysInstanced,(GLenum mode,GLint first,GLsizei count,GLsizei instances)){draw(mode,first,count,0,NULL,instances,0);}
 API(void,glDrawElementsInstanced,(GLenum mode,GLsizei count,GLenum type,const void* indices,GLsizei instances)){draw(mode,0,count,type,indices,instances,0);}
 API(void,glDrawElementsBaseVertex,(GLenum mode,GLsizei count,GLenum type,const void* indices,GLint basevertex)){draw(mode,0,count,type,indices,1,basevertex);}
+API(void, glDrawElementsInstancedBaseVertex, (GLenum mode, GLsizei count, GLenum type,
+                                             const void* indices, GLsizei instances, GLint base)) {
+    draw(mode, 0, count, type, indices, instances, base);
+}
+
+API(void, glMultiDrawElementsBaseVertex, (GLenum mode, const GLsizei* count, GLenum type,
+                                         const void* const* indices, GLsizei draws, const GLint* bases)) {
+    if (!gd_api_state_change())
+        return;
+    if (draws < 0) {
+        gd_api_error(GL_INVALID_VALUE);
+        return;
+    }
+    for (int i = 0; i < draws; i++)
+        draw(mode, 0, count[i], type, indices[i], 1, bases[i]);
+}
+
 API(void,glDrawRangeElements,(GLenum mode,GLuint start,GLuint end,GLsizei count,GLenum type,const void* indices)){(void)start;(void)end;draw(mode,0,count,type,indices,1,0);}
 API(void,glDrawRangeElementsBaseVertex,(GLenum mode,GLuint start,GLuint end,GLsizei count,GLenum type,const void* indices,GLint basevertex)){(void)start;(void)end;draw(mode,0,count,type,indices,1,basevertex);}
 API(void,glMultiDrawArrays,(GLenum mode,const GLint* first,const GLsizei* count,GLsizei n)){for(int i=0;i<n;i++)draw(mode,first[i],count[i],0,NULL,1,0);}

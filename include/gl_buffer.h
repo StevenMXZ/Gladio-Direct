@@ -5,7 +5,7 @@
 
 typedef struct GLBuffer {
     GLuint id;
-    bool deletePending;
+    bool deletePending,immutable;
     int size;
     void* mappedData;
 } GLBuffer;

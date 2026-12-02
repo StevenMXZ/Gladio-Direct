@@ -1,0 +1,173 @@
+#include "direct_api.h"
+
+extern void desktopBlendEquationi(GLuint, GLenum) __asm__("glBlendEquationi");
+extern void desktopBlendEquationSeparatei(GLuint, GLenum, GLenum) __asm__("glBlendEquationSeparatei");
+extern void desktopBlendFunci(GLuint, GLenum, GLenum) __asm__("glBlendFunci");
+extern void desktopBlendFuncSeparatei(GLuint, GLenum, GLenum, GLenum, GLenum) __asm__("glBlendFuncSeparatei");
+extern void desktopMinSampleShading(GLfloat) __asm__("glMinSampleShading");
+
+API(void, glBlendEquationiARB, (GLuint index, GLenum mode)) {
+    desktopBlendEquationi(index, mode);
+}
+
+API(void, glBlendEquationSeparateiARB, (GLuint index, GLenum rgb, GLenum alpha)) {
+    desktopBlendEquationSeparatei(index, rgb, alpha);
+}
+
+API(void, glBlendFunciARB, (GLuint index, GLenum src, GLenum dst)) {
+    desktopBlendFunci(index, src, dst);
+}
+
+API(void, glBlendFuncSeparateiARB, (GLuint index, GLenum srcRgb, GLenum dstRgb, GLenum srcAlpha, GLenum dstAlpha)) {
+    desktopBlendFuncSeparatei(index, srcRgb, dstRgb, srcAlpha, dstAlpha);
+}
+
+API(void, glMinSampleShadingARB, (GLfloat value)) {
+    desktopMinSampleShading(value);
+}
+
+API(void, glGetInternalformativ, (GLenum target, GLenum format, GLenum pname, GLsizei count, GLint* params)) {
+    if (!gd_api_state_change())
+        return;
+    /* The first query extension covers sample counts on framebuffer storage. */
+    bool multisample = target == GL_TEXTURE_2D_MULTISAMPLE || target == GL_TEXTURE_2D_MULTISAMPLE_ARRAY;
+    if ((target != GL_RENDERBUFFER && !multisample) || (pname != GL_SAMPLES && pname != GL_NUM_SAMPLE_COUNTS)) {
+        gd_api_error(GL_INVALID_ENUM);
+        return;
+    }
+    glGetInternalformativ(target, format, pname, count, params);
+}
+
+API(void, glGetActiveUniformName, (GLuint program, GLuint index, GLsizei size, GLsizei* length, GLchar* name)) {
+    if (!gd_api_state_change())
+        return;
+    GLint arraySize;
+    GLenum type;
+    glGetActiveUniform(program, index, size, length, &arraySize, &type, name);
+}
+
+API(void, glShaderBinary, (GLsizei count, const GLuint* ids, GLenum format, const void* binary, GLsizei length)) {
+    (void)count;
+    (void)ids;
+    (void)format;
+    (void)binary;
+    (void)length;
+    /* ES2 compatibility requires a source compiler. Binary formats are optional. */
+    if (gd_api_state_change())
+        gd_api_error(GL_INVALID_ENUM);
+}
+
+static GDHostExtensions* timer(void) {
+    GDHostExtensions* host = &currentRenderer->host;
+    if (!host->timerQuery) {
+        gd_api_error(GL_INVALID_OPERATION);
+        return NULL;
+    }
+    return host;
+}
+
+API(void, glBeginQuery, (GLenum target, GLuint id)) {
+    if (!gd_api_state_change())
+        return;
+    if (target == GL_TIME_ELAPSED) {
+        GDHostExtensions* host = timer();
+        if (host)
+            host->beginQuery(target, id);
+    } else {
+        glBeginQuery(target, id);
+    }
+}
+
+API(void, glEndQuery, (GLenum target)) {
+    if (!gd_api_state_change())
+        return;
+    if (target == GL_TIME_ELAPSED) {
+        GDHostExtensions* host = timer();
+        if (host)
+            host->endQuery(target);
+    } else {
+        glEndQuery(target);
+    }
+}
+
+API(void, glGetQueryiv, (GLenum target, GLenum pname, GLint* params)) {
+    if (!gd_api_state_change())
+        return;
+    if (target == GL_TIME_ELAPSED || target == GL_TIMESTAMP) {
+        GDHostExtensions* host = timer();
+        if (host)
+            host->getQuery(target, pname, params);
+    } else if (pname == GL_QUERY_COUNTER_BITS &&
+               (target == GL_ANY_SAMPLES_PASSED || target == GL_ANY_SAMPLES_PASSED_CONSERVATIVE)) {
+        *params = 1;
+    } else {
+        glGetQueryiv(target, pname, params);
+    }
+}
+
+API(void, glGetQueryObjectiv, (GLuint id, GLenum pname, GLint* params)) {
+    if (!gd_api_state_change())
+        return;
+    GDHostExtensions* host = &currentRenderer->host;
+    if (host->timerQuery) {
+        host->getQueryObject(id, pname, params);
+    } else {
+        GLuint result = 0;
+        glGetQueryObjectuiv(id, pname, &result);
+        *params = result > INT32_MAX ? INT32_MAX : (GLint)result;
+    }
+}
+
+API(void, glGetQueryObjectuiv, (GLuint id, GLenum pname, GLuint* params)) {
+    if (!gd_api_state_change())
+        return;
+    GDHostExtensions* host = &currentRenderer->host;
+    if (host->timerQuery)
+        host->getQueryObjectUnsigned(id, pname, params);
+    else
+        glGetQueryObjectuiv(id, pname, params);
+}
+
+API(void, glQueryCounter, (GLuint id, GLenum target)) {
+    if (!gd_api_state_change())
+        return;
+    GDHostExtensions* host = timer();
+    if (host)
+        host->queryCounter(id, target);
+}
+
+API(void, glGetQueryObjecti64v, (GLuint id, GLenum pname, GLint64* params)) {
+    if (!gd_api_state_change())
+        return;
+    GDHostExtensions* host = timer();
+    if (host)
+        host->getQueryObject64(id, pname, params);
+}
+
+API(void, glGetQueryObjectui64v, (GLuint id, GLenum pname, GLuint64* params)) {
+    if (!gd_api_state_change())
+        return;
+    GDHostExtensions* host = timer();
+    if (host)
+        host->getQueryObjectUnsigned64(id, pname, params);
+}
+
+API(void, glGetQueryObjecti64vEXT, (GLuint id, GLenum pname, GLint64* params)) {
+    api_glGetQueryObjecti64v(id, pname, params);
+}
+
+API(void, glGetQueryObjectui64vEXT, (GLuint id, GLenum pname, GLuint64* params)) {
+    api_glGetQueryObjectui64v(id, pname, params);
+}
+
+API(void, glGetInteger64v, (GLenum pname, GLint64* params)) {
+    if (!gd_api_state_change())
+        return;
+    if (pname == GL_TIMESTAMP) {
+        GDHostExtensions* host = timer();
+        if (host)
+            host->getTimestamp(pname, params);
+    } else {
+        glGetInteger64v(pname, params);
+    }
+}

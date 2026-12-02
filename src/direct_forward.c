@@ -1,9 +1,5 @@
 /* Generated from the Khronos OpenGL registry by tools/generate_forward.py. */
 #include "direct_api.h"
-API(void,glBeginQuery,(GLenum target,GLuint id)){
-    if(!gd_api_state_change()){return;}
-    glBeginQuery(target,id);
-}
 API(void,glBeginTransformFeedback,(GLenum primitiveMode)){
     if(!gd_api_state_change()){return;}
     glBeginTransformFeedback(primitiveMode);
@@ -28,9 +24,25 @@ API(void,glBlendEquationSeparate,(GLenum modeRGB,GLenum modeAlpha)){
     if(!gd_api_state_change()){return;}
     glBlendEquationSeparate(modeRGB,modeAlpha);
 }
+API(void,glBlendEquationSeparatei,(GLuint buf,GLenum modeRGB,GLenum modeAlpha)){
+    if(!gd_api_state_change()){return;}
+    glBlendEquationSeparatei(buf,modeRGB,modeAlpha);
+}
+API(void,glBlendEquationi,(GLuint buf,GLenum mode)){
+    if(!gd_api_state_change()){return;}
+    glBlendEquationi(buf,mode);
+}
 API(void,glBlendFuncSeparate,(GLenum sfactorRGB,GLenum dfactorRGB,GLenum sfactorAlpha,GLenum dfactorAlpha)){
     if(!gd_api_state_change()){return;}
     glBlendFuncSeparate(sfactorRGB,dfactorRGB,sfactorAlpha,dfactorAlpha);
+}
+API(void,glBlendFuncSeparatei,(GLuint buf,GLenum srcRGB,GLenum dstRGB,GLenum srcAlpha,GLenum dstAlpha)){
+    if(!gd_api_state_change()){return;}
+    glBlendFuncSeparatei(buf,srcRGB,dstRGB,srcAlpha,dstAlpha);
+}
+API(void,glBlendFunci,(GLuint buf,GLenum src,GLenum dst)){
+    if(!gd_api_state_change()){return;}
+    glBlendFunci(buf,src,dst);
 }
 API(GLenum,glCheckFramebufferStatus,(GLenum target)){
     if(!gd_api_state_change()){return 0;}
@@ -52,6 +64,10 @@ API(void,glClearBufferuiv,(GLenum buffer,GLint drawbuffer,const GLuint *value)){
     if(!gd_api_state_change()){return;}
     glClearBufferuiv(buffer,drawbuffer,value);
 }
+API(void,glClearDepthf,(GLfloat d)){
+    if(!gd_api_state_change()){return;}
+    glClearDepthf(d);
+}
 API(void,glClearStencil,(GLint s)){
     if(!gd_api_state_change()){return;}
     glClearStencil(s);
@@ -59,6 +75,10 @@ API(void,glClearStencil,(GLint s)){
 API(GLenum,glClientWaitSync,(GLsync sync,GLbitfield flags,GLuint64 timeout)){
     if(!gd_api_state_change()){return 0;}
     return glClientWaitSync(sync,flags,timeout);
+}
+API(void,glColorMaski,(GLuint index,GLboolean r,GLboolean g,GLboolean b,GLboolean a)){
+    if(!gd_api_state_change()){return;}
+    glColorMaski(index,r,g,b,a);
 }
 API(void,glCompressedTexImage3D,(GLenum target,GLint level,GLenum internalformat,GLsizei width,GLsizei height,GLsizei depth,GLint border,GLsizei imageSize,const void *data)){
     if(!gd_api_state_change()){return;}
@@ -104,9 +124,17 @@ API(void,glDeleteTransformFeedbacks,(GLsizei n,const GLuint *ids)){
     if(!gd_api_state_change()){return;}
     glDeleteTransformFeedbacks(n,ids);
 }
-API(void,glEndQuery,(GLenum target)){
+API(void,glDepthRangef,(GLfloat n,GLfloat f)){
     if(!gd_api_state_change()){return;}
-    glEndQuery(target);
+    glDepthRangef(n,f);
+}
+API(void,glDisablei,(GLenum target,GLuint index)){
+    if(!gd_api_state_change()){return;}
+    glDisablei(target,index);
+}
+API(void,glEnablei,(GLenum target,GLuint index)){
+    if(!gd_api_state_change()){return;}
+    glEnablei(target,index);
 }
 API(void,glEndTransformFeedback,(void)){
     if(!gd_api_state_change()){return;}
@@ -184,10 +212,6 @@ API(void,glGetInteger64i_v,(GLenum target,GLuint index,GLint64 *data)){
     if(!gd_api_state_change()){return;}
     glGetInteger64i_v(target,index,data);
 }
-API(void,glGetInteger64v,(GLenum pname,GLint64 *data)){
-    if(!gd_api_state_change()){return;}
-    glGetInteger64v(pname,data);
-}
 API(void,glGetIntegeri_v,(GLenum target,GLuint index,GLint *data)){
     if(!gd_api_state_change()){return;}
     glGetIntegeri_v(target,index,data);
@@ -195,14 +219,6 @@ API(void,glGetIntegeri_v,(GLenum target,GLuint index,GLint *data)){
 API(void,glGetMultisamplefv,(GLenum pname,GLuint index,GLfloat *val)){
     if(!gd_api_state_change()){return;}
     glGetMultisamplefv(pname,index,val);
-}
-API(void,glGetQueryObjectuiv,(GLuint id,GLenum pname,GLuint *params)){
-    if(!gd_api_state_change()){return;}
-    glGetQueryObjectuiv(id,pname,params);
-}
-API(void,glGetQueryiv,(GLenum target,GLenum pname,GLint *params)){
-    if(!gd_api_state_change()){return;}
-    glGetQueryiv(target,pname,params);
 }
 API(void,glGetRenderbufferParameteriv,(GLenum target,GLenum pname,GLint *params)){
     if(!gd_api_state_change()){return;}
@@ -215,6 +231,10 @@ API(void,glGetSamplerParameterfv,(GLuint sampler,GLenum pname,GLfloat *params)){
 API(void,glGetSamplerParameteriv,(GLuint sampler,GLenum pname,GLint *params)){
     if(!gd_api_state_change()){return;}
     glGetSamplerParameteriv(sampler,pname,params);
+}
+API(void,glGetShaderPrecisionFormat,(GLenum shadertype,GLenum precisiontype,GLint *range,GLint *precision)){
+    if(!gd_api_state_change()){return;}
+    glGetShaderPrecisionFormat(shadertype,precisiontype,range,precision);
 }
 API(void,glGetSynciv,(GLsync sync,GLenum pname,GLsizei count,GLsizei *length,GLint *values)){
     if(!gd_api_state_change()){return;}
@@ -264,17 +284,13 @@ API(void,glGetVertexAttribPointerv,(GLuint index,GLenum pname,void **pointer)){
     if(!gd_api_state_change()){return;}
     glGetVertexAttribPointerv(index,pname,pointer);
 }
-API(void,glGetVertexAttribfv,(GLuint index,GLenum pname,GLfloat *params)){
-    if(!gd_api_state_change()){return;}
-    glGetVertexAttribfv(index,pname,params);
-}
-API(void,glGetVertexAttribiv,(GLuint index,GLenum pname,GLint *params)){
-    if(!gd_api_state_change()){return;}
-    glGetVertexAttribiv(index,pname,params);
-}
 API(void,glHint,(GLenum target,GLenum mode)){
     if(!gd_api_state_change()){return;}
     glHint(target,mode);
+}
+API(GLboolean,glIsEnabledi,(GLenum target,GLuint index)){
+    if(!gd_api_state_change()){return 0;}
+    return glIsEnabledi(target,index);
 }
 API(GLboolean,glIsFramebuffer,(GLuint framebuffer)){
     if(!gd_api_state_change()){return 0;}
@@ -316,6 +332,10 @@ API(void *,glMapBufferRange,(GLenum target,GLintptr offset,GLsizeiptr length,GLb
     if(!gd_api_state_change()){return 0;}
     return glMapBufferRange(target,offset,length,access);
 }
+API(void,glMinSampleShading,(GLfloat value)){
+    if(!gd_api_state_change()){return;}
+    glMinSampleShading(value);
+}
 API(void,glPauseTransformFeedback,(void)){
     if(!gd_api_state_change()){return;}
     glPauseTransformFeedback();
@@ -323,6 +343,10 @@ API(void,glPauseTransformFeedback,(void)){
 API(void,glPolygonOffset,(GLfloat factor,GLfloat units)){
     if(!gd_api_state_change()){return;}
     glPolygonOffset(factor,units);
+}
+API(void,glReleaseShaderCompiler,(void)){
+    if(!gd_api_state_change()){return;}
+    glReleaseShaderCompiler();
 }
 API(void,glRenderbufferStorageMultisample,(GLenum target,GLsizei samples,GLenum internalformat,GLsizei width,GLsizei height)){
     if(!gd_api_state_change()){return;}
@@ -339,6 +363,14 @@ API(void,glSampleCoverage,(GLfloat value,GLboolean invert)){
 API(void,glSampleMaski,(GLuint maskNumber,GLbitfield mask)){
     if(!gd_api_state_change()){return;}
     glSampleMaski(maskNumber,mask);
+}
+API(void,glSamplerParameterIiv,(GLuint sampler,GLenum pname,const GLint *param)){
+    if(!gd_api_state_change()){return;}
+    glSamplerParameterIiv(sampler,pname,param);
+}
+API(void,glSamplerParameterIuiv,(GLuint sampler,GLenum pname,const GLuint *param)){
+    if(!gd_api_state_change()){return;}
+    glSamplerParameterIuiv(sampler,pname,param);
 }
 API(void,glSamplerParameterf,(GLuint sampler,GLenum pname,GLfloat param)){
     if(!gd_api_state_change()){return;}

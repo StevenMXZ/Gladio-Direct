@@ -58,50 +58,108 @@ static const char* extensions[] = {"GL_ARB_multitexture",
                                    "GL_EXT_blend_func_separate",
                                    "GL_EXT_blend_equation_separate",
                                    "GL_ARB_window_pos",
-                                   "GL_EXT_compiled_vertex_array"};
-static const char* optional[] = {"GL_EXT_texture_filter_anisotropic", "GL_EXT_color_buffer_float",
-                                 "GL_EXT_color_buffer_half_float"};
+                                   "GL_EXT_compiled_vertex_array",
+                                   "GL_EXT_draw_instanced",
+                                   "GL_EXT_instanced_arrays",
+                                   "GL_ARB_internalformat_query",
+                                   "GL_ARB_draw_buffers_blend",
+                                   "GL_ARB_sample_shading",
+                                   "GL_ARB_occlusion_query2",
+                                   "GL_ARB_ES2_compatibility"};
+typedef struct {
+    const char* name;
+    unsigned bit;
+} OptionalExtension;
+enum {
+    ANISOTROPY = 1u << 0,
+    COLOR_FLOAT = 1u << 1,
+    COLOR_HALF_FLOAT = 1u << 2,
+    BUFFER_STORAGE = 1u << 3,
+    DEPTH_CLAMP = 1u << 4,
+    TIMER_QUERY = 1u << 5,
+    BORDER_CLAMP = 1u << 6,
+};
+static const OptionalExtension optional[] = {
+    {"GL_EXT_texture_filter_anisotropic", ANISOTROPY},
+    {"GL_EXT_color_buffer_float", COLOR_FLOAT},
+    {"GL_EXT_color_buffer_half_float", COLOR_HALF_FLOAT},
+    {"GL_ARB_buffer_storage", BUFFER_STORAGE},
+    {"GL_EXT_buffer_storage", BUFFER_STORAGE},
+    {"GL_ARB_depth_clamp", DEPTH_CLAMP},
+    {"GL_ARB_timer_query", TIMER_QUERY},
+    {"GL_EXT_timer_query", TIMER_QUERY},
+    {"GL_ARB_texture_border_clamp", BORDER_CLAMP},
+};
+static unsigned optional_mask(const GLRenderer* renderer) {
+    if (!renderer)
+        return 0;
+    unsigned mask = 0;
+    if (renderer->hostAnisotropy) mask |= ANISOTROPY;
+    if (renderer->hostColorFloat) mask |= COLOR_FLOAT;
+    if (renderer->hostColorHalfFloat) mask |= COLOR_HALF_FLOAT;
+    if (renderer->host.bufferStorage) mask |= BUFFER_STORAGE;
+    if (renderer->host.depthClamp) mask |= DEPTH_CLAMP;
+    if (renderer->host.timerQuery) mask |= TIMER_QUERY;
+    if (renderer->host.textureBorderClamp) mask |= BORDER_CLAMP;
+    return mask;
+}
 static const char* extension_at(unsigned number, unsigned mask) {
     if (number < ARRAY_SIZE(extensions))
         return extensions[number];
     number -= ARRAY_SIZE(extensions);
     for (unsigned i = 0; i < ARRAY_SIZE(optional); i++) {
-        if ((mask & (1u << i)) && number-- == 0)
-            return optional[i];
+        if ((mask & optional[i].bit) && number-- == 0)
+            return optional[i].name;
     }
     return NULL;
 }
-static unsigned optional_mask(void) {
-    if (!currentRenderer)
-        return 0;
-    return currentRenderer->hostAnisotropy | currentRenderer->hostColorFloat << 1 |
-           currentRenderer->hostColorHalfFloat << 2;
-}
-static char extension_strings[1u << ARRAY_SIZE(optional)][4096];
-static pthread_once_t extension_once = PTHREAD_ONCE_INIT;
-static void make_extensions(void) {
-    for (unsigned mask = 0; mask < ARRAY_SIZE(extension_strings); mask++) {
-        char* out = extension_strings[mask];
-        for (unsigned i = 0;; i++) {
-            const char* name = extension_at(i, mask);
-            if (!name)
-                break;
-            if (i)
-                *out++ = ' ';
-            size_t len = strlen(name);
-            memcpy(out, name, len);
-            out += len;
-        }
-        *out = '\0';
+static unsigned extension_count(unsigned mask) {
+    unsigned count = ARRAY_SIZE(extensions);
+    for (unsigned i = 0; i < ARRAY_SIZE(optional); i++) {
+        if (mask & optional[i].bit)
+            count++;
     }
+    return count;
 }
+static void write_extensions(char* out, unsigned count, unsigned mask) {
+    for (unsigned i = 0; i < count; i++) {
+        if (i)
+            *out++ = ' ';
+        const char* name = extension_at(i, mask);
+        size_t length = strlen(name);
+        memcpy(out, name, length);
+        out += length;
+    }
+    *out = '\0';
+}
+static char base_string[4096];
+static pthread_once_t base_once = PTHREAD_ONCE_INIT;
+static void make_base_string(void) { write_extensions(base_string, ARRAY_SIZE(extensions), 0); }
+
 const char* getGLExtensions(int* count) {
-    pthread_once(&extension_once, make_extensions);
-    unsigned mask = optional_mask();
+    GLRenderer* renderer = currentRenderer;
+    unsigned mask = optional_mask(renderer);
+    unsigned total = extension_count(mask);
     if (count)
-        *count = ARRAY_SIZE(extensions) + __builtin_popcount(mask);
-    return extension_strings[mask];
+        *count = total;
+    if (!mask) {
+        pthread_once(&base_once, make_base_string);
+        return base_string;
+    }
+    if (!renderer->extensions) {
+        size_t size = 0;
+        for (unsigned i = 0; i < total; i++)
+            size += strlen(extension_at(i, mask)) + 1;
+        renderer->extensions = malloc(size);
+        if (!renderer->extensions) {
+            if (!renderer->apiError)
+                renderer->apiError = GL_OUT_OF_MEMORY;
+            return NULL;
+        }
+        write_extensions(renderer->extensions, total, mask);
+    }
+    return renderer->extensions;
 }
 const char* gd_extension_at(unsigned i) {
-    return extension_at(i, optional_mask());
+    return extension_at(i, optional_mask(currentRenderer));
 }

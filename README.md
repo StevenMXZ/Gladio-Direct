@@ -90,6 +90,23 @@ legacy context creation. The list exposes implemented desktop extensions and
 adds host-dependent formats when GLES advertises support. Full desktop OpenGL
 3.3 conformance remains outside the tested contract.
 
+The catalogue contains 62 base desktop names and up to nine optional names.
+The GLES 3.2 paths cover indexed blending, sample shading, instanced arrays,
+boolean occlusion queries and internal-format sample count queries. Immutable
+buffer storage, 64-bit timer queries, depth clamp and texture border clamp are
+advertised when the host supports the corresponding GLES capability. The timer
+path uses `GL_EXT_disjoint_timer_query` and the storage path uses
+`GL_EXT_buffer_storage`. This does not change the presentation path.
+
+The Bruno reference code lists 92 names. The catalogue here shares 67 of those
+names at maximum host support. Remaining entries include
+`GL_EXT_direct_state_access`, full `GL_ARB_internalformat_query2`, ARB assembly
+programs, compute and tessellation, mutable multisample textures, point sprite
+and legacy pixel format variants. `GL_ARB_occlusion_query` requires a sample
+count and is separate from the supported boolean query extension. The S3TC
+extension already provides DXT1, DXT3 and DXT5 uploads, even though the separate
+DXT3/DXT5 names in the reference catalogue are absent here.
+
 Upstream compatibility limitations remain. In particular, display lists,
 evaluators, selection/feedback, texgen and client attribute stacks are not
 implemented. Required OpenGL 1.0/1.1 symbols exist so Wine can load the library;
@@ -122,16 +139,16 @@ python3 native/gladio/tools/check_exports.py build/gladio/libGL.so.1
 bash .github/scripts/test-gladio-java.sh
 ```
 
-The eight CTests cover private dispatch failure/retry, actual translated shaders,
+The nine CTests cover private dispatch failure/retry, actual translated shaders,
 fixed/generic drawing, texture/S3TC/FBO/PBO operations, pixel pack layout,
-sharing/deferred deletion and GLX/DRI3/Present lifecycle. The GLX test exercises
+sharing/deferred deletion, desktop capability negotiation and GLX/DRI3/Present lifecycle. The GLX test exercises
 real Mesa EGLImages, the presentation Y flip, resize, single buffering,
 independent draw/read pbuffers, Wine-style blit and flush, and the asynchronous
 X Sync and synchronous presentation paths. Its socket
 AHB handles use the server's existing **host stub**: this verifies protocol and
 image preparation, not Android handle import or physical display output.
 
-All eight pass locally with ASan/UBSan and leak detection. Seven JVM installer/
+All nine pass locally with ASan/UBSan and leak detection. Seven JVM installer/
 selection tests pass. NDK 29 cross-compiles the embedded ARM64 library with
 SONAME `libGL.so.1`; the export check verifies all 377 required GL/GLX symbols.
 CI repeats host tests, JVM tests and the ARM64 cross-build. There is no connected

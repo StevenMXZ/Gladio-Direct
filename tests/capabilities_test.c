@@ -1,0 +1,228 @@
+#include "direct.h"
+#include <GLES3/gl32.h>
+#include <assert.h>
+#include <dlfcn.h>
+#include <stdio.h>
+#include <string.h>
+
+#define LOAD(type, var, name) type var = (type)dlsym(library, name); assert(var)
+#define GL_BUFFER_IMMUTABLE_STORAGE_DESKTOP 0x821f
+#define GL_DYNAMIC_STORAGE_BIT_DESKTOP 0x0100
+#define GL_QUERY_COUNTER_BITS_DESKTOP 0x8864
+#define GL_TIMESTAMP_DESKTOP 0x8e28
+#define GL_CLAMP_TO_BORDER_DESKTOP 0x812d
+#define GL_TEXTURE_BORDER_COLOR_DESKTOP 0x1004
+#define GL_DEPTH_CLAMP_DESKTOP 0x864f
+
+typedef void (*BufferStorage)(GLenum, GLsizeiptr, const void*, GLbitfield);
+typedef void (*GetBufferSubData)(GLenum, GLintptr, GLsizeiptr, void*);
+typedef void (*QueryCounter)(GLuint, GLenum);
+typedef void (*GetQueryObject64)(GLuint, GLenum, GLuint64*);
+
+static int has_extension(const char* list, const char* name) {
+    size_t size = strlen(name);
+    for (const char* p = list; (p = strstr(p, name)); p += size) {
+        if ((p == list || p[-1] == ' ') && (p[size] == '\0' || p[size] == ' '))
+            return 1;
+    }
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    assert(argc == 2);
+    void* library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+    assert(library);
+    GDContext* context = gd_context_create(8, 8, NULL);
+    assert(context && gd_context_make_current(context));
+    LOAD(PFNGLGETSTRINGPROC, string, "glGetString");
+    LOAD(PFNGLGETSTRINGIPROC, string_indexed, "glGetStringi");
+    LOAD(PFNGLGETERRORPROC, error, "glGetError");
+    LOAD(PFNGLGETINTEGERVPROC, get_integer, "glGetIntegerv");
+
+    /* Indexed enumeration and the string expose the same capability set. */
+    const char* list = (const char*)string(GL_EXTENSIONS);
+    GLint count;
+    get_integer(GL_NUM_EXTENSIONS, &count);
+    unsigned words = 1;
+    for (const char* p = list; *p; p++)
+        words += *p == ' ';
+    assert(count >= 62 && (unsigned)count == words);
+    fprintf(stderr, "%d desktop extension names exposed\n", count);
+    for (int i = 0; i < count; i++)
+        assert(has_extension(list, (const char*)string_indexed(GL_EXTENSIONS, i)));
+
+    assert(has_extension(list, "GL_EXT_instanced_arrays"));
+    LOAD(PFNGLVERTEXATTRIBDIVISORPROC, divisor, "glVertexAttribDivisorEXT");
+    LOAD(PFNGLGETVERTEXATTRIBIVPROC, attrib, "glGetVertexAttribiv");
+    GLint value = -1;
+    divisor(2, 3);
+    attrib(2, GL_VERTEX_ATTRIB_ARRAY_DIVISOR, &value);
+    assert(value == 3);
+
+    void (*normalized_attrib)(GLuint, GLubyte, GLubyte, GLubyte, GLubyte) =
+        (void*)dlsym(library, "glVertexAttrib4NubARB");
+    void (*get_attrib_double)(GLuint, GLenum, double*) = (void*)dlsym(library, "glGetVertexAttribdvARB");
+    assert(normalized_attrib && get_attrib_double);
+    double components[4];
+    normalized_attrib(3, 255, 0, 0, 255);
+    get_attrib_double(3, GL_CURRENT_VERTEX_ATTRIB, components);
+    assert(components[0] == 1.0 && components[1] == 0.0 && components[3] == 1.0);
+
+    assert(has_extension(list, "GL_ARB_internalformat_query"));
+    LOAD(PFNGLGETINTERNALFORMATIVPROC, format, "glGetInternalformativ");
+    format(GL_RENDERBUFFER, GL_RGBA8, GL_NUM_SAMPLE_COUNTS, 1, &value);
+    assert(value > 0);
+    format(GL_RENDERBUFFER, GL_RGBA8, GL_SAMPLES, 1, &value);
+    assert(value > 0);
+
+    assert(has_extension(list, "GL_ARB_draw_buffers_blend"));
+    LOAD(PFNGLBLENDFUNCIPROC, blend_func, "glBlendFunciARB");
+    LOAD(PFNGLBLENDEQUATIONSEPARATEIPROC, blend_equation, "glBlendEquationSeparateiARB");
+    LOAD(PFNGLGETINTEGERI_VPROC, get_indexed, "glGetIntegeri_v");
+    blend_func(0, GL_ONE, GL_ZERO);
+    blend_func(1, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    blend_equation(1, GL_FUNC_REVERSE_SUBTRACT, GL_MAX);
+    get_indexed(GL_BLEND_SRC_RGB, 0, &value);
+    assert(value == GL_ONE);
+    get_indexed(GL_BLEND_SRC_RGB, 1, &value);
+    assert(value == GL_SRC_ALPHA);
+    get_indexed(GL_BLEND_EQUATION_ALPHA, 1, &value);
+    assert(value == GL_MAX);
+
+    LOAD(PFNGLENABLEPROC, enable, "glEnable");
+    LOAD(PFNGLISENABLEDPROC, enabled, "glIsEnabled");
+    LOAD(PFNGLGETFLOATVPROC, get_float, "glGetFloatv");
+    assert(has_extension(list, "GL_ARB_sample_shading"));
+    LOAD(PFNGLMINSAMPLESHADINGPROC, sample_shading, "glMinSampleShadingARB");
+    GLfloat fraction;
+    enable(GL_SAMPLE_SHADING);
+    sample_shading(0.5f);
+    get_float(GL_MIN_SAMPLE_SHADING_VALUE, &fraction);
+    assert(fraction == 0.5f && enabled(GL_SAMPLE_SHADING));
+    LOAD(PFNGLCREATESHADERPROC, create_shader, "glCreateShader");
+    LOAD(PFNGLSHADERSOURCEPROC, shader_source, "glShaderSource");
+    LOAD(PFNGLCOMPILESHADERPROC, compile_shader, "glCompileShader");
+    LOAD(PFNGLGETSHADERIVPROC, shader_info, "glGetShaderiv");
+    LOAD(PFNGLDELETESHADERPROC, delete_shader, "glDeleteShader");
+    const char* source = "#version 330\n#ifndef GL_ARB_sample_shading\n#error Missing sample shading\n#endif\n"
+                         "#extension GL_ARB_sample_shading : require\n"
+                         "out vec4 color;\nvoid main() { color = vec4(gl_SamplePosition, float(gl_SampleID), 1.0); }\n";
+    GLuint shader = create_shader(GL_FRAGMENT_SHADER);
+    shader_source(shader, 1, &source, NULL);
+    compile_shader(shader);
+    shader_info(shader, GL_COMPILE_STATUS, &value);
+    assert(value == GL_TRUE);
+    delete_shader(shader);
+
+    assert(has_extension(list, "GL_ARB_ES2_compatibility"));
+    LOAD(PFNGLGETSHADERPRECISIONFORMATPROC, precision_format, "glGetShaderPrecisionFormat");
+    GLint range[2], precision;
+    precision_format(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, range, &precision);
+    assert(range[1] > 0 && precision > 0);
+    get_integer(GL_NUM_SHADER_BINARY_FORMATS, &value);
+    assert(value == 0);
+
+    assert(has_extension(list, "GL_ARB_occlusion_query2"));
+    LOAD(PFNGLGENQUERIESPROC, gen_queries, "glGenQueries");
+    LOAD(PFNGLDELETEQUERIESPROC, delete_queries, "glDeleteQueries");
+    LOAD(PFNGLBEGINQUERYPROC, begin, "glBeginQuery");
+    LOAD(PFNGLENDQUERYPROC, end, "glEndQuery");
+    LOAD(PFNGLGETQUERYIVPROC, query_info, "glGetQueryiv");
+    LOAD(PFNGLGETQUERYOBJECTUIVPROC, get_query, "glGetQueryObjectuiv");
+    GLuint id;
+    gen_queries(1, &id);
+    begin(GL_ANY_SAMPLES_PASSED, id);
+    end(GL_ANY_SAMPLES_PASSED);
+    GLuint result = 1;
+    get_query(id, GL_QUERY_RESULT, &result);
+    assert(result == 0);
+    query_info(GL_ANY_SAMPLES_PASSED, GL_QUERY_COUNTER_BITS_DESKTOP, &value);
+    assert(value == 1);
+    delete_queries(1, &id);
+    assert(error() == GL_NO_ERROR);
+
+    if (has_extension(list, "GL_ARB_buffer_storage")) {
+        fprintf(stderr, "Testing native buffer storage\n");
+        LOAD(BufferStorage, storage, "glBufferStorageEXT");
+        LOAD(PFNGLGENBUFFERSPROC, gen_buffers, "glGenBuffers");
+        LOAD(PFNGLBINDBUFFERPROC, bind_buffer, "glBindBuffer");
+        LOAD(PFNGLBUFFERDATAPROC, replace_buffer, "glBufferData");
+        LOAD(PFNGLBUFFERSUBDATAPROC, update_buffer, "glBufferSubData");
+        LOAD(PFNGLGETBUFFERPARAMETERIVPROC, buffer_info, "glGetBufferParameteriv");
+        LOAD(PFNGLMAPBUFFERRANGEPROC, map_buffer, "glMapBufferRange");
+        LOAD(PFNGLUNMAPBUFFERPROC, unmap_buffer, "glUnmapBuffer");
+        LOAD(PFNGLDELETEBUFFERSPROC, delete_buffers, "glDeleteBuffers");
+        GLuint initial = 9, updated = 23;
+        gen_buffers(1, &id);
+        bind_buffer(GL_ARRAY_BUFFER, id);
+        storage(GL_ARRAY_BUFFER, sizeof(initial), &initial, GL_DYNAMIC_STORAGE_BIT_DESKTOP | GL_MAP_READ_BIT);
+        buffer_info(GL_ARRAY_BUFFER, GL_BUFFER_IMMUTABLE_STORAGE_DESKTOP, &value);
+        assert(value == GL_TRUE && error() == GL_NO_ERROR);
+        replace_buffer(GL_ARRAY_BUFFER, 0, NULL, GL_STATIC_DRAW);
+        assert(error() == GL_INVALID_OPERATION);
+        update_buffer(GL_ARRAY_BUFFER, 0, sizeof(updated), &updated);
+        GLuint* data = map_buffer(GL_ARRAY_BUFFER, 0, sizeof(updated), GL_MAP_READ_BIT);
+        assert(data && *data == updated);
+        assert(unmap_buffer(GL_ARRAY_BUFFER));
+        delete_buffers(1, &id);
+        LOAD(GetBufferSubData, read_buffer, "glGetBufferSubData");
+        gen_buffers(1, &id);
+        bind_buffer(GL_ARRAY_BUFFER, id);
+        storage(GL_ARRAY_BUFFER, sizeof(initial), &initial, 0);
+        GLuint copied = 0;
+        read_buffer(GL_ARRAY_BUFFER, 0, sizeof(copied), &copied);
+        assert(copied == initial);
+        delete_buffers(1, &id);
+    }
+
+    if (has_extension(list, "GL_ARB_timer_query")) {
+        fprintf(stderr, "Testing native timer query\n");
+        LOAD(QueryCounter, counter, "glQueryCounter");
+        LOAD(GetQueryObject64, query64, "glGetQueryObjectui64vEXT");
+        query_info(GL_TIMESTAMP_DESKTOP, GL_QUERY_COUNTER_BITS_DESKTOP, &value);
+        if (value > 0) {
+            GLuint queries[2];
+            gen_queries(2, queries);
+            counter(queries[0], GL_TIMESTAMP_DESKTOP);
+            counter(queries[1], GL_TIMESTAMP_DESKTOP);
+            GLuint64 start, finish;
+            query64(queries[0], GL_QUERY_RESULT, &start);
+            query64(queries[1], GL_QUERY_RESULT, &finish);
+            assert(finish >= start);
+            delete_queries(2, queries);
+        }
+    }
+
+    if (has_extension(list, "GL_ARB_depth_clamp")) {
+        enable(GL_DEPTH_CLAMP_DESKTOP);
+        assert(enabled(GL_DEPTH_CLAMP_DESKTOP));
+    }
+    LOAD(PFNGLGENTEXTURESPROC, gen_textures, "glGenTextures");
+    LOAD(PFNGLBINDTEXTUREPROC, bind_texture, "glBindTexture");
+    LOAD(PFNGLTEXPARAMETERIVPROC, parameter_iv, "glTexParameteriv");
+    LOAD(PFNGLGETTEXPARAMETERIVPROC, texture_info_iv, "glGetTexParameteriv");
+    LOAD(PFNGLDELETETEXTURESPROC, delete_textures, "glDeleteTextures");
+    gen_textures(1, &id);
+    bind_texture(GL_TEXTURE_2D, id);
+    const GLenum swizzle_rgba = 0x8e46;
+    GLint swizzle[4] = {GL_BLUE, GL_GREEN, GL_RED, GL_ONE}, returned[4];
+    parameter_iv(GL_TEXTURE_2D, swizzle_rgba, swizzle);
+    texture_info_iv(GL_TEXTURE_2D, swizzle_rgba, returned);
+    assert(memcmp(swizzle, returned, sizeof(swizzle)) == 0);
+    if (has_extension(list, "GL_ARB_texture_border_clamp")) {
+        LOAD(PFNGLTEXPARAMETERIPROC, parameter, "glTexParameteri");
+        LOAD(PFNGLTEXPARAMETERFVPROC, parameter_vec, "glTexParameterfv");
+        LOAD(PFNGLGETTEXPARAMETERFVPROC, texture_info, "glGetTexParameterfv");
+        GLfloat border[4] = {1, 0, 0, 1}, queried[4];
+        parameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER_DESKTOP);
+        parameter_vec(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR_DESKTOP, border);
+        texture_info(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR_DESKTOP, queried);
+        assert(memcmp(border, queried, sizeof(border)) == 0);
+    }
+    delete_textures(1, &id);
+    assert(error() == GL_NO_ERROR);
+    gd_context_destroy(context);
+    assert(gd_context_release());
+    assert(gd_runtime_shutdown());
+    return 0;
+}

@@ -1,6 +1,19 @@
 #include "direct_api.h"
 #include <limits.h>
-static bool buffer_target(GLenum target){return indexOfGLTarget(target)<MAX_BUFFER_TARGETS;}
+static bool buffer_target(GLenum target){
+    switch(target){
+    case GL_ARRAY_BUFFER: case GL_ELEMENT_ARRAY_BUFFER:
+    case GL_PIXEL_PACK_BUFFER: case GL_PIXEL_UNPACK_BUFFER:
+    case GL_UNIFORM_BUFFER: case GL_TEXTURE_BUFFER:
+    case GL_COPY_READ_BUFFER: case GL_COPY_WRITE_BUFFER:
+    case GL_TRANSFORM_FEEDBACK_BUFFER: case GL_SHADER_STORAGE_BUFFER:
+    case GL_DRAW_INDIRECT_BUFFER: case GL_DISPATCH_INDIRECT_BUFFER:
+    case GL_ATOMIC_COUNTER_BUFFER:
+        return true;
+    default:
+        return false;
+    }
+}
 static bool tex_target(GLenum target){return target==GL_TEXTURE_1D||target==GL_TEXTURE_2D||target==GL_TEXTURE_RECTANGLE||target==GL_TEXTURE_3D||target==GL_TEXTURE_CUBE_MAP||target==GL_TEXTURE_2D_ARRAY||target==GL_TEXTURE_1D_ARRAY||(target>=GL_TEXTURE_CUBE_MAP_POSITIVE_X&&target<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z);}
 API(void,glGenBuffers,(GLsizei n,GLuint* ids)){if(gd_api_state_change())glGenBuffers(n,ids);}
 API(void,glBindBuffer,(GLenum target,GLuint id)){
@@ -12,7 +25,29 @@ API(void,glBufferData,(GLenum target,GLsizeiptr size,const void* data,GLenum usa
     if(!gd_api_state_change())return;if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
     GLBuffer* b=GLBuffer_getBound(target);if(!b){gd_api_error(GL_INVALID_OPERATION);return;}
     if(size<0||size>INT_MAX){gd_api_error(GL_INVALID_VALUE);return;}
+    /* Immutable storage rejects BufferData without changing the allocation. */
+    if(b->immutable){gd_api_error(GL_INVALID_OPERATION);return;}
     glBufferData(target,size,data,usage);b->size=size;
+}
+API(void,glBufferStorage,(GLenum target,GLsizeiptr size,const void* data,GLbitfield flags)){
+    if(!gd_api_state_change())return;
+    PFNGLBUFFERSTORAGEEXTPROC storage=currentRenderer->host.bufferStorage;
+    if(!storage){gd_api_error(GL_INVALID_OPERATION);return;}
+    if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
+    if(size<=0){gd_api_error(GL_INVALID_VALUE);return;}
+    if(size>INT_MAX){gd_api_error(GL_OUT_OF_MEMORY);return;}
+    GLBuffer* buffer=GLBuffer_getBound(target);
+    if(!buffer||buffer->immutable){gd_api_error(GL_INVALID_OPERATION);return;}
+    GLenum previous=glGetError();
+    if(previous)gd_api_error(previous);
+    storage(target,size,data,flags);
+    GLenum error=glGetError();
+    if(error){gd_api_error(error);return;}
+    buffer->size=size;
+    buffer->immutable=true;
+}
+API(void,glBufferStorageEXT,(GLenum target,GLsizeiptr size,const void* data,GLbitfield flags)){
+    api_glBufferStorage(target,size,data,flags);
 }
 API(void,glBufferSubData,(GLenum target,GLintptr offset,GLsizeiptr size,const void* data)){
     if(!gd_api_state_change())return;if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
@@ -25,10 +60,58 @@ API(void*,glMapBuffer,(GLenum target,GLenum access)){
     GLbitfield flags=access==GL_READ_ONLY?GL_MAP_READ_BIT:access==GL_WRITE_ONLY?GL_MAP_WRITE_BIT:access==GL_READ_WRITE?GL_MAP_READ_BIT|GL_MAP_WRITE_BIT:0;
     if(!flags){gd_api_error(GL_INVALID_ENUM);return NULL;}return glMapBufferRange(target,0,b->size,flags);
 }
+/* GetBufferSubData is valid even if immutable storage lacks MAP_READ. */
+static void copy_buffer_readback(GLBuffer* buffer, GLintptr offset, GLsizeiptr size, void* data) {
+    GLint previousRead, previousWrite;
+    glGetIntegerv(GL_COPY_READ_BUFFER_BINDING, &previousRead);
+    glGetIntegerv(GL_COPY_WRITE_BUFFER_BINDING, &previousWrite);
+    GLuint staging = 0;
+    glGenBuffers(1, &staging);
+    if (!staging)
+        return;
+    glBindBuffer(GL_COPY_READ_BUFFER, buffer->id);
+    glBindBuffer(GL_COPY_WRITE_BUFFER, staging);
+    GLenum previous = glGetError();
+    if (previous)
+        gd_api_error(previous);
+    glBufferData(GL_COPY_WRITE_BUFFER, size, NULL, GL_STREAM_READ);
+    glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, offset, 0, size);
+    GLenum error = glGetError();
+    if (error) {
+        gd_api_error(error);
+    } else {
+        void* mapped = glMapBufferRange(GL_COPY_WRITE_BUFFER, 0, size, GL_MAP_READ_BIT);
+        if (mapped) {
+            memcpy(data, mapped, size);
+            glUnmapBuffer(GL_COPY_WRITE_BUFFER);
+        }
+    }
+    glBindBuffer(GL_COPY_READ_BUFFER, previousRead);
+    glBindBuffer(GL_COPY_WRITE_BUFFER, previousWrite);
+    glDeleteBuffers(1, &staging);
+}
+
 API(void,glGetBufferSubData,(GLenum target,GLintptr offset,GLsizeiptr size,void* data)){
-    if(!gd_api_state_change())return;if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
-    GLBuffer* b=GLBuffer_getBound(target);if(!b||offset<0||size<0||offset>b->size||size>b->size-offset){gd_api_error(GL_INVALID_VALUE);return;}
-    if(!size)return;void* p=glMapBufferRange(target,offset,size,GL_MAP_READ_BIT);if(p){memcpy(data,p,size);glUnmapBuffer(target);}
+    if(!gd_api_state_change())return;
+    if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
+    GLBuffer* buffer=GLBuffer_getBound(target);
+    if(!buffer){gd_api_error(GL_INVALID_OPERATION);return;}
+    if(offset<0||size<0||offset>buffer->size||size>buffer->size-offset){gd_api_error(GL_INVALID_VALUE);return;}
+    if(!size)return;
+    if(buffer->immutable){
+        GLint flags, mapped;
+        glGetBufferParameteriv(target,GL_BUFFER_STORAGE_FLAGS,&flags);
+        glGetBufferParameteriv(target,GL_BUFFER_MAPPED,&mapped);
+        if(!(flags&GL_MAP_READ_BIT)||mapped){
+            copy_buffer_readback(buffer,offset,size,data);
+            return;
+        }
+    }
+    void* mapped=glMapBufferRange(target,offset,size,GL_MAP_READ_BIT);
+    if(mapped){
+        memcpy(data,mapped,size);
+        glUnmapBuffer(target);
+    }
 }
 API(void,glDeleteBuffers,(GLsizei n,const GLuint* ids)){
     if(!gd_api_state_change())return;if(n<0){gd_api_error(GL_INVALID_VALUE);return;}
@@ -62,16 +145,28 @@ API(void,glTexParameterfv,(GLenum target,GLenum pname,const GLfloat* value)){
     if(!gd_api_state_change())return;if(!tex_target(target)){gd_api_error(GL_INVALID_ENUM);return;}GLRenderer_setTexParameter(currentRenderer,target,pname,(GLfloat*)value);
 }
 API(void,glTexParameterf,(GLenum target,GLenum pname,GLfloat value)){
-    if(!gd_api_state_change())return;if(pname==GL_TEXTURE_BORDER_COLOR){gd_api_error(GL_INVALID_ENUM);return;}
+    if(!gd_api_state_change())return;if(pname==GL_TEXTURE_BORDER_COLOR||pname==GL_TEXTURE_SWIZZLE_RGBA){gd_api_error(GL_INVALID_ENUM);return;}
     api_glTexParameterfv(target,pname,&value);
 }
 API(void,glTexParameteri,(GLenum target,GLenum pname,GLint value)){api_glTexParameterf(target,pname,value);}
 API(void,glTexParameteriv,(GLenum target,GLenum pname,const GLint* values)){
-    GLfloat f[4];int count=pname==GL_TEXTURE_BORDER_COLOR?4:1;for(int i=0;i<count;i++)f[i]=pname==GL_TEXTURE_BORDER_COLOR?(GLfloat)values[i]/INT_MAX:values[i];
+    GLfloat f[4];int count=(pname==GL_TEXTURE_BORDER_COLOR||pname==GL_TEXTURE_SWIZZLE_RGBA)?4:1;for(int i=0;i<count;i++)f[i]=pname==GL_TEXTURE_BORDER_COLOR?(GLfloat)values[i]/INT_MAX:values[i];
     api_glTexParameterfv(target,pname,f);
 }
-API(void,glGetTexParameteriv,(GLenum target,GLenum pname,GLint* value)){if(gd_api_state_change())glGetTexParameteriv(parseTexTarget(target),pname,value);}
-API(void,glGetTexParameterfv,(GLenum target,GLenum pname,GLfloat* value)){if(gd_api_state_change())glGetTexParameterfv(parseTexTarget(target),pname,value);}
+API(void,glGetTexParameteriv,(GLenum target,GLenum pname,GLint* value)){
+    if(!gd_api_state_change())return;
+    GLenum native=parseTexTarget(target);
+    if(pname==GL_TEXTURE_SWIZZLE_RGBA){
+        for(unsigned i=0;i<4;i++)glGetTexParameteriv(native,GL_TEXTURE_SWIZZLE_R+i,&value[i]);
+    }else glGetTexParameteriv(native,pname,value);
+}
+API(void,glGetTexParameterfv,(GLenum target,GLenum pname,GLfloat* value)){
+    if(!gd_api_state_change())return;
+    GLenum native=parseTexTarget(target);
+    if(pname==GL_TEXTURE_SWIZZLE_RGBA){
+        for(unsigned i=0;i<4;i++)glGetTexParameterfv(native,GL_TEXTURE_SWIZZLE_R+i,&value[i]);
+    }else glGetTexParameterfv(native,pname,value);
+}
 static void texture_size(GLenum target,GLint level,GLint format,int w,int h){
     GLTexture* t=GLTexture_getBound(target);if(t&&level==0){t->width=w;t->height=h;t->originFormat=format;if(t->generateMipmap)glGenerateMipmap(parseTexTarget(target));}
 }

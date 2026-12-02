@@ -41,10 +41,18 @@ extern PFNGLBLENDEQUATIONPROC gd_glBlendEquation;
 #define glBlendEquation gd_glBlendEquation
 extern PFNGLBLENDEQUATIONSEPARATEPROC gd_glBlendEquationSeparate;
 #define glBlendEquationSeparate gd_glBlendEquationSeparate
+extern PFNGLBLENDEQUATIONSEPARATEIPROC gd_glBlendEquationSeparatei;
+#define glBlendEquationSeparatei gd_glBlendEquationSeparatei
+extern PFNGLBLENDEQUATIONIPROC gd_glBlendEquationi;
+#define glBlendEquationi gd_glBlendEquationi
 extern PFNGLBLENDFUNCPROC gd_glBlendFunc;
 #define glBlendFunc gd_glBlendFunc
 extern PFNGLBLENDFUNCSEPARATEPROC gd_glBlendFuncSeparate;
 #define glBlendFuncSeparate gd_glBlendFuncSeparate
+extern PFNGLBLENDFUNCSEPARATEIPROC gd_glBlendFuncSeparatei;
+#define glBlendFuncSeparatei gd_glBlendFuncSeparatei
+extern PFNGLBLENDFUNCIPROC gd_glBlendFunci;
+#define glBlendFunci gd_glBlendFunci
 extern PFNGLBLITFRAMEBUFFERPROC gd_glBlitFramebuffer;
 #define glBlitFramebuffer gd_glBlitFramebuffer
 extern PFNGLBUFFERDATAPROC gd_glBufferData;
@@ -73,6 +81,8 @@ extern PFNGLCLIENTWAITSYNCPROC gd_glClientWaitSync;
 #define glClientWaitSync gd_glClientWaitSync
 extern PFNGLCOLORMASKPROC gd_glColorMask;
 #define glColorMask gd_glColorMask
+extern PFNGLCOLORMASKIPROC gd_glColorMaski;
+#define glColorMaski gd_glColorMaski
 extern PFNGLCOMPILESHADERPROC gd_glCompileShader;
 #define glCompileShader gd_glCompileShader
 extern PFNGLCOMPRESSEDTEXIMAGE2DPROC gd_glCompressedTexImage2D;
@@ -227,6 +237,8 @@ extern PFNGLGETINTEGERI_VPROC gd_glGetIntegeri_v;
 #define glGetIntegeri_v gd_glGetIntegeri_v
 extern PFNGLGETINTEGERVPROC gd_glGetIntegerv;
 #define glGetIntegerv gd_glGetIntegerv
+extern PFNGLGETINTERNALFORMATIVPROC gd_glGetInternalformativ;
+#define glGetInternalformativ gd_glGetInternalformativ
 extern PFNGLGETMULTISAMPLEFVPROC gd_glGetMultisamplefv;
 #define glGetMultisamplefv gd_glGetMultisamplefv
 extern PFNGLGETPROGRAMINFOLOGPROC gd_glGetProgramInfoLog;
@@ -245,6 +257,8 @@ extern PFNGLGETSAMPLERPARAMETERIVPROC gd_glGetSamplerParameteriv;
 #define glGetSamplerParameteriv gd_glGetSamplerParameteriv
 extern PFNGLGETSHADERINFOLOGPROC gd_glGetShaderInfoLog;
 #define glGetShaderInfoLog gd_glGetShaderInfoLog
+extern PFNGLGETSHADERPRECISIONFORMATPROC gd_glGetShaderPrecisionFormat;
+#define glGetShaderPrecisionFormat gd_glGetShaderPrecisionFormat
 extern PFNGLGETSHADERIVPROC gd_glGetShaderiv;
 #define glGetShaderiv gd_glGetShaderiv
 extern PFNGLGETSTRINGIPROC gd_glGetStringi;
@@ -291,6 +305,8 @@ extern PFNGLISBUFFERPROC gd_glIsBuffer;
 #define glIsBuffer gd_glIsBuffer
 extern PFNGLISENABLEDPROC gd_glIsEnabled;
 #define glIsEnabled gd_glIsEnabled
+extern PFNGLISENABLEDIPROC gd_glIsEnabledi;
+#define glIsEnabledi gd_glIsEnabledi
 extern PFNGLISFRAMEBUFFERPROC gd_glIsFramebuffer;
 #define glIsFramebuffer gd_glIsFramebuffer
 extern PFNGLISPROGRAMPROC gd_glIsProgram;
@@ -317,6 +333,8 @@ extern PFNGLLINKPROGRAMPROC gd_glLinkProgram;
 #define glLinkProgram gd_glLinkProgram
 extern PFNGLMAPBUFFERRANGEPROC gd_glMapBufferRange;
 #define glMapBufferRange gd_glMapBufferRange
+extern PFNGLMINSAMPLESHADINGPROC gd_glMinSampleShading;
+#define glMinSampleShading gd_glMinSampleShading
 extern PFNGLPAUSETRANSFORMFEEDBACKPROC gd_glPauseTransformFeedback;
 #define glPauseTransformFeedback gd_glPauseTransformFeedback
 extern PFNGLPIXELSTOREIPROC gd_glPixelStorei;
@@ -327,6 +345,8 @@ extern PFNGLREADBUFFERPROC gd_glReadBuffer;
 #define glReadBuffer gd_glReadBuffer
 extern PFNGLREADPIXELSPROC gd_glReadPixels;
 #define glReadPixels gd_glReadPixels
+extern PFNGLRELEASESHADERCOMPILERPROC gd_glReleaseShaderCompiler;
+#define glReleaseShaderCompiler gd_glReleaseShaderCompiler
 extern PFNGLRENDERBUFFERSTORAGEPROC gd_glRenderbufferStorage;
 #define glRenderbufferStorage gd_glRenderbufferStorage
 extern PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC gd_glRenderbufferStorageMultisample;
@@ -337,6 +357,10 @@ extern PFNGLSAMPLECOVERAGEPROC gd_glSampleCoverage;
 #define glSampleCoverage gd_glSampleCoverage
 extern PFNGLSAMPLEMASKIPROC gd_glSampleMaski;
 #define glSampleMaski gd_glSampleMaski
+extern PFNGLSAMPLERPARAMETERIIVPROC gd_glSamplerParameterIiv;
+#define glSamplerParameterIiv gd_glSamplerParameterIiv
+extern PFNGLSAMPLERPARAMETERIUIVPROC gd_glSamplerParameterIuiv;
+#define glSamplerParameterIuiv gd_glSamplerParameterIuiv
 extern PFNGLSAMPLERPARAMETERFPROC gd_glSamplerParameterf;
 #define glSamplerParameterf gd_glSamplerParameterf
 extern PFNGLSAMPLERPARAMETERFVPROC gd_glSamplerParameterfv;

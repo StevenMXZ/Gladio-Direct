@@ -779,7 +779,12 @@ void GLRenderer_setCapabilityState(GLRenderer* renderer, GLenum cap, bool state,
         case GL_VERTEX_PROGRAM_POINT_SIZE:
         case GL_NORMALIZE:
         case GL_TEXTURE_CUBE_MAP_SEAMLESS:
+            break;
         case GL_DEPTH_CLAMP:
+            if (renderer->host.depthClamp) {
+                if (state) glEnable(cap);
+                else glDisable(cap);
+            } else if (!renderer->apiError) renderer->apiError = GL_INVALID_ENUM;
             break;
         case GL_VERTEX_PROGRAM_ARB:
         case GL_FRAGMENT_PROGRAM_ARB:
@@ -1025,6 +1030,7 @@ void GLRenderer_setPointParams(GLRenderer* renderer, GLenum pname, void* params)
 
 void GLRenderer_destroy(GLRenderer* renderer) {
     if (!renderer) return;
+    free(renderer->extensions);
     if(renderer->legacyFastVAO)glDeleteVertexArrays(1,&renderer->legacyFastVAO);
     glDeleteBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
     glDeleteBuffers(MAX_GENERIC_VERTEX_ATTRIBS,renderer->streamBuffers);

@@ -37,8 +37,16 @@ void alias_glBlendEquation(GLenum mode) __asm__("glBlendEquation");
 API(void,glBlendEquationEXT,(GLenum mode)){alias_glBlendEquation(mode);}
 void alias_glBlendEquationSeparate(GLenum modeRGB, GLenum modeAlpha) __asm__("glBlendEquationSeparate");
 API(void,glBlendEquationSeparateEXT,(GLenum modeRGB, GLenum modeAlpha)){alias_glBlendEquationSeparate(modeRGB, modeAlpha);}
+void alias_glBlendEquationSeparatei(GLuint buf, GLenum modeRGB, GLenum modeAlpha) __asm__("glBlendEquationSeparatei");
+API(void,glBlendEquationSeparateiEXT,(GLuint buf, GLenum modeRGB, GLenum modeAlpha)){alias_glBlendEquationSeparatei(buf, modeRGB, modeAlpha);}
+void alias_glBlendEquationi(GLuint buf, GLenum mode) __asm__("glBlendEquationi");
+API(void,glBlendEquationiEXT,(GLuint buf, GLenum mode)){alias_glBlendEquationi(buf, mode);}
 void alias_glBlendFuncSeparate(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha) __asm__("glBlendFuncSeparate");
 API(void,glBlendFuncSeparateEXT,(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha)){alias_glBlendFuncSeparate(sfactorRGB, dfactorRGB, sfactorAlpha, dfactorAlpha);}
+void alias_glBlendFuncSeparatei(GLuint buf, GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha) __asm__("glBlendFuncSeparatei");
+API(void,glBlendFuncSeparateiEXT,(GLuint buf, GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha)){alias_glBlendFuncSeparatei(buf, srcRGB, dstRGB, srcAlpha, dstAlpha);}
+void alias_glBlendFunci(GLuint buf, GLenum src, GLenum dst) __asm__("glBlendFunci");
+API(void,glBlendFunciEXT,(GLuint buf, GLenum src, GLenum dst)){alias_glBlendFunci(buf, src, dst);}
 void alias_glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter) __asm__("glBlitFramebuffer");
 API(void,glBlitFramebufferEXT,(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter)){alias_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter);}
 void alias_glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum usage) __asm__("glBufferData");
@@ -105,6 +113,8 @@ void alias_glColor4f(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha) __
 API(void,glColor4us,(GLushort red, GLushort green, GLushort blue, GLushort alpha)){alias_glColor4f((GLfloat)red / UINT16_MAX, (GLfloat)green / UINT16_MAX, (GLfloat)blue / UINT16_MAX, (GLfloat)alpha / UINT16_MAX);}
 void alias_glColor4f(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha) __asm__("glColor4f");
 API(void,glColor4usv,(const GLushort* v)){alias_glColor4f((GLfloat)v[0] / UINT16_MAX, (GLfloat)v[1] / UINT16_MAX, (GLfloat)v[2] / UINT16_MAX, (GLfloat)v[3] / UINT16_MAX);}
+void alias_glColorMaski(GLuint index, GLboolean r, GLboolean g, GLboolean b, GLboolean a) __asm__("glColorMaski");
+API(void,glColorMaskiEXT,(GLuint index, GLboolean r, GLboolean g, GLboolean b, GLboolean a)){alias_glColorMaski(index, r, g, b, a);}
 void alias_glColorPointer(GLint size, GLenum type, GLsizei stride, const void* pointer) __asm__("glColorPointer");
 API(void,glColorPointerEXT,(GLint size, GLenum type, GLsizei stride, GLsizei count, const void* pointer)){alias_glColorPointer(size, type, stride, pointer);}
 void alias_glCompileShader(GLuint shader) __asm__("glCompileShader");
@@ -159,6 +169,8 @@ void alias_glDetachShader(GLuint program, GLuint shader) __asm__("glDetachShader
 API(void,glDetachObjectARB,(GLhandleARB containerObj, GLhandleARB attachedObj)){alias_glDetachShader(containerObj, attachedObj);}
 void alias_glDisableVertexAttribArray(GLuint index) __asm__("glDisableVertexAttribArray");
 API(void,glDisableVertexAttribArrayARB,(GLuint index)){alias_glDisableVertexAttribArray(index);}
+void alias_glDisablei(GLenum target, GLuint index) __asm__("glDisablei");
+API(void,glDisableiEXT,(GLenum target, GLuint index)){alias_glDisablei(target, index);}
 void alias_glDrawArrays(GLenum mode, GLint first, GLsizei count) __asm__("glDrawArrays");
 API(void,glDrawArraysEXT,(GLenum mode, GLint first, GLsizei count)){alias_glDrawArrays(mode, first, count);}
 void alias_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei instancecount) __asm__("glDrawArraysInstanced");
@@ -175,12 +187,16 @@ void alias_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, cons
 API(void,glDrawElementsInstancedARB,(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei primcount)){alias_glDrawElementsInstanced(mode, count, type, indices, primcount);}
 void alias_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount) __asm__("glDrawElementsInstanced");
 API(void,glDrawElementsInstancedEXT,(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei primcount)){alias_glDrawElementsInstanced(mode, count, type, indices, primcount);}
+void alias_glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLint basevertex) __asm__("glDrawElementsInstancedBaseVertex");
+API(void,glDrawElementsInstancedBaseVertexEXT,(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLint basevertex)){alias_glDrawElementsInstancedBaseVertex(mode, count, type, indices, instancecount, basevertex);}
 void alias_glDrawRangeElements(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices) __asm__("glDrawRangeElements");
 API(void,glDrawRangeElementsEXT,(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices)){alias_glDrawRangeElements(mode, start, end, count, type, indices);}
 void alias_glDrawRangeElementsBaseVertex(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices, GLint basevertex) __asm__("glDrawRangeElementsBaseVertex");
 API(void,glDrawRangeElementsBaseVertexEXT,(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices, GLint basevertex)){alias_glDrawRangeElementsBaseVertex(mode, start, end, count, type, indices, basevertex);}
 void alias_glEnableVertexAttribArray(GLuint index) __asm__("glEnableVertexAttribArray");
 API(void,glEnableVertexAttribArrayARB,(GLuint index)){alias_glEnableVertexAttribArray(index);}
+void alias_glEnablei(GLenum target, GLuint index) __asm__("glEnablei");
+API(void,glEnableiEXT,(GLenum target, GLuint index)){alias_glEnablei(target, index);}
 void alias_glEndQuery(GLenum target) __asm__("glEndQuery");
 API(void,glEndQueryARB,(GLenum target)){alias_glEndQuery(target);}
 void alias_glEndQuery(GLenum target) __asm__("glEndQuery");
@@ -245,8 +261,6 @@ void alias_glGetIntegeri_v(GLenum target, GLuint index, GLint* data) __asm__("gl
 API(void,glGetIntegeri_vEXT,(GLenum target, GLuint index, GLint* data)){alias_glGetIntegeri_v(target, index, data);}
 void alias_glGetPointerv(GLenum pname, void** params) __asm__("glGetPointerv");
 API(void,glGetPointervEXT,(GLenum pname, void** params)){alias_glGetPointerv(pname, params);}
-void alias_glGetQueryObjectuiv(GLuint id, GLenum pname, GLuint* params) __asm__("glGetQueryObjectuiv");
-API(void,glGetQueryObjectiv,(GLuint id, GLenum pname, GLint* params)){alias_glGetQueryObjectuiv(id, pname, (GLuint*)params);}
 void alias_glGetQueryObjectiv(GLuint id, GLenum pname, GLint* params) __asm__("glGetQueryObjectiv");
 API(void,glGetQueryObjectivARB,(GLuint id, GLenum pname, GLint* params)){alias_glGetQueryObjectiv(id, pname, params);}
 void alias_glGetQueryObjectiv(GLuint id, GLenum pname, GLint* params) __asm__("glGetQueryObjectiv");
@@ -291,12 +305,16 @@ void alias_glGetVertexAttribIuiv(GLuint index, GLenum pname, GLuint* params) __a
 API(void,glGetVertexAttribIuivEXT,(GLuint index, GLenum pname, GLuint* params)){alias_glGetVertexAttribIuiv(index, pname, params);}
 void alias_glGetVertexAttribPointerv(GLuint index, GLenum pname, void** pointer) __asm__("glGetVertexAttribPointerv");
 API(void,glGetVertexAttribPointervARB,(GLuint index, GLenum pname, void** pointer)){alias_glGetVertexAttribPointerv(index, pname, pointer);}
+void alias_glGetVertexAttribdv(GLuint index, GLenum pname, GLdouble* params) __asm__("glGetVertexAttribdv");
+API(void,glGetVertexAttribdvARB,(GLuint index, GLenum pname, GLdouble* params)){alias_glGetVertexAttribdv(index, pname, params);}
 void alias_glGetVertexAttribfv(GLuint index, GLenum pname, GLfloat* params) __asm__("glGetVertexAttribfv");
 API(void,glGetVertexAttribfvARB,(GLuint index, GLenum pname, GLfloat* params)){alias_glGetVertexAttribfv(index, pname, params);}
 void alias_glGetVertexAttribiv(GLuint index, GLenum pname, GLint* params) __asm__("glGetVertexAttribiv");
 API(void,glGetVertexAttribivARB,(GLuint index, GLenum pname, GLint* params)){alias_glGetVertexAttribiv(index, pname, params);}
 GLboolean alias_glIsBuffer(GLuint buffer) __asm__("glIsBuffer");
 API(GLboolean,glIsBufferARB,(GLuint buffer)){return alias_glIsBuffer(buffer);}
+GLboolean alias_glIsEnabledi(GLenum target, GLuint index) __asm__("glIsEnabledi");
+API(GLboolean,glIsEnablediEXT,(GLenum target, GLuint index)){return alias_glIsEnabledi(target, index);}
 GLboolean alias_glIsFramebuffer(GLuint framebuffer) __asm__("glIsFramebuffer");
 API(GLboolean,glIsFramebufferEXT,(GLuint framebuffer)){return alias_glIsFramebuffer(framebuffer);}
 GLboolean alias_glIsProgram(GLuint program) __asm__("glIsProgram");
@@ -319,6 +337,8 @@ void alias_glMultiDrawArrays(GLenum mode, const GLint* first, const GLsizei* cou
 API(void,glMultiDrawArraysEXT,(GLenum mode, const GLint* first, const GLsizei* count, GLsizei primcount)){alias_glMultiDrawArrays(mode, first, count, primcount);}
 void alias_glMultiDrawElements(GLenum mode, const GLsizei* count, GLenum type, const void* const* indices, GLsizei drawcount) __asm__("glMultiDrawElements");
 API(void,glMultiDrawElementsEXT,(GLenum mode, const GLsizei* count, GLenum type, const void* const* indices, GLsizei primcount)){alias_glMultiDrawElements(mode, count, type, indices, primcount);}
+void alias_glMultiDrawElementsBaseVertex(GLenum mode, const GLsizei* count, GLenum type, const void* const* indices, GLsizei drawcount, const GLint* basevertex) __asm__("glMultiDrawElementsBaseVertex");
+API(void,glMultiDrawElementsBaseVertexEXT,(GLenum mode, const GLsizei* count, GLenum type, const void* const* indices, GLsizei drawcount, const GLint* basevertex)){alias_glMultiDrawElementsBaseVertex(mode, count, type, indices, drawcount, basevertex);}
 void alias_glMultiTexCoord4f(GLenum target, GLfloat s, GLfloat t, GLfloat r, GLfloat q) __asm__("glMultiTexCoord4f");
 API(void,glMultiTexCoord1d,(GLenum target, GLdouble s)){alias_glMultiTexCoord4f(target, (GLfloat)s, 0.0f, 0.0f, 1.0f);}
 void alias_glMultiTexCoord1d(GLenum target, GLdouble s) __asm__("glMultiTexCoord1d");
@@ -491,6 +511,8 @@ void alias_glProgramLocalParameter4fARB(GLenum target, GLuint index, GLfloat x, 
 API(void,glProgramLocalParameter4dvARB,(GLenum target, GLuint index, const GLdouble* params)){alias_glProgramLocalParameter4fARB(target, index, (GLfloat)params[0], (GLfloat)params[1], (GLfloat)params[2], (GLfloat)params[3]);}
 void alias_glProgramLocalParameter4fARB(GLenum target, GLuint index, GLfloat x, GLfloat y, GLfloat z, GLfloat w) __asm__("glProgramLocalParameter4fARB");
 API(void,glProgramLocalParameter4fvARB,(GLenum target, GLuint index, const GLfloat* params)){alias_glProgramLocalParameter4fARB(target, index, params[0], params[1], params[2], params[3]);}
+void alias_glQueryCounter(GLuint id, GLenum target) __asm__("glQueryCounter");
+API(void,glQueryCounterEXT,(GLuint id, GLenum target)){alias_glQueryCounter(id, target);}
 void alias_glRasterPos4f(GLfloat x, GLfloat y, GLfloat z, GLfloat w) __asm__("glRasterPos4f");
 API(void,glRasterPos2d,(GLdouble x, GLdouble y)){alias_glRasterPos4f((GLfloat)x, (GLfloat)y, 0.0f, 1.0f);}
 void alias_glRasterPos4f(GLfloat x, GLfloat y, GLfloat z, GLfloat w) __asm__("glRasterPos4f");
@@ -559,6 +581,10 @@ void alias_glRotatef(GLfloat angle, GLfloat x, GLfloat y, GLfloat z) __asm__("gl
 API(void,glRotated,(GLdouble angle, GLdouble x, GLdouble y, GLdouble z)){alias_glRotatef((GLfloat)angle, (GLfloat)x, (GLfloat)y, (GLfloat)z);}
 void alias_glSampleCoverage(GLfloat value, GLboolean invert) __asm__("glSampleCoverage");
 API(void,glSampleCoverageARB,(GLfloat value, GLboolean invert)){alias_glSampleCoverage(value, invert);}
+void alias_glSamplerParameterIiv(GLuint sampler, GLenum pname, const GLint* param) __asm__("glSamplerParameterIiv");
+API(void,glSamplerParameterIivEXT,(GLuint sampler, GLenum pname, const GLint* param)){alias_glSamplerParameterIiv(sampler, pname, param);}
+void alias_glSamplerParameterIuiv(GLuint sampler, GLenum pname, const GLuint* param) __asm__("glSamplerParameterIuiv");
+API(void,glSamplerParameterIuivEXT,(GLuint sampler, GLenum pname, const GLuint* param)){alias_glSamplerParameterIuiv(sampler, pname, param);}
 void alias_glScalef(GLfloat x, GLfloat y, GLfloat z) __asm__("glScalef");
 API(void,glScaled,(GLdouble x, GLdouble y, GLdouble z)){alias_glScalef((GLfloat)x, (GLfloat)y, (GLfloat)z);}
 void alias_glShaderSource(GLuint shader, GLsizei count, const GLchar* const* string, const GLint* length) __asm__("glShaderSource");
@@ -745,6 +771,86 @@ void alias_glVertex4f(GLfloat x, GLfloat y, GLfloat z, GLfloat w) __asm__("glVer
 API(void,glVertex4s,(GLshort x, GLshort y, GLshort z, GLshort w)){alias_glVertex4f((GLfloat)x, (GLfloat)y, (GLfloat)z, (GLfloat)w);}
 void alias_glVertex4f(GLfloat x, GLfloat y, GLfloat z, GLfloat w) __asm__("glVertex4f");
 API(void,glVertex4sv,(const GLshort* v)){alias_glVertex4f((GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);}
+void alias_glVertexAttrib1f(GLuint index, GLfloat x) __asm__("glVertexAttrib1f");
+API(void,glVertexAttrib1d,(GLuint index, GLdouble x)){alias_glVertexAttrib1f(index, (GLfloat)x);}
+void alias_glVertexAttrib1d(GLuint index, GLdouble x) __asm__("glVertexAttrib1d");
+API(void,glVertexAttrib1dARB,(GLuint index, GLdouble x)){alias_glVertexAttrib1d(index, x);}
+void alias_glVertexAttrib1f(GLuint index, GLfloat x) __asm__("glVertexAttrib1f");
+API(void,glVertexAttrib1dv,(GLuint index, const GLdouble* v)){alias_glVertexAttrib1f(index, (GLfloat)v[0]);}
+void alias_glVertexAttrib1dv(GLuint index, const GLdouble* v) __asm__("glVertexAttrib1dv");
+API(void,glVertexAttrib1dvARB,(GLuint index, const GLdouble* v)){alias_glVertexAttrib1dv(index, v);}
+void alias_glVertexAttrib1f(GLuint index, GLfloat x) __asm__("glVertexAttrib1f");
+API(void,glVertexAttrib1fARB,(GLuint index, GLfloat x)){alias_glVertexAttrib1f(index, x);}
+void alias_glVertexAttrib1f(GLuint index, GLfloat x) __asm__("glVertexAttrib1f");
+API(void,glVertexAttrib1fv,(GLuint index, const GLfloat* v)){alias_glVertexAttrib1f(index, v[0]);}
+void alias_glVertexAttrib1fv(GLuint index, const GLfloat* v) __asm__("glVertexAttrib1fv");
+API(void,glVertexAttrib1fvARB,(GLuint index, const GLfloat* v)){alias_glVertexAttrib1fv(index, v);}
+void alias_glVertexAttrib1f(GLuint index, GLfloat x) __asm__("glVertexAttrib1f");
+API(void,glVertexAttrib1s,(GLuint index, GLshort x)){alias_glVertexAttrib1f(index, (GLfloat)x);}
+void alias_glVertexAttrib1s(GLuint index, GLshort x) __asm__("glVertexAttrib1s");
+API(void,glVertexAttrib1sARB,(GLuint index, GLshort x)){alias_glVertexAttrib1s(index, x);}
+void alias_glVertexAttrib1f(GLuint index, GLfloat x) __asm__("glVertexAttrib1f");
+API(void,glVertexAttrib1sv,(GLuint index, const GLshort* v)){alias_glVertexAttrib1f(index, (GLfloat)v[0]);}
+void alias_glVertexAttrib1sv(GLuint index, const GLshort* v) __asm__("glVertexAttrib1sv");
+API(void,glVertexAttrib1svARB,(GLuint index, const GLshort* v)){alias_glVertexAttrib1sv(index, v);}
+void alias_glVertexAttrib2f(GLuint index, GLfloat x, GLfloat y) __asm__("glVertexAttrib2f");
+API(void,glVertexAttrib2d,(GLuint index, GLdouble x, GLdouble y)){alias_glVertexAttrib2f(index, (GLfloat)x, (GLfloat)y);}
+void alias_glVertexAttrib2d(GLuint index, GLdouble x, GLdouble y) __asm__("glVertexAttrib2d");
+API(void,glVertexAttrib2dARB,(GLuint index, GLdouble x, GLdouble y)){alias_glVertexAttrib2d(index, x, y);}
+void alias_glVertexAttrib2f(GLuint index, GLfloat x, GLfloat y) __asm__("glVertexAttrib2f");
+API(void,glVertexAttrib2dv,(GLuint index, const GLdouble* v)){alias_glVertexAttrib2f(index, (GLfloat)v[0], (GLfloat)v[1]);}
+void alias_glVertexAttrib2dv(GLuint index, const GLdouble* v) __asm__("glVertexAttrib2dv");
+API(void,glVertexAttrib2dvARB,(GLuint index, const GLdouble* v)){alias_glVertexAttrib2dv(index, v);}
+void alias_glVertexAttrib2f(GLuint index, GLfloat x, GLfloat y) __asm__("glVertexAttrib2f");
+API(void,glVertexAttrib2fARB,(GLuint index, GLfloat x, GLfloat y)){alias_glVertexAttrib2f(index, x, y);}
+void alias_glVertexAttrib2f(GLuint index, GLfloat x, GLfloat y) __asm__("glVertexAttrib2f");
+API(void,glVertexAttrib2fv,(GLuint index, const GLfloat* v)){alias_glVertexAttrib2f(index, v[0], v[1]);}
+void alias_glVertexAttrib2fv(GLuint index, const GLfloat* v) __asm__("glVertexAttrib2fv");
+API(void,glVertexAttrib2fvARB,(GLuint index, const GLfloat* v)){alias_glVertexAttrib2fv(index, v);}
+void alias_glVertexAttrib2f(GLuint index, GLfloat x, GLfloat y) __asm__("glVertexAttrib2f");
+API(void,glVertexAttrib2s,(GLuint index, GLshort x, GLshort y)){alias_glVertexAttrib2f(index, (GLfloat)x, (GLfloat)y);}
+void alias_glVertexAttrib2s(GLuint index, GLshort x, GLshort y) __asm__("glVertexAttrib2s");
+API(void,glVertexAttrib2sARB,(GLuint index, GLshort x, GLshort y)){alias_glVertexAttrib2s(index, x, y);}
+void alias_glVertexAttrib2f(GLuint index, GLfloat x, GLfloat y) __asm__("glVertexAttrib2f");
+API(void,glVertexAttrib2sv,(GLuint index, const GLshort* v)){alias_glVertexAttrib2f(index, (GLfloat)v[0], (GLfloat)v[1]);}
+void alias_glVertexAttrib2sv(GLuint index, const GLshort* v) __asm__("glVertexAttrib2sv");
+API(void,glVertexAttrib2svARB,(GLuint index, const GLshort* v)){alias_glVertexAttrib2sv(index, v);}
+void alias_glVertexAttrib3f(GLuint index, GLfloat x, GLfloat y, GLfloat z) __asm__("glVertexAttrib3f");
+API(void,glVertexAttrib3d,(GLuint index, GLdouble x, GLdouble y, GLdouble z)){alias_glVertexAttrib3f(index, (GLfloat)x, (GLfloat)y, (GLfloat)z);}
+void alias_glVertexAttrib3d(GLuint index, GLdouble x, GLdouble y, GLdouble z) __asm__("glVertexAttrib3d");
+API(void,glVertexAttrib3dARB,(GLuint index, GLdouble x, GLdouble y, GLdouble z)){alias_glVertexAttrib3d(index, x, y, z);}
+void alias_glVertexAttrib3f(GLuint index, GLfloat x, GLfloat y, GLfloat z) __asm__("glVertexAttrib3f");
+API(void,glVertexAttrib3dv,(GLuint index, const GLdouble* v)){alias_glVertexAttrib3f(index, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2]);}
+void alias_glVertexAttrib3dv(GLuint index, const GLdouble* v) __asm__("glVertexAttrib3dv");
+API(void,glVertexAttrib3dvARB,(GLuint index, const GLdouble* v)){alias_glVertexAttrib3dv(index, v);}
+void alias_glVertexAttrib3f(GLuint index, GLfloat x, GLfloat y, GLfloat z) __asm__("glVertexAttrib3f");
+API(void,glVertexAttrib3fARB,(GLuint index, GLfloat x, GLfloat y, GLfloat z)){alias_glVertexAttrib3f(index, x, y, z);}
+void alias_glVertexAttrib3f(GLuint index, GLfloat x, GLfloat y, GLfloat z) __asm__("glVertexAttrib3f");
+API(void,glVertexAttrib3fv,(GLuint index, const GLfloat* v)){alias_glVertexAttrib3f(index, v[0], v[1], v[2]);}
+void alias_glVertexAttrib3fv(GLuint index, const GLfloat* v) __asm__("glVertexAttrib3fv");
+API(void,glVertexAttrib3fvARB,(GLuint index, const GLfloat* v)){alias_glVertexAttrib3fv(index, v);}
+void alias_glVertexAttrib3f(GLuint index, GLfloat x, GLfloat y, GLfloat z) __asm__("glVertexAttrib3f");
+API(void,glVertexAttrib3s,(GLuint index, GLshort x, GLshort y, GLshort z)){alias_glVertexAttrib3f(index, (GLfloat)x, (GLfloat)y, (GLfloat)z);}
+void alias_glVertexAttrib3s(GLuint index, GLshort x, GLshort y, GLshort z) __asm__("glVertexAttrib3s");
+API(void,glVertexAttrib3sARB,(GLuint index, GLshort x, GLshort y, GLshort z)){alias_glVertexAttrib3s(index, x, y, z);}
+void alias_glVertexAttrib3f(GLuint index, GLfloat x, GLfloat y, GLfloat z) __asm__("glVertexAttrib3f");
+API(void,glVertexAttrib3sv,(GLuint index, const GLshort* v)){alias_glVertexAttrib3f(index, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2]);}
+void alias_glVertexAttrib3sv(GLuint index, const GLshort* v) __asm__("glVertexAttrib3sv");
+API(void,glVertexAttrib3svARB,(GLuint index, const GLshort* v)){alias_glVertexAttrib3sv(index, v);}
+void alias_glVertexAttrib4Nbv(GLuint index, const GLbyte* v) __asm__("glVertexAttrib4Nbv");
+API(void,glVertexAttrib4NbvARB,(GLuint index, const GLbyte* v)){alias_glVertexAttrib4Nbv(index, v);}
+void alias_glVertexAttrib4Niv(GLuint index, const GLint* v) __asm__("glVertexAttrib4Niv");
+API(void,glVertexAttrib4NivARB,(GLuint index, const GLint* v)){alias_glVertexAttrib4Niv(index, v);}
+void alias_glVertexAttrib4Nsv(GLuint index, const GLshort* v) __asm__("glVertexAttrib4Nsv");
+API(void,glVertexAttrib4NsvARB,(GLuint index, const GLshort* v)){alias_glVertexAttrib4Nsv(index, v);}
+void alias_glVertexAttrib4Nub(GLuint index, GLubyte x, GLubyte y, GLubyte z, GLubyte w) __asm__("glVertexAttrib4Nub");
+API(void,glVertexAttrib4NubARB,(GLuint index, GLubyte x, GLubyte y, GLubyte z, GLubyte w)){alias_glVertexAttrib4Nub(index, x, y, z, w);}
+void alias_glVertexAttrib4Nubv(GLuint index, const GLubyte* v) __asm__("glVertexAttrib4Nubv");
+API(void,glVertexAttrib4NubvARB,(GLuint index, const GLubyte* v)){alias_glVertexAttrib4Nubv(index, v);}
+void alias_glVertexAttrib4Nuiv(GLuint index, const GLuint* v) __asm__("glVertexAttrib4Nuiv");
+API(void,glVertexAttrib4NuivARB,(GLuint index, const GLuint* v)){alias_glVertexAttrib4Nuiv(index, v);}
+void alias_glVertexAttrib4Nusv(GLuint index, const GLushort* v) __asm__("glVertexAttrib4Nusv");
+API(void,glVertexAttrib4NusvARB,(GLuint index, const GLushort* v)){alias_glVertexAttrib4Nusv(index, v);}
 void alias_glVertexAttrib4f(GLuint index, GLfloat x, GLfloat y, GLfloat z, GLfloat w) __asm__("glVertexAttrib4f");
 API(void,glVertexAttrib4bv,(GLuint index, const GLbyte* v)){alias_glVertexAttrib4f(index, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);}
 void alias_glVertexAttrib4bv(GLuint index, const GLbyte* v) __asm__("glVertexAttrib4bv");

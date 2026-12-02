@@ -331,8 +331,10 @@ GDContext* gd_context_current(void) { pthread_once(&key_once,make_key);return pt
 unsigned gd_default_framebuffer(unsigned target) {
     GDContext* c=gd_context_current();return !c?0:target==GL_READ_FRAMEBUFFER?c->default_read:c->default_draw;
 }
-static void detect_texture_capabilities(GLRenderer* renderer) {
+static void detect_host_capabilities(GLRenderer* renderer) {
     GLint count = 0;
+    bool disjointTimerQuery = false;
+    GDHostExtensions* host = &renderer->host;
     glGetIntegerv(GL_NUM_EXTENSIONS, &count);
     for (GLint i = 0; i < count; i++) {
         const char* name = (const char*)glGetStringi(GL_EXTENSIONS, i);
@@ -340,12 +342,40 @@ static void detect_texture_capabilities(GLRenderer* renderer) {
             continue;
         if (strcmp(name, "GL_EXT_texture_format_BGRA8888") == 0)
             renderer->hostBGRA = true;
-        if (strcmp(name, "GL_EXT_texture_filter_anisotropic") == 0)
+        else if (strcmp(name, "GL_EXT_texture_filter_anisotropic") == 0)
             renderer->hostAnisotropy = true;
-        if (strcmp(name, "GL_EXT_color_buffer_float") == 0)
+        else if (strcmp(name, "GL_EXT_color_buffer_float") == 0)
             renderer->hostColorFloat = true;
-        if (strcmp(name, "GL_EXT_color_buffer_half_float") == 0)
+        else if (strcmp(name, "GL_EXT_color_buffer_half_float") == 0)
             renderer->hostColorHalfFloat = true;
+        else if (strcmp(name, "GL_EXT_buffer_storage") == 0)
+            host->bufferStorage = (PFNGLBUFFERSTORAGEEXTPROC)resolve_gles("glBufferStorageEXT", NULL);
+        else if (strcmp(name, "GL_EXT_depth_clamp") == 0)
+            host->depthClamp = true;
+        else if (strcmp(name, "GL_EXT_texture_border_clamp") == 0 ||
+                 strcmp(name, "GL_OES_texture_border_clamp") == 0)
+            host->textureBorderClamp = true;
+        else if (strcmp(name, "GL_EXT_disjoint_timer_query") == 0)
+            disjointTimerQuery = true;
+    }
+    if (disjointTimerQuery) {
+#define LOAD_TIMER(member, type, name) host->member = (type)resolve_gles(name, NULL)
+        LOAD_TIMER(beginQuery, PFNGLBEGINQUERYEXTPROC, "glBeginQueryEXT");
+        LOAD_TIMER(endQuery, PFNGLENDQUERYEXTPROC, "glEndQueryEXT");
+        LOAD_TIMER(getQuery, PFNGLGETQUERYIVEXTPROC, "glGetQueryivEXT");
+        LOAD_TIMER(getQueryObject, PFNGLGETQUERYOBJECTIVEXTPROC, "glGetQueryObjectivEXT");
+        LOAD_TIMER(getQueryObjectUnsigned, PFNGLGETQUERYOBJECTUIVEXTPROC, "glGetQueryObjectuivEXT");
+        LOAD_TIMER(getQueryObject64, PFNGLGETQUERYOBJECTI64VEXTPROC, "glGetQueryObjecti64vEXT");
+        LOAD_TIMER(getQueryObjectUnsigned64, PFNGLGETQUERYOBJECTUI64VEXTPROC, "glGetQueryObjectui64vEXT");
+        LOAD_TIMER(getTimestamp, PFNGLGETINTEGER64VPROC, "glGetInteger64vEXT");
+        LOAD_TIMER(queryCounter, PFNGLQUERYCOUNTEREXTPROC, "glQueryCounterEXT");
+#undef LOAD_TIMER
+        if (!host->getTimestamp)
+            host->getTimestamp = glGetInteger64v;
+        host->timerQuery = host->beginQuery && host->endQuery && host->getQuery &&
+                           host->getQueryObject && host->getQueryObjectUnsigned &&
+                           host->getQueryObject64 && host->getQueryObjectUnsigned64 &&
+                           host->getTimestamp && host->queryCounter;
     }
     const char* software = getenv("GLADIO_EMULATE_BCN");
     if (software && strcmp(software, "1") == 0)
@@ -401,7 +431,7 @@ int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
         GDView *dv=view(c,draw),*rv=draw==read?dv:view(c,read);
         if((draw&&draw->kind&&!dv)||(read&&read->kind&&!rv))goto failed_current;
         GLuint df=dv?dv->fbo:0,rf=rv?rv->fbo:0;
-        if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);detect_texture_capabilities(&c->renderer);c->initialized=true;for(int k=0;k<MAX_GENERIC_VERTEX_ATTRIBS;k++)c->renderer.genericValues[k][3]=1;
+        if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);detect_host_capabilities(&c->renderer);c->initialized=true;for(int k=0;k<MAX_GENERIC_VERTEX_ATTRIBS;k++)c->renderer.genericValues[k][3]=1;
             if(draw){glViewport(0,0,draw->width,draw->height);glScissor(0,0,draw->width,draw->height);}}
         if(draw)++draw->refs;if(read)++read->refs;
         target_unref(c->draw);target_unref(c->read);c->draw=draw;c->read=read;

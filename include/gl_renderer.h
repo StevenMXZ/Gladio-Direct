@@ -130,6 +130,22 @@ typedef struct GLState {
     bool clampReadColor;
 } GLState;
 
+typedef struct GDHostExtensions {
+    PFNGLBUFFERSTORAGEEXTPROC bufferStorage;
+    PFNGLBEGINQUERYEXTPROC beginQuery;
+    PFNGLENDQUERYEXTPROC endQuery;
+    PFNGLGETQUERYIVEXTPROC getQuery;
+    PFNGLGETQUERYOBJECTIVEXTPROC getQueryObject;
+    PFNGLGETQUERYOBJECTUIVEXTPROC getQueryObjectUnsigned;
+    PFNGLGETQUERYOBJECTI64VEXTPROC getQueryObject64;
+    PFNGLGETQUERYOBJECTUI64VEXTPROC getQueryObjectUnsigned64;
+    PFNGLGETINTEGER64VPROC getTimestamp;
+    PFNGLQUERYCOUNTEREXTPROC queryCounter;
+    bool timerQuery;
+    bool depthClamp;
+    bool textureBorderClamp;
+} GDHostExtensions;
+
 typedef struct GLRenderer {
     int contextId;
     GLenum apiError;
@@ -141,6 +157,8 @@ typedef struct GLRenderer {
     GLuint streamBuffers[MAX_GENERIC_VERTEX_ATTRIBS];
     uint8_t hostS3TC;
     bool hostAnisotropy,hostColorFloat,hostColorHalfFloat,hostBGRA;
+    GDHostExtensions host;
+    char* extensions;
     bool defaultBlitPending;
     bool drawFront,doubleBuffered;
     short displaySize[2];

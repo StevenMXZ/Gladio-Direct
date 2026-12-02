@@ -105,7 +105,8 @@ static struct ReservedWord reservedWords[] = {
     {"texture", "gd_Texture", GL_FRAGMENT_SHADER}
 };
 
-static char* allowedExtensions[] = {"GL_ARB_shader_texture_lod"};
+static char* allowedExtensions[] = {"GL_ARB_shader_texture_lod", "GL_ARB_sample_shading"};
+static const char sampleShadingExtension[] = "GL_ARB_sample_shading";
 
 static bool startsWithPreprocessor(char* name, char* line) {
     return line[0] == '#' && cstartswith(name, ltrim(line+1));
@@ -1187,7 +1188,7 @@ static void removeVariablesOutOfScope(ShaderCode* shaderCode) {
 
 static void checkPreprocessorExtension(ShaderCode* shaderCode, char* line) {
     for (int i = 0; i < ARRAY_SIZE(allowedExtensions); i++) {
-        if (strstr(line, allowedExtensions[i])) {
+        if (strcmp(allowedExtensions[i], sampleShadingExtension) != 0 && strstr(line, allowedExtensions[i])) {
             char string[64];
             sprintf(string, "#define GD_%s 1", allowedExtensions[i] + 3);
             ArrayList_add(&shaderCode->lines, strdup(string));
@@ -1259,7 +1260,8 @@ static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
                 newLine=implicitConvertFunctionParams(&shader->code,newLine);
                 if(shader->code.flags&FLAG_HAS_OPERATORS)newLine=implicitConvertIntToFloat(&shader->code,newLine);
             }
-            if (shader->code.flags & FLAG_SHADER_EXTENSIONS) newLine = replaceShaderExtensions(newLine);
+            if ((shader->code.flags & FLAG_SHADER_EXTENSIONS) || strstr(newLine, sampleShadingExtension))
+                newLine = replaceShaderExtensions(newLine);
 
             removeVariablesOutOfScope(&shader->code);
             ArrayList_add(&shader->code.lines, newLine);
@@ -1401,6 +1403,7 @@ static void injectBuiltinVariables(ShaderProgram* program, ShaderObject* shader)
 
     int head = 0;
     insertCodeLine(shader, head++, strdup("#version 320 es"));
+    insertCodeLine(shader, head++, strdup("#define GD_ARB_sample_shading 1"));
     if (shader->type == GL_FRAGMENT_SHADER) {
         insertCodeLine(shader, head++, strdup("precision highp float;"));
         insertCodeLine(shader, head++, strdup("precision highp int;"));

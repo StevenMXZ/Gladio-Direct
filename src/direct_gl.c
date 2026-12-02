@@ -193,6 +193,9 @@ API(void, glUniform4f, (GLint location, GLfloat x, GLfloat y, GLfloat z, GLfloat
 API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
     if (!state_change()) return;
     switch (pname) {
+        case GL_SHADER_COMPILER:*params=GL_TRUE;return;
+        case GL_NUM_SHADER_BINARY_FORMATS:*params=0;return;
+        case GL_SHADER_BINARY_FORMATS:return;
         case GL_NUM_COMPRESSED_TEXTURE_FORMATS:*params=4;return;
         case GL_COMPRESSED_TEXTURE_FORMATS:
             for(unsigned i=0;i<4;i++)params[i]=GL_COMPRESSED_RGB_S3TC_DXT1_EXT+i;
@@ -226,6 +229,9 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
 API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
     if(!state_change())return;
     switch(pname){
+    case GL_SHADER_COMPILER:*params=GL_TRUE;return;
+    case GL_NUM_SHADER_BINARY_FORMATS:*params=0;return;
+    case GL_SHADER_BINARY_FORMATS:return;
     case GL_ALPHA_TEST:*params=currentRenderer->state.alphaTest.enabled;return;
     case GL_LIGHTING:*params=currentRenderer->state.lighting;return;
     case GL_FOG:*params=currentRenderer->state.fog.enabled;return;
@@ -235,6 +241,9 @@ API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
 API(void, glGetFloatv, (GLenum pname, GLfloat* params)) {
     if (!state_change()) return;
     switch (pname) {
+        case GL_SHADER_COMPILER:*params=GL_TRUE;return;
+        case GL_NUM_SHADER_BINARY_FORMATS:*params=0;return;
+        case GL_SHADER_BINARY_FORMATS:return;
         case GL_ALPHA_TEST_REF:*params=currentRenderer->state.alphaTest.ref;return;
         case GL_MODELVIEW_MATRIX: case GL_PROJECTION_MATRIX: case GL_TEXTURE_MATRIX:
         case GL_CURRENT_COLOR: case GL_CURRENT_NORMAL: case GL_CURRENT_TEXTURE_COORDS:
