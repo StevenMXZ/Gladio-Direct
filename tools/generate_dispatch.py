@@ -6,7 +6,7 @@ root = Path(__file__).resolve().parents[1]
 inputs = list((root/'src').glob('*.c')) + list((root/'include').glob('*.h'))
 names = set()
 for p in inputs:
-    if p.name.startswith('gles_dispatch') or p.name == 'direct_proc.c': continue
+    if p.name.startswith('gles_dispatch') or p.name in ('direct_proc.c', 'direct_glx.c', 'x11_wire.c', 'glx_client.h', 'direct_aliases.c', 'direct_stubs.c'): continue
     s = re.sub(r'/\*.*?\*/|//[^\n]*', '', p.read_text(), flags=re.S)
     names.update(re.findall(r'\b(gl[A-Z]\w*)\s*\(', s))
 names.discard("glEnumToString") # Internal debug helper, not a GLES entry point.

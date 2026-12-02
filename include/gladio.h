@@ -26,7 +26,7 @@
 #define MAX_TEXTURES 8
 #define MAX_TEXTURE_TARGETS 4
 #define MAX_FRAMEBUFFER_TARGETS 3
-#define MAX_BUFFER_TARGETS 6
+#define MAX_BUFFER_TARGETS 13
 #define MAX_ARB_PROGRAM_TARGETS 2
 #define MAX_FB_COLOR_ATTACHMENTS 8
 #define MIN_VERTEX_ATTRIBS 3
@@ -84,30 +84,6 @@ static inline int getGLCallParamsCount(GLenum pname, bool* isColor) {
     GLfloat mf[16]; \
     for (int p = 0; p < 16; p++) (mf[p] = (GLfloat)md[p])
 
-#define GL_SEND_TEXIMAGE(requestCode, format, type, width, height, depth, imageData, compressedSize) \
-    do { \
-        GLClientState* clientState = currentGLContext->clientState; \
-        GLBuffer* pixelUnpackBuffer = GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER); \
-        int dataSize = compressedSize; \
-        if (compressedSize == 0) { \
-            if (clientState->pixelStore.unpackRowLength > 0) width = clientState->pixelStore.unpackRowLength; \
-            if (clientState->pixelStore.unpackImageHeight > 0) height = clientState->pixelStore.unpackImageHeight; \
-            dataSize = imageData && !pixelUnpackBuffer ? computeTexImageDataSize(format, type, width, height, depth) : 0; \
-            ArrayBuffer_putInt(&outputBuffer, dataSize); \
-        } \
-        else { \
-            if (!imageData && !pixelUnpackBuffer) dataSize = 0; \
-            ArrayBuffer_putInt(&outputBuffer, dataSize); \
-        } \
-        if (pixelUnpackBuffer) ArrayBuffer_putInt(&outputBuffer, (uint64_t)imageData); \
-        GL_SEND_CHECKED(requestCode, outputBuffer.buffer, outputBuffer.size); \
-        if (pixelUnpackBuffer) { \
-            GL_RECV_CHECKED(); \
-        } \
-        else if (dataSize > 0) RingBuffer_write(currentGLContext->serverRing, imageData, dataSize); \
-    } \
-    while (0)
-
 static inline int sizeofGLType(GLenum type) {
     switch (type) {
         case GL_BYTE:
@@ -155,8 +131,14 @@ static inline uint8_t indexOfGLTarget(GLenum target) {
             return 3;
         case GL_UNIFORM_BUFFER:
             return 4;
-        case GL_TEXTURE_BUFFER:
-            return 5;
+        case GL_TEXTURE_BUFFER: return 5;
+        case GL_COPY_READ_BUFFER: return 6;
+        case GL_COPY_WRITE_BUFFER: return 7;
+        case GL_TRANSFORM_FEEDBACK_BUFFER: return 8;
+        case GL_SHADER_STORAGE_BUFFER: return 9;
+        case GL_DRAW_INDIRECT_BUFFER: return 10;
+        case GL_DISPATCH_INDIRECT_BUFFER: return 11;
+        case GL_ATOMIC_COUNTER_BUFFER: return 12;
         default:
             if (target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X && target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z) return 2;
             println("gladio: unimplemented gl target %x", target);

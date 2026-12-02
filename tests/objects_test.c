@@ -1,0 +1,89 @@
+#include "direct.h"
+#include <GLES3/gl32.h>
+#include <assert.h>
+#include <dlfcn.h>
+#include <stdio.h>
+#include <string.h>
+#define LOAD(type,var,name) type var=(type)dlsym(gl,name);assert(var)
+static void pixel(PFNGLREADPIXELSPROC read,int r,int g,int b){unsigned char p[4];read(16,12,1,1,GL_RGBA,GL_UNSIGNED_BYTE,p);if(p[0]!=r||p[1]!=g||p[2]!=b)fprintf(stderr,"pixel %u %u %u, expected %d %d %d\n",p[0],p[1],p[2],r,g,b);assert(p[0]==r&&p[1]==g&&p[2]==b);}
+int main(int argc,char** argv){
+    assert(argc==2);void* gl=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);assert(gl);
+    LOAD(PFNGLCLEARCOLORPROC,color,"glClearColor");LOAD(PFNGLCLEARPROC,clear,"glClear");LOAD(PFNGLREADPIXELSPROC,read,"glReadPixels");
+    LOAD(PFNGLGENBUFFERSPROC,gen_buffer,"glGenBuffers");LOAD(PFNGLBINDBUFFERPROC,bind_buffer,"glBindBuffer");LOAD(PFNGLBUFFERDATAPROC,buffer_data,"glBufferData");LOAD(PFNGLDELETEBUFFERSPROC,delete_buffers,"glDeleteBuffers");
+    LOAD(PFNGLGETERRORPROC,error,"glGetError");LOAD(PFNGLGENTEXTURESPROC,gen_texture,"glGenTextures");LOAD(PFNGLBINDTEXTUREPROC,bind_texture,"glBindTexture");
+    LOAD(PFNGLTEXIMAGE2DPROC,image,"glTexImage2D");LOAD(PFNGLTEXPARAMETERIPROC,parameter,"glTexParameteri");LOAD(PFNGLDELETETEXTURESPROC,delete_textures,"glDeleteTextures");
+    LOAD(PFNGLGENFRAMEBUFFERSPROC,gen_fb,"glGenFramebuffers");LOAD(PFNGLBINDFRAMEBUFFERPROC,bind_fb,"glBindFramebuffer");LOAD(PFNGLFRAMEBUFFERTEXTURE2DPROC,attach_texture,"glFramebufferTexture2D");LOAD(PFNGLCHECKFRAMEBUFFERSTATUSPROC,check_fb,"glCheckFramebufferStatus");LOAD(PFNGLDELETEFRAMEBUFFERSPROC,delete_fb,"glDeleteFramebuffers");
+    LOAD(PFNGLDRAWARRAYSPROC,draw_arrays,"glDrawArrays");LOAD(PFNGLDRAWELEMENTSPROC,draw_elements,"glDrawElements");
+    LOAD(PFNGLENABLEPROC,enable,"glEnable");LOAD(PFNGLDISABLEPROC,disable,"glDisable");LOAD(PFNGLVIEWPORTPROC,viewport,"glViewport");
+    void (*vertex_pointer)(GLint,GLenum,GLsizei,const void*)=dlsym(gl,"glVertexPointer");
+    void (*enable_client)(GLenum)=dlsym(gl,"glEnableClientState");void (*disable_client)(GLenum)=dlsym(gl,"glDisableClientState");
+    void (*color3)(GLfloat,GLfloat,GLfloat)=dlsym(gl,"glColor3f");
+    void (*get_buffer)(GLenum,GLintptr,GLsizeiptr,void*)=dlsym(gl,"glGetBufferSubData");
+    void (*get_tex)(GLenum,GLint,GLenum,GLenum,void*)=dlsym(gl,"glGetTexImage");
+    GDContext* ctx=gd_context_create(32,32,NULL);assert(ctx&&gd_context_make_current(ctx));viewport(0,0,32,32);
+    GLfloat vertices[]={-1,-1,1,-1,0,1};
+    enable_client(0x8074);vertex_pointer(2,GL_FLOAT,0,vertices);color3(1,0,0);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);
+    GLuint vbo,ebo;gen_buffer(1,&vbo);gen_buffer(1,&ebo);
+    bind_buffer(GL_ARRAY_BUFFER,vbo);buffer_data(GL_ARRAY_BUFFER,sizeof(vertices),vertices,GL_STATIC_DRAW);vertex_pointer(2,GL_FLOAT,0,0);
+    unsigned short indices[]={0,1,2};bind_buffer(GL_ELEMENT_ARRAY_BUFFER,ebo);buffer_data(GL_ELEMENT_ARRAY_BUFFER,sizeof(indices),indices,GL_STATIC_DRAW);
+    color3(0,1,0);draw_elements(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,0);pixel(read,0,255,0);
+    GLfloat copied[6];get_buffer(GL_ARRAY_BUFFER,0,sizeof(copied),copied);for(int i=0;i<6;i++)assert(copied[i]==vertices[i]);
+    disable_client(0x8074);bind_buffer(GL_ARRAY_BUFFER,0);bind_buffer(GL_ELEMENT_ARRAY_BUFFER,0);
+    GLuint texture;gen_texture(1,&texture);bind_texture(GL_TEXTURE_2D,texture);parameter(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);parameter(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    image(GL_TEXTURE_2D,0,GL_RGBA8,32,32,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+    GLuint fb;gen_fb(1,&fb);bind_fb(GL_FRAMEBUFFER,fb);attach_texture(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);assert(check_fb(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
+    color(0,0,1,1);clear(GL_COLOR_BUFFER_BIT);pixel(read,0,0,255);
+    GLuint pbo;gen_buffer(1,&pbo);bind_buffer(GL_PIXEL_PACK_BUFFER,pbo);buffer_data(GL_PIXEL_PACK_BUFFER,4,NULL,GL_STREAM_READ);read(16,12,1,1,GL_RGBA,GL_UNSIGNED_BYTE,0);
+    unsigned char packed[4];get_buffer(GL_PIXEL_PACK_BUFFER,0,4,packed);assert(packed[2]==255);bind_buffer(GL_PIXEL_PACK_BUFFER,0);
+    unsigned char texels[32*32*4];get_tex(GL_TEXTURE_2D,0,GL_RGBA,GL_UNSIGNED_BYTE,texels);assert(texels[2]==255);
+    LOAD(PFNGLPIXELSTOREIPROC,store,"glPixelStorei");
+    /* Converted BGRA rows honor alignment, row length, skips and PBO offset. */
+    unsigned char layout[64];memset(layout,0x5a,sizeof(layout));
+    store(GL_PACK_ROW_LENGTH,3);store(GL_PACK_SKIP_ROWS,1);store(GL_PACK_SKIP_PIXELS,1);
+    read(0,0,1,2,0x80e1,GL_UNSIGNED_BYTE,layout);
+    assert(layout[15]==0x5a&&layout[16]==255&&layout[17]==0&&layout[18]==0&&layout[19]==255&&layout[20]==0x5a);
+    assert(layout[28]==255&&layout[31]==255);
+    bind_buffer(GL_PIXEL_PACK_BUFFER,pbo);buffer_data(GL_PIXEL_PACK_BUFFER,sizeof(layout),layout,GL_STREAM_READ);
+    get_tex(GL_TEXTURE_2D,0,GL_RGBA,GL_UNSIGNED_BYTE,0); /* Bounds checked by the native driver. */
+    assert(error()==GL_INVALID_OPERATION);
+    read(0,0,1,2,0x80e1,GL_UNSIGNED_BYTE,(void*)4);
+    get_buffer(GL_PIXEL_PACK_BUFFER,0,sizeof(layout),layout);assert(layout[20]==255&&layout[23]==255&&layout[32]==255);
+    bind_buffer(GL_PIXEL_PACK_BUFFER,0);store(GL_PACK_ROW_LENGTH,0);store(GL_PACK_SKIP_ROWS,0);store(GL_PACK_SKIP_PIXELS,0);
+    buffer_data(GL_PIXEL_PACK_BUFFER,0,NULL,GL_STREAM_READ); /* No bound buffer: error semantics. */
+    assert(error()==GL_INVALID_OPERATION);
+    bind_fb(GL_FRAMEBUFFER,0);assert(!error());
+    /* Core-style generic attributes and user GLSL, without legacy arrays. */
+    LOAD(PFNGLCREATESHADERPROC,create_shader,"glCreateShader");LOAD(PFNGLSHADERSOURCEPROC,source,"glShaderSource");LOAD(PFNGLCOMPILESHADERPROC,compile,"glCompileShader");LOAD(PFNGLGETSHADERIVPROC,get_shader,"glGetShaderiv");
+    LOAD(PFNGLCREATEPROGRAMPROC,create_program,"glCreateProgram");LOAD(PFNGLATTACHSHADERPROC,attach,"glAttachShader");LOAD(PFNGLLINKPROGRAMPROC,link,"glLinkProgram");LOAD(PFNGLGETPROGRAMIVPROC,get_program,"glGetProgramiv");LOAD(PFNGLUSEPROGRAMPROC,use,"glUseProgram");
+    LOAD(PFNGLVERTEXATTRIBPOINTERPROC,attrib,"glVertexAttribPointer");LOAD(PFNGLENABLEVERTEXATTRIBARRAYPROC,enable_attrib,"glEnableVertexAttribArray");
+    const char* vs="#version 330\nlayout(location=0) in vec2 p;\nvoid main(){gl_Position=vec4(p,0.0,1.0);}\n";
+    const char* fs="#version 330\nout vec4 c;\nvoid main(){c=vec4(1.0,0.0,1.0,1.0);}\n";
+    GLuint vert=create_shader(GL_VERTEX_SHADER),frag=create_shader(GL_FRAGMENT_SHADER);source(vert,1,&vs,NULL);source(frag,1,&fs,NULL);compile(vert);compile(frag);GLint status;get_shader(vert,GL_COMPILE_STATUS,&status);assert(status);get_shader(frag,GL_COMPILE_STATUS,&status);assert(status);
+    GLuint program=create_program();attach(program,vert);attach(program,frag);link(program);get_program(program,GL_LINK_STATUS,&status);assert(status);use(program);
+    bind_buffer(GL_ARRAY_BUFFER,vbo);attrib(0,2,GL_FLOAT,GL_FALSE,0,0);enable_attrib(0);bind_buffer(GL_ELEMENT_ARRAY_BUFFER,ebo);draw_elements(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,0);pixel(read,255,0,255);
+    bind_buffer(GL_ARRAY_BUFFER,0);attrib(0,2,GL_FLOAT,GL_FALSE,0,vertices);bind_buffer(GL_ELEMENT_ARRAY_BUFFER,0);draw_elements(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,indices);pixel(read,255,0,255);
+    assert(!error());
+    const char* ivs="#version 330\nlayout(location=0) in ivec2 p;\nvoid main(){gl_Position=vec4(vec2(p),0.0,1.0);}\n";
+    source(vert,1,&ivs,NULL);compile(vert);get_shader(vert,GL_COMPILE_STATUS,&status);assert(status);
+    link(program);get_program(program,GL_LINK_STATUS,&status);assert(status);
+    LOAD(PFNGLVERTEXATTRIBIPOINTERPROC,integer_attrib,"glVertexAttribIPointer");
+    GLint ints[]={-1,-1,1,-1,0,1};integer_attrib(0,2,GL_INT,0,ints);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,255);
+    assert(!error());use(0);
+    enable_client(0x8074);vertex_pointer(2,GL_FLOAT,0,vertices);color3(1,1,1);enable(GL_TEXTURE_2D);
+    void (*texcoord)(GLfloat,GLfloat)=dlsym(gl,"glTexCoord2f");texcoord(.5,.5);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,0,255);
+    unsigned char bgra[]={0,0,255,255};image(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,0x80e1,GL_UNSIGNED_BYTE,bgra);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);
+    LOAD(PFNGLCOMPRESSEDTEXIMAGE2DPROC,compressed,"glCompressedTexImage2D");
+    unsigned char dxt[]={0x00,0xf8,0,0,0,0,0,0};compressed(GL_TEXTURE_2D,0,0x83f1,4,4,0,8,dxt);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);disable(GL_TEXTURE_2D);disable_client(0x8074);
+    /* Readback of a compressed mip must not compress the base-level extent
+       into the smaller destination allocation. */
+    unsigned char base_blocks[32];for(int i=0;i<4;i++)memcpy(base_blocks+i*8,dxt,8);
+    compressed(GL_TEXTURE_2D,0,0x83f1,8,8,0,32,base_blocks);
+    compressed(GL_TEXTURE_2D,1,0x83f1,4,4,0,8,dxt);
+    void (*get_compressed)(GLenum,GLint,void*)=dlsym(gl,"glGetCompressedTexImage");assert(get_compressed);
+    unsigned char mip_blocks[8];get_compressed(GL_TEXTURE_2D,1,mip_blocks);assert(!error());
+    assert(!error());delete_fb(1,&fb);delete_textures(1,&texture);delete_buffers(1,&vbo);delete_buffers(1,&ebo);delete_buffers(1,&pbo);
+    gd_context_destroy(ctx);assert(gd_context_release());assert(gd_runtime_shutdown());return 0;
+}

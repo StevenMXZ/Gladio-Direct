@@ -1,0 +1,197 @@
+#include "direct_api.h"
+#include <limits.h>
+static GLVertexAttrib* attribute(unsigned index){return index<VERTEX_ATTRIB_COUNT?&currentRenderer->clientState.vao->attribs[index]:NULL;}
+static int type_size(GLenum t){switch(t){case GL_BYTE:case GL_UNSIGNED_BYTE:return 1;case GL_SHORT:case GL_UNSIGNED_SHORT:case GL_HALF_FLOAT:return 2;case GL_INT:case GL_UNSIGNED_INT:case GL_FLOAT:return 4;case GL_DOUBLE:return 8;default:return 0;}}
+static void pointer(unsigned index,int size,GLenum type,GLboolean normalized,GLsizei stride,const void* ptr){
+    if(!gd_api_state_change())return;int bytes=type_size(type);
+    if(!bytes||size<1||size>4||stride<0||index>=VERTEX_ATTRIB_COUNT){gd_api_error(GL_INVALID_VALUE);return;}
+    GLX_CONTEXT_LOCK();GLVertexAttrib* a=attribute(index);a->size=size;a->type=type;a->stride=stride?stride:bytes*size;a->pointer=(void*)ptr;a->normalized=normalized;a->integer=false;
+    GLBuffer* buffer=GLBuffer_getBound(GL_ARRAY_BUFFER);a->boundArrayBuffer=buffer?buffer->id:0;GLX_CONTEXT_UNLOCK();
+}
+API(void,glVertexPointer,(GLint size,GLenum type,GLsizei stride,const void* ptr)){pointer(POSITION_ARRAY_INDEX,size,type,0,stride,ptr);}
+API(void,glColorPointer,(GLint size,GLenum type,GLsizei stride,const void* ptr)){pointer(COLOR_ARRAY_INDEX,size,type,1,stride,ptr);}
+API(void,glNormalPointer,(GLenum type,GLsizei stride,const void* ptr)){pointer(NORMAL_ARRAY_INDEX,3,type,1,stride,ptr);}
+API(void,glTexCoordPointer,(GLint size,GLenum type,GLsizei stride,const void* ptr)){if(gd_api_ready())pointer(TEXCOORD_ARRAY_INDEX+currentRenderer->clientState.activeTexCoord,size,type,0,stride,ptr);}
+API(void,glEnableClientState,(GLenum array)){
+    if(!gd_api_state_change())return;int index=GLClientState_getArrayIndex(array);
+    if(index<0){gd_api_error(GL_INVALID_ENUM);return;}if(index==TEXCOORD_ARRAY_INDEX)index+=currentRenderer->clientState.activeTexCoord;
+    GLVertexArrayObject_setAttribState(&currentRenderer->clientState,index,VERTEX_ATTRIB_LEGACY_ENABLED,false);
+}
+API(void,glDisableClientState,(GLenum array)){
+    if(!gd_api_state_change())return;int index=GLClientState_getArrayIndex(array);
+    if(index<0){gd_api_error(GL_INVALID_ENUM);return;}if(index==TEXCOORD_ARRAY_INDEX)index+=currentRenderer->clientState.activeTexCoord;
+    GLVertexArrayObject_setAttribState(&currentRenderer->clientState,index,0,false);
+}
+API(void,glVertexAttribPointer,(GLuint index,GLint size,GLenum type,GLboolean norm,GLsizei stride,const void* ptr)){
+    if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}pointer(GENERIC_VERTEX_ARRAY_INDEX+index,size,type,norm,stride,ptr);
+}
+API(void,glVertexAttribIPointer,(GLuint index,GLint size,GLenum type,GLsizei stride,const void* ptr)){
+    if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}
+    if(type!=GL_BYTE&&type!=GL_UNSIGNED_BYTE&&type!=GL_SHORT&&type!=GL_UNSIGNED_SHORT&&type!=GL_INT&&type!=GL_UNSIGNED_INT){gd_api_error(GL_INVALID_ENUM);return;}
+    pointer(GENERIC_VERTEX_ARRAY_INDEX+index,size,type,GL_FALSE,stride,ptr);
+    if(currentRenderer&&size>=1&&size<=4&&stride>=0)attribute(GENERIC_VERTEX_ARRAY_INDEX+index)->integer=true;
+}
+API(void,glEnableVertexAttribArray,(GLuint index)){
+    if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}
+    attribute(GENERIC_VERTEX_ARRAY_INDEX+index)->state=VERTEX_ATTRIB_ENABLED;
+}
+API(void,glDisableVertexAttribArray,(GLuint index)){
+    if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}
+    attribute(GENERIC_VERTEX_ARRAY_INDEX+index)->state=0;
+}
+API(void,glVertexAttribDivisor,(GLuint index,GLuint divisor)){
+    if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}attribute(GENERIC_VERTEX_ARRAY_INDEX+index)->divisor=divisor;
+}
+API(void,glVertexAttrib4f,(GLuint index,GLfloat x,GLfloat y,GLfloat z,GLfloat w)){
+    if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}
+    currentRenderer->genericKind[index]=0;float* v=currentRenderer->genericValues[index];v[0]=x;v[1]=y;v[2]=z;v[3]=w;glVertexAttrib4f(index,x,y,z,w);
+}
+API(void,glVertexAttrib4fv,(GLuint index,const GLfloat* v)){api_glVertexAttrib4f(index,v[0],v[1],v[2],v[3]);}
+API(void,glVertexAttribI4iv,(GLuint index,const GLint* v)){
+    if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}
+    currentRenderer->genericKind[index]=1;memcpy(currentRenderer->genericIntegers[index],v,16);glVertexAttribI4iv(index,v);
+}
+API(void,glVertexAttribI4uiv,(GLuint index,const GLuint* v)){
+    if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}
+    currentRenderer->genericKind[index]=2;memcpy(currentRenderer->genericIntegers[index],v,16);glVertexAttribI4uiv(index,v);
+}
+API(void,glVertexAttribI4i,(GLuint index,GLint x,GLint y,GLint z,GLint w)){GLint v[]={x,y,z,w};api_glVertexAttribI4iv(index,v);}
+API(void,glVertexAttribI4ui,(GLuint index,GLuint x,GLuint y,GLuint z,GLuint w)){GLuint v[]={x,y,z,w};api_glVertexAttribI4uiv(index,v);}
+API(void,glGenVertexArrays,(GLsizei n,GLuint* ids)){if(gd_api_state_change())glGenVertexArrays(n,ids);}
+API(void,glBindVertexArray,(GLuint id)){
+    if(!gd_api_state_change())return;GLClientState* s=&currentRenderer->clientState;GLBuffer* bindings[MAX_BUFFER_TARGETS];memcpy(bindings,s->vao->buffer,sizeof(bindings));
+    glBindVertexArray(id);GLX_CONTEXT_LOCK();GLVertexArrayObject_setBound(s,id);
+    for(unsigned i=0;i<MAX_BUFFER_TARGETS;i++)if(i!=1)s->vao->buffer[i]=bindings[i];
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->vao->buffer[1]?s->vao->buffer[1]->id:0);
+    GLX_CONTEXT_UNLOCK();gd_collect_shared();
+}
+API(void,glDeleteVertexArrays,(GLsizei n,const GLuint* ids)){
+    if(!gd_api_state_change())return;if(n<0){gd_api_error(GL_INVALID_VALUE);return;}
+    for(int i=0;i<n;i++)if(ids[i])GLVertexArrayObject_delete(&currentRenderer->clientState,ids[i]);glDeleteVertexArrays(n,ids);
+}
+/* Map client-side legacy arrays only for the duration of one draw. Buffer
+   offsets stay pointer-sized and every VBO access is bounds checked. */
+typedef struct {const unsigned char* data;GLVertexAttrib* attr;GLBuffer* buffer;void* mapping;} Source;
+static int prepare(Source* s,GLVertexAttrib* a){
+    *s=(Source){.data=a->pointer,.attr=a};if(!a->state)return 1;
+    if(a->boundArrayBuffer){s->buffer=SparseArray_get(currentRenderer->clientState.buffers,a->boundArrayBuffer);
+        if(!s->buffer)return 0;GLint old;glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&old);glBindBuffer(GL_COPY_READ_BUFFER,a->boundArrayBuffer);
+        s->mapping=glMapBufferRange(GL_COPY_READ_BUFFER,0,s->buffer->size,GL_MAP_READ_BIT);glBindBuffer(GL_COPY_READ_BUFFER,old);
+        if(!s->mapping)return 0;s->data=s->mapping;}
+    return s->data!=NULL||a->boundArrayBuffer;
+}
+static void release(Source* s){if(s->mapping){GLint old;glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&old);glBindBuffer(GL_COPY_READ_BUFFER,s->attr->boundArrayBuffer);glUnmapBuffer(GL_COPY_READ_BUFFER);glBindBuffer(GL_COPY_READ_BUFFER,old);}}
+static double component(const unsigned char* p,GLenum type,bool norm){
+#define VALUE(T,scale) {T v;memcpy(&v,p,sizeof(v));return norm?MAX((double)v/(scale),-1.0):(double)v;}
+    switch(type){case GL_FLOAT:{float v;memcpy(&v,p,4);return v;}case GL_DOUBLE:{double v;memcpy(&v,p,8);return v;}
+    case GL_UNSIGNED_BYTE:VALUE(uint8_t,255.0)case GL_BYTE:VALUE(int8_t,127.0)
+    case GL_UNSIGNED_SHORT:VALUE(uint16_t,65535.0)case GL_SHORT:VALUE(int16_t,32767.0)
+    case GL_UNSIGNED_INT:VALUE(uint32_t,4294967295.0)case GL_INT:VALUE(int32_t,2147483647.0)
+    default:return 0;}
+#undef VALUE
+}
+static int read_attribute(Source* s,unsigned index,float v[4]){
+    GLVertexAttrib* a=s->attr;size_t size=type_size(a->type)*(size_t)a->size;
+    if(a->stride<0||a->size<1||a->size>4||!size)return 0;
+    uint64_t offset=(uint64_t)index*a->stride+(s->buffer?(uintptr_t)a->pointer:0);
+    if(s->buffer&&(offset>(uint64_t)s->buffer->size||size>(uint64_t)s->buffer->size-offset))return 0;
+    const unsigned char* p=s->data+offset;v[0]=v[1]=v[2]=0;v[3]=1;
+    for(int i=0;i<a->size;i++)v[i]=component(p+i*type_size(a->type),a->type,a->normalized);return 1;
+}
+static unsigned read_index(const unsigned char* indices,unsigned index,GLenum type){
+    unsigned v=0;memcpy(&v,indices+(size_t)index*type_size(type),type_size(type));return v;
+}
+static int emit(Source* sources,unsigned index){
+    float vertex[4];if(!read_attribute(&sources[0],index,vertex))return 0;
+    for(unsigned j=1;j<GENERIC_VERTEX_ARRAY_INDEX;j++)if(sources[j].attr->state){float v[4];if(!read_attribute(&sources[j],index,v))return 0;GLRenderer_setCurrentAttrib(currentRenderer,j,v);}
+    GLRenderer_addVertex(currentRenderer,vertex[0],vertex[1],vertex[2],vertex[3]);return 1;
+}
+static int legacy_draw(GLenum mode,int first,int count,GLenum type,const void* indices,int basevertex){
+    Source sources[GENERIC_VERTEX_ARRAY_INDEX]={0};Source element={0};int ok=0;
+    for(unsigned i=0;i<GENERIC_VERTEX_ARRAY_INDEX;i++)if(!prepare(&sources[i],attribute(i)))goto out;
+    const unsigned char* index_data=indices;GLVertexAttrib ea={.boundArrayBuffer=0,.state=1};
+    GLBuffer* ebo=GLBuffer_getBound(GL_ELEMENT_ARRAY_BUFFER);
+    if(type&&ebo){ea.boundArrayBuffer=ebo->id;ea.pointer=(void*)indices;
+        if(!prepare(&element,&ea))goto out;uint64_t offset=(uintptr_t)indices,bytes=(uint64_t)count*type_size(type);
+        if(offset>(uint64_t)ebo->size||bytes>(uint64_t)ebo->size-offset)goto out;index_data=element.data+offset;}
+    unsigned first_index=0,previous[2]={0};unsigned batch=0;
+    GLenum primitive=mode==GL_LINE_LOOP?GL_LINE_STRIP:mode;
+    float saved_color[4],saved_normal[3],saved_tex[MAX_TEXTURES][4];
+    memcpy(saved_color,currentRenderer->state.color,sizeof(saved_color));memcpy(saved_normal,currentRenderer->state.normal,sizeof(saved_normal));memcpy(saved_tex,currentRenderer->state.texCoords,sizeof(saved_tex));
+    GLRenderer_reserveBatchVertices(currentRenderer,count<60000?count:60000);
+    GLRenderer_beginImmediate(currentRenderer,primitive);
+    for(int i=0;i<count;i++){
+        int64_t raw=type?(int64_t)read_index(index_data,i,type)+basevertex:(int64_t)first+i;
+        if(raw<0||raw>UINT_MAX)goto restore;unsigned index=raw;if(!i)first_index=index;
+        if(batch==60000){GLRenderer_endImmediate(currentRenderer);GLRenderer_drawImmediate(currentRenderer);GLRenderer_beginImmediate(currentRenderer,primitive);batch=0;
+            if(mode==GL_TRIANGLE_FAN||mode==GL_POLYGON){if(!emit(sources,first_index)||!emit(sources,previous[1]))goto restore;batch=2;}
+            else if(mode==GL_TRIANGLE_STRIP||mode==GL_QUAD_STRIP){if(!emit(sources,previous[0])||!emit(sources,previous[1]))goto restore;batch=2;}
+            else if(mode==GL_LINE_STRIP||mode==GL_LINE_LOOP){if(!emit(sources,previous[1]))goto restore;batch=1;}}
+        if(!emit(sources,index))goto restore;++batch;previous[0]=previous[1];previous[1]=index;
+    }
+    if(mode==GL_LINE_LOOP&&count>1&&!emit(sources,first_index))goto restore;
+    ok=1;
+restore:
+    GLRenderer_endImmediate(currentRenderer);GLRenderer_drawImmediate(currentRenderer);
+    memcpy(currentRenderer->state.color,saved_color,sizeof(saved_color));memcpy(currentRenderer->state.normal,saved_normal,sizeof(saved_normal));memcpy(currentRenderer->state.texCoords,saved_tex,sizeof(saved_tex));
+out:
+    for(unsigned i=0;i<GENERIC_VERTEX_ARRAY_INDEX;i++)release(&sources[i]);release(&element);return ok;
+}
+static void native_attributes(unsigned vertices,unsigned instances){
+    GLClientState* s=&currentRenderer->clientState;GLBuffer* binding=GLBuffer_getBound(GL_ARRAY_BUFFER);
+    for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++){
+        GLVertexAttrib* a=attribute(GENERIC_VERTEX_ARRAY_INDEX+i);glVertexAttribDivisor(i,a->divisor);
+        if(a->state){glEnableVertexAttribArray(i);GLuint buffer=a->boundArrayBuffer;const void* ptr=a->pointer;
+            if(!buffer){size_t n=a->divisor?(instances+a->divisor-1)/a->divisor:vertices;size_t bytes=n?(n-1)*a->stride+type_size(a->type)*a->size:0;
+                if(!currentRenderer->streamBuffers[i])glGenBuffers(1,&currentRenderer->streamBuffers[i]);buffer=currentRenderer->streamBuffers[i];
+                glBindBuffer(GL_ARRAY_BUFFER,buffer);glBufferData(GL_ARRAY_BUFFER,bytes,ptr,GL_STREAM_DRAW);ptr=0;}
+            else glBindBuffer(GL_ARRAY_BUFFER,buffer);
+            if(a->integer)glVertexAttribIPointer(i,a->size,a->type,a->stride,ptr);
+            else glVertexAttribPointer(i,a->size,a->type,a->normalized,a->stride,ptr);
+        }else{glDisableVertexAttribArray(i);
+            if(currentRenderer->genericKind[i]==1)glVertexAttribI4iv(i,(GLint*)currentRenderer->genericIntegers[i]);
+            else if(currentRenderer->genericKind[i]==2)glVertexAttribI4uiv(i,currentRenderer->genericIntegers[i]);
+            else glVertexAttrib4fv(i,currentRenderer->genericValues[i]);}
+    }
+    glBindBuffer(GL_ARRAY_BUFFER,binding?binding->id:0);ShaderConverter_updateBoundProgram();(void)s;
+}
+static void draw(GLenum mode,int first,int count,GLenum type,const void* indices,int instances,int basevertex){
+    if(!gd_api_state_change())return;
+    if(first<0||count<0||instances<0||mode>GL_POLYGON){gd_api_error(GL_INVALID_VALUE);return;}
+    if(!count||!instances)return;
+    if(type&&type!=GL_UNSIGNED_BYTE&&type!=GL_UNSIGNED_SHORT&&type!=GL_UNSIGNED_INT){gd_api_error(GL_INVALID_ENUM);return;}
+    if(attribute(POSITION_ARRAY_INDEX)->state){for(int i=0;i<instances;i++)if(!legacy_draw(mode,first,count,type,indices,basevertex)){gd_api_error(GL_INVALID_OPERATION);return;}return;}
+    if(!currentRenderer->clientState.program&&!ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB))return;
+    bool client_generic=false;
+    for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++){GLVertexAttrib* a=attribute(GENERIC_VERTEX_ARRAY_INDEX+i);if(a->state&&!a->boundArrayBuffer)client_generic=true;}
+    uint64_t extent=(uint64_t)first+count;
+    if(extent>INT_MAX){gd_api_error(GL_INVALID_VALUE);return;}
+    unsigned limit=extent;
+    GLBuffer* ebo=GLBuffer_getBound(GL_ELEMENT_ARRAY_BUFFER);void* mapped=NULL;const unsigned char* input=indices;
+    if(type&&client_generic){
+        if(ebo){GLint old;glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&old);glBindBuffer(GL_COPY_READ_BUFFER,ebo->id);
+            uint64_t size=(uint64_t)count*type_size(type);if((uintptr_t)indices>(uint64_t)ebo->size||size>(uint64_t)ebo->size-(uintptr_t)indices){glBindBuffer(GL_COPY_READ_BUFFER,old);gd_api_error(GL_INVALID_OPERATION);return;}
+            mapped=glMapBufferRange(GL_COPY_READ_BUFFER,(GLintptr)indices,size,GL_MAP_READ_BIT);glBindBuffer(GL_COPY_READ_BUFFER,old);input=mapped;if(!input)return;
+        }else if(!input){gd_api_error(GL_INVALID_OPERATION);return;}
+        limit=0;for(int i=0;i<count;i++){unsigned index=read_index(input,i,type);if(index>limit)limit=index;}
+        uint64_t last=(uint64_t)limit+(basevertex>0?basevertex:0)+1;
+        if(last>INT_MAX){if(mapped){GLint old;glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&old);glBindBuffer(GL_COPY_READ_BUFFER,ebo->id);glUnmapBuffer(GL_COPY_READ_BUFFER);glBindBuffer(GL_COPY_READ_BUFFER,old);}gd_api_error(GL_INVALID_VALUE);return;}
+        limit=last;
+    }
+    native_attributes(limit,instances);
+    if(mapped){GLint old;glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&old);glBindBuffer(GL_COPY_READ_BUFFER,ebo->id);glUnmapBuffer(GL_COPY_READ_BUFFER);glBindBuffer(GL_COPY_READ_BUFFER,old);}
+    GLuint temporary=0;
+    if(type&&!ebo){glGenBuffers(1,&temporary);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,temporary);glBufferData(GL_ELEMENT_ARRAY_BUFFER,(GLsizeiptr)count*type_size(type),indices,GL_STREAM_DRAW);indices=0;}
+    if(type){if(basevertex)glDrawElementsInstancedBaseVertex(mode,count,type,indices,instances,basevertex);else glDrawElementsInstanced(mode,count,type,indices,instances);}
+    else glDrawArraysInstanced(mode,first,count,instances);
+    if(temporary){glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glDeleteBuffers(1,&temporary);}
+}
+API(void,glDrawArrays,(GLenum mode,GLint first,GLsizei count)){draw(mode,first,count,0,NULL,1,0);}
+API(void,glDrawElements,(GLenum mode,GLsizei count,GLenum type,const void* indices)){draw(mode,0,count,type,indices,1,0);}
+API(void,glDrawArraysInstanced,(GLenum mode,GLint first,GLsizei count,GLsizei instances)){draw(mode,first,count,0,NULL,instances,0);}
+API(void,glDrawElementsInstanced,(GLenum mode,GLsizei count,GLenum type,const void* indices,GLsizei instances)){draw(mode,0,count,type,indices,instances,0);}
+API(void,glDrawElementsBaseVertex,(GLenum mode,GLsizei count,GLenum type,const void* indices,GLint basevertex)){draw(mode,0,count,type,indices,1,basevertex);}
+API(void,glDrawRangeElements,(GLenum mode,GLuint start,GLuint end,GLsizei count,GLenum type,const void* indices)){(void)start;(void)end;draw(mode,0,count,type,indices,1,0);}
+API(void,glDrawRangeElementsBaseVertex,(GLenum mode,GLuint start,GLuint end,GLsizei count,GLenum type,const void* indices,GLint basevertex)){(void)start;(void)end;draw(mode,0,count,type,indices,1,basevertex);}
+API(void,glMultiDrawArrays,(GLenum mode,const GLint* first,const GLsizei* count,GLsizei n)){for(int i=0;i<n;i++)draw(mode,first[i],count[i],0,NULL,1,0);}
+API(void,glMultiDrawElements,(GLenum mode,const GLsizei* count,GLenum type,const void* const* indices,GLsizei n)){for(int i=0;i<n;i++)draw(mode,0,count[i],type,indices[i],1,0);}

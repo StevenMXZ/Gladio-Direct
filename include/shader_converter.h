@@ -60,6 +60,8 @@ typedef struct ShaderObject {
 
 typedef struct ShaderProgram {
     GLuint id;
+    unsigned users;
+    bool deleted;
     SparseArray fragDataLocations;
     ArrayList attachedShaders;
     bool hasBuiltinUniforms;
@@ -84,6 +86,7 @@ extern ShaderObject* ShaderConverter_getShader(GLuint shaderId);
 extern void ShaderConverter_deleteShader(GLuint shaderId);
 extern ShaderProgram* ShaderConverter_getProgram(GLuint programId);
 extern void ShaderConverter_deleteProgram(GLuint programId);
+extern bool ShaderConverter_useProgram(GLuint programId);
 extern GLuint ShaderConverter_createProgram();
 extern void ShaderConverter_attachShader(GLuint programId, GLuint shaderId);
 extern void ShaderConverter_detachShader(GLuint programId, GLuint shaderId);

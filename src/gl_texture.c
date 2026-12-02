@@ -7,6 +7,7 @@ static GLTexture nullTexture = {0};
 static GLTexture* createNamedTexture(GLuint id) {
     GLTexture* texture = calloc(1, sizeof(GLTexture));
     texture->type = GL_TEXTURE_2D;
+    texture->name = id;
     glGenTextures(1, &texture->id);
     SparseArray_put(currentRenderer->clientState.textures, id, texture);
     return texture;
@@ -30,7 +31,7 @@ void GLTexture_bind(GLenum target, GLuint id) {
     target = parseTexTarget(target);
     uint8_t activeTexture = currentRenderer->clientState.activeTexture;
     if (id == 0) {
-        currentRenderer->clientState.texture[activeTexture][indexOfGLTarget(target)] = NULL;
+        GLX_CONTEXT_LOCK();currentRenderer->clientState.texture[activeTexture][indexOfGLTarget(target)] = NULL;GLX_CONTEXT_UNLOCK();
         glBindTexture(target, 0);
         return;
     }
@@ -39,8 +40,9 @@ void GLTexture_bind(GLenum target, GLuint id) {
     if (!texture) texture = createNamedTexture(id);
     texture->type = target;
     texture->normalizeCoords = isTextureRect;
-    GLX_CONTEXT_UNLOCK();
+    texture->bound = true;
     currentRenderer->clientState.texture[activeTexture][indexOfGLTarget(target)] = texture;
+    GLX_CONTEXT_UNLOCK();
     glBindTexture(target, texture->id);
 }
 
@@ -80,12 +82,7 @@ GLuint GLTexture_getBindingId(GLenum target) {
     GLClientState* clientState = &currentRenderer->clientState;
     GLTexture* texture = clientState->texture[clientState->activeTexture][indexOfGLTarget(target)];
     if (texture) {
-        for (int i = 0; i < clientState->textures->size; i++) {
-            if (clientState->textures->entries[i].value == texture) {
-                bindingId = clientState->textures->entries[i].key;
-                break;
-            }
-        }
+        bindingId = texture->name;
     }
     GLX_CONTEXT_UNLOCK();
     return bindingId;

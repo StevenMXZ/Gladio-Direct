@@ -72,7 +72,11 @@ int main(int argc, char** argv) {
     GLuint second = create_program(); attach(second,fs); attach(second,vs);
     delete_shader(fs); delete_program(program);
     link(second); get_program(second,GL_LINK_STATUS,&ok); assert(ok);
-    delete_program(second); delete_shader(vs);
+    use(second);delete_program(second);get_program(second,GL_DELETE_STATUS,&ok);assert(ok);
+    /* A bound deleted program is still valid until unbound. */
+    begin(GL_TRIANGLES);vertex(-1,-1);vertex(1,-1);vertex(0,1);end();
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240);
+    use(0);delete_shader(vs);
     gd_context_destroy(ctx); assert(gd_context_release());
     assert(gd_runtime_shutdown());
     return 0;

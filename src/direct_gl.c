@@ -1,5 +1,6 @@
 #include "gl_context.h"
 #include "direct.h"
+#include "target.h"
 
 /* Different C identifiers keep GLES dispatch macros away from public symbols. */
 #define API(ret, name, args) GD_PUBLIC ret api_##name args __asm__(#name); \
@@ -23,9 +24,13 @@ API(const GLubyte*, glGetString, (GLenum name)) {
     switch (name) {
         case GL_VENDOR: return (const GLubyte*)"Gladio";
         case GL_RENDERER: return (const GLubyte*)"Gladio Direct (experimental)";
-        case GL_VERSION: return (const GLubyte*)"2.1 Gladio Direct (experimental)";
-        case GL_SHADING_LANGUAGE_VERSION: return (const GLubyte*)"1.20";
-        case GL_EXTENSIONS: return (const GLubyte*)"";
+        case GL_VERSION:
+            snprintf(currentRenderer->versionString,sizeof(currentRenderer->versionString),"%d.%d Gladio Direct",currentRenderer->apiMajor,currentRenderer->apiMinor);
+            return (const GLubyte*)currentRenderer->versionString;
+        case GL_SHADING_LANGUAGE_VERSION:
+            snprintf(currentRenderer->glslString,sizeof(currentRenderer->glslString),"%s",currentRenderer->apiMajor>=3?(currentRenderer->apiMinor>=3?"3.30":currentRenderer->apiMinor==2?"1.50":currentRenderer->apiMinor==1?"1.40":"1.30"):"1.20");
+            return (const GLubyte*)currentRenderer->glslString;
+        case GL_EXTENSIONS: return (const GLubyte*)getGLExtensions(NULL);
         default: set_error(GL_INVALID_ENUM); return NULL;
     }
 }
@@ -46,15 +51,8 @@ API(void, glCullFace, (GLenum mode)) { if (state_change()) glCullFace(mode); }
 API(void, glFrontFace, (GLenum mode)) { if (state_change()) glFrontFace(mode); }
 API(void, glLineWidth, (GLfloat width)) { if (state_change()) glLineWidth(width); }
 API(void, glPixelStorei, (GLenum pname, GLint param)) { if (state_change()) glPixelStorei(pname,param); }
-API(void, glFinish, (void)) { if (state_change()) glFinish(); }
-API(void, glFlush, (void)) { if (state_change()) glFlush(); }
-API(void, glReadPixels, (GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void* pixels)) {
-    if (!state_change()) return;
-    /* Other pack formats and PBOs require a dedicated direct-path implementation. */
-    if (format != GL_RGBA || type != GL_UNSIGNED_BYTE) { set_error(GL_INVALID_ENUM); return; }
-    if (w < 0 || h < 0) { set_error(GL_INVALID_VALUE); return; }
-    glReadPixels(x,y,w,h,format,type,pixels);
-}
+API(void, glFinish, (void)) { if (state_change()){glFinish();gd_glx_flush_front();} }
+API(void, glFlush, (void)) { if (state_change()){glFlush();gd_glx_flush_front();} }
 API(void, glEnable, (GLenum cap)) {
     if (state_change()) GLRenderer_setCapabilityState(currentRenderer, cap, true, -1);
 }
@@ -180,21 +178,10 @@ API(void, glGetProgramInfoLog, (GLuint id, GLsizei size, GLsizei* length, GLchar
 }
 API(void, glUseProgram, (GLuint id)) {
     if (!state_change()) return;
-    ShaderProgram* p = ShaderConverter_getProgram(id);
-    if (id && !p) { set_error(GL_INVALID_VALUE); return; }
-    if (id) {
-        GLint linked; glGetProgramiv(id,GL_LINK_STATUS,&linked);
-        if (!linked) { set_error(GL_INVALID_OPERATION); return; }
-    }
-    glUseProgram(id);
-    currentRenderer->clientState.program = p;
+    if (!ShaderConverter_useProgram(id)) set_error(GL_INVALID_OPERATION);
 }
 API(void, glDeleteProgram, (GLuint id)) {
-    if (!state_change()) return;
-    if (currentRenderer->clientState.program && currentRenderer->clientState.program->id == id) {
-        set_error(GL_INVALID_OPERATION); return; /* Deferred program deletion is pending. */
-    }
-    ShaderConverter_deleteProgram(id);
+    if (state_change()) ShaderConverter_deleteProgram(id);
 }
 API(GLint, glGetUniformLocation, (GLuint id, const GLchar* name)) {
     return state_change() ? glGetUniformLocation(id,name) : -1;
@@ -206,11 +193,37 @@ API(void, glUniform4f, (GLint location, GLfloat x, GLfloat y, GLfloat z, GLfloat
 API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
     if (!state_change()) return;
     switch (pname) {
+        case GL_DOUBLEBUFFER:*params=currentRenderer->doubleBuffered;return;
+        case GL_MAX_VERTEX_ATTRIBS:*params=MAX_GENERIC_VERTEX_ATTRIBS;return;
+        case GL_ALPHA_TEST:*params=currentRenderer->state.alphaTest.enabled;return;
+        case GL_LIGHTING:*params=currentRenderer->state.lighting;return;
+        case GL_FOG:*params=currentRenderer->state.fog.enabled;return;
         case GL_MATRIX_MODE: *params = GL_MODELVIEW + currentRenderer->matrixIndex; return;
         case GL_CURRENT_PROGRAM: *params = currentRenderer->clientState.program ? currentRenderer->clientState.program->id : 0; return;
-        case GL_NUM_EXTENSIONS: *params = 0; return;
+        case GL_MAJOR_VERSION:*params=currentRenderer->apiMajor;return;
+        case GL_MINOR_VERSION:*params=currentRenderer->apiMinor;return;
+        case GL_CONTEXT_PROFILE_MASK:*params=currentRenderer->apiProfile;return;
+        case GL_CONTEXT_FLAGS:*params=currentRenderer->apiFlags;return;
+        case GL_NUM_EXTENSIONS:getGLExtensions(params);return;
+        case GL_MAX_TEXTURE_UNITS:case GL_MAX_TEXTURE_COORDS:case GL_MAX_TEXTURE_IMAGE_UNITS:case GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS:*params=MAX_TEXTURES;return;
+        case GL_MAX_LIGHTS:*params=MAX_LIGHTS;return;
+        case GL_MAX_MODELVIEW_STACK_DEPTH:*params=32;return;
+        case GL_MAX_PROJECTION_STACK_DEPTH:case GL_MAX_TEXTURE_STACK_DEPTH:*params=2;return;
+        case GL_TEXTURE_BINDING_1D:case GL_TEXTURE_BINDING_2D:case GL_TEXTURE_BINDING_3D:case GL_TEXTURE_BINDING_CUBE_MAP:
+            *params=GLTexture_getBindingId(getTexTargetForBinding(pname));return;
+        case GL_DRAW_FRAMEBUFFER_BINDING:glGetIntegerv(pname,params);if((GLuint)*params==gd_default_framebuffer(GL_DRAW_FRAMEBUFFER))*params=0;return;
+        case GL_READ_FRAMEBUFFER_BINDING:glGetIntegerv(pname,params);if((GLuint)*params==gd_default_framebuffer(GL_READ_FRAMEBUFFER))*params=0;return;
         default: glGetIntegerv(pname, params); return;
     }
+}
+API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
+    if(!state_change())return;
+    switch(pname){
+    case GL_ALPHA_TEST:*params=currentRenderer->state.alphaTest.enabled;return;
+    case GL_LIGHTING:*params=currentRenderer->state.lighting;return;
+    case GL_FOG:*params=currentRenderer->state.fog.enabled;return;
+    case GL_DOUBLEBUFFER:*params=currentRenderer->doubleBuffered;return;
+    default:glGetBooleanv(pname,params);return;}
 }
 API(void, glGetFloatv, (GLenum pname, GLfloat* params)) {
     if (!state_change()) return;
@@ -220,4 +233,13 @@ API(void, glGetFloatv, (GLenum pname, GLfloat* params)) {
             GLRenderer_getParamsv(currentRenderer,pname,GL_FLOAT,params); return;
         default: glGetFloatv(pname,params); return;
     }
+}
+int gd_api_ready(void){return ready();}
+int gd_api_state_change(void){return state_change();}
+void gd_api_error(GLenum error){set_error(error);}
+
+API(const GLubyte*,glGetStringi,(GLenum name,GLuint index)){
+    if(!state_change())return NULL;
+    if(name!=GL_EXTENSIONS){set_error(GL_INVALID_ENUM);return NULL;}
+    const char* e=gd_extension_at(index);if(!e)set_error(GL_INVALID_VALUE);return (const GLubyte*)e;
 }

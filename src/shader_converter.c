@@ -1639,26 +1639,41 @@ ShaderProgram* ShaderConverter_getProgram(GLuint programId) {
     return program;
 }
 
-void ShaderConverter_deleteProgram(GLuint programId) {
-    GLX_CONTEXT_LOCK();
-    ShaderProgram* program = SparseArray_get(currentRenderer->clientState.programs, programId);
-    if (program) {
-        while (program->attachedShaders.size > 0) {
-            ShaderObject* shader = ArrayList_removeAt(&program->attachedShaders, 0);
-            if (shader->attached) --shader->attached;
-            if (shader->deleted && !shader->attached) {
-                glDeleteShader(shader->id);
-                SparseArray_remove(currentRenderer->clientState.shaders, shader->id);
-                destroyShaderObject(&currentRenderer->clientState, shader);
-            }
+static void destroyProgramLocked(ShaderProgram* program) {
+    GLuint id=program->id;
+    while (program->attachedShaders.size > 0) {
+        ShaderObject* shader=ArrayList_removeAt(&program->attachedShaders,0);
+        if (shader->attached) --shader->attached;
+        if (shader->deleted && !shader->attached) {
+            glDeleteShader(shader->id);
+            SparseArray_remove(currentRenderer->clientState.shaders,shader->id);
+            destroyShaderObject(&currentRenderer->clientState,shader);
         }
-
-        SparseArray_remove(currentRenderer->clientState.programs, programId);
-        destroyShaderProgram(program);
     }
-
-    glDeleteProgram(programId);
+    SparseArray_remove(currentRenderer->clientState.programs,id);
+    destroyShaderProgram(program);
+}
+void ShaderConverter_deleteProgram(GLuint id) {
+    GLX_CONTEXT_LOCK();
+    ShaderProgram* p=SparseArray_get(currentRenderer->clientState.programs,id);
+    if (p) {
+        if (!p->deleted) { p->deleted=true;glDeleteProgram(id); }
+        if (!p->users) destroyProgramLocked(p);
+    }
     GLX_CONTEXT_UNLOCK();
+}
+bool ShaderConverter_useProgram(GLuint id) {
+    GLX_CONTEXT_LOCK();
+    ShaderProgram* p=id?SparseArray_get(currentRenderer->clientState.programs,id):NULL;
+    if (id&&!p) { GLX_CONTEXT_UNLOCK();return false; }
+    if (id) { GLint linked;glGetProgramiv(id,GL_LINK_STATUS,&linked);if (!linked){GLX_CONTEXT_UNLOCK();return false;} }
+    ShaderProgram* old=currentRenderer->clientState.program;
+    glUseProgram(id);currentRenderer->clientState.program=p;
+    if (p!=old) {
+        if (p)++p->users;
+        if (old&&old->users&&!--old->users&&old->deleted)destroyProgramLocked(old);
+    }
+    GLX_CONTEXT_UNLOCK();return true;
 }
 
 GLuint ShaderConverter_createProgram() {
@@ -1797,6 +1812,10 @@ static void mergeSeparateShaders(ShaderProgram* program, ShaderObject* mainShade
 
 static void linkShaderProgram(ShaderProgram* program) {
     glLinkProgram(program->id);
+    GLint linked;glGetProgramiv(program->id,GL_LINK_STATUS,&linked);
+    if(!linked){char log[2048]={0};glGetProgramInfoLog(program->id,sizeof(log),NULL,log);println("gladio: program %u link failed: %s",program->id,log);return;}
+    program->hasBuiltinUniforms=false;program->hasBuiltinColor=false;
+    memset(&program->location,0xff,sizeof(program->location));
 
 #if IS_DEBUG_ENABLED(DEBUG_MODE_SHADER_INFO)
     GLint linkStatus;
@@ -1937,6 +1956,7 @@ void ShaderConverter_getShaderiv(GLuint shaderId, GLenum pname, GLint* params) {
 
 void ShaderConverter_getProgramiv(GLuint target, GLenum pname, GLint* params) {
     *params = 0;
+    if(pname==GL_ATTACHED_SHADERS){ShaderProgram* p=ShaderConverter_getProgram(target);*params=p?p->attachedShaders.size:0;return;}
     switch (pname) {
         case GL_ACTIVE_ATTRIBUTES:
         case GL_ACTIVE_ATTRIBUTE_MAX_LENGTH:

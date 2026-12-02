@@ -6,7 +6,7 @@ extern "C" {
 #endif
 #define GD_PUBLIC __attribute__((visibility("default")))
 typedef struct GDContext GDContext;
-/* Experimental pbuffer runtime; sizes must be positive. */
+/* Development/offscreen runtime API; normal applications use GLX. */
 GD_PUBLIC GDContext* gd_context_create(int width, int height, GDContext* share);
 GD_PUBLIC int gd_context_make_current(GDContext* context);
 GD_PUBLIC int gd_context_release(void);

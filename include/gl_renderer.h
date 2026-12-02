@@ -133,6 +133,13 @@ typedef struct GLState {
 typedef struct GLRenderer {
     int contextId;
     GLenum apiError;
+    int apiMajor,apiMinor,apiProfile,apiFlags;
+    char versionString[64],glslString[16];
+    GLfloat genericValues[MAX_GENERIC_VERTEX_ATTRIBS][4];
+    GLuint genericIntegers[MAX_GENERIC_VERTEX_ATTRIBS][4];
+    uint8_t genericKind[MAX_GENERIC_VERTEX_ATTRIBS];
+    GLuint streamBuffers[MAX_GENERIC_VERTEX_ATTRIBS];
+    bool drawFront,doubleBuffered;
     short displaySize[2];
     GLuint displayBuffer;
     GLuint bufferIds[VERTEX_ATTRIB_COUNT+1];

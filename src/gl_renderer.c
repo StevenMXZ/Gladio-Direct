@@ -115,8 +115,8 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
 
     glGenBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
 
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
     glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
@@ -242,6 +242,7 @@ static ShaderMaterial* setCurrentMaterial(GLRenderer* renderer, MaterialOptions*
     ShaderMaterial* material = SparseArray_get(&renderer->materialMap, hash);
     if (!material) {
         material = ShaderMaterial_create(options);
+        if(!material){if(!renderer->apiError)renderer->apiError=GL_INVALID_OPERATION;return NULL;}
         SparseArray_put(&renderer->materialMap, hash, material);
     }
 
@@ -272,6 +273,7 @@ bool GLRenderer_useARBProgram(GLRenderer* renderer, bool fullUpdate) {
         }
     }
 
+    if(!material)return false;
     if (fullUpdate && material->location.attributes[COLOR_ARRAY_INDEX] != -1) {
         GLVertexAttrib* colorAttrib = &clientState->vao->attribs[COLOR_ARRAY_INDEX];
         if (!colorAttrib->state && !colorAttrib->boundArrayBuffer) {
@@ -285,6 +287,7 @@ bool GLRenderer_useARBProgram(GLRenderer* renderer, bool fullUpdate) {
 void GLRenderer_drawImmediate(GLRenderer* renderer) {
     if (!renderer || ArrayDeque_isEmpty(&renderer->meshes)) return;
     GLClientState* clientState = &renderer->clientState;
+    for (int i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++) glVertexAttribDivisor(i,0);
 
     ShaderMaterial* material = NULL;
     if (!clientState->program && !ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB)) {
@@ -294,6 +297,10 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
         bool pointSprite = renderer->state.point.sprite || renderer->state.point.smooth;
         MaterialOptions options = {renderer->state.lighting, renderer->state.alphaTest.enabled, renderer->state.fog.enabled, pointSprite, true, numTextures, NULL, NULL};
         material = setCurrentMaterial(renderer, &options);
+        if(!material){
+            while(!ArrayDeque_isEmpty(&renderer->meshes)){Mesh* failed=ArrayDeque_removeFirst(&renderer->meshes);MEMFREE(failed);}
+            renderer->geometry.indices.position=0;renderer->geometry.vertices.position=0;return;
+        }
         updateVertexBuffers(renderer, material->location.attributes);
     }
     else {
@@ -301,7 +308,14 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
         if (clientState->program) {
             updateVertexBuffers(renderer, clientState->program->location.attributes);
         }
-        else updateVertexBuffers(renderer, clientState->arbProgram[0]->material->location.attributes);
+        else {
+            ARBProgram* vp=clientState->arbProgram[0];
+            if(!vp||!vp->material){
+                while(!ArrayDeque_isEmpty(&renderer->meshes)){Mesh* failed=ArrayDeque_removeFirst(&renderer->meshes);MEMFREE(failed);}
+                renderer->geometry.indices.position=0;renderer->geometry.vertices.position=0;return;
+            }
+            updateVertexBuffers(renderer,vp->material->location.attributes);
+        }
     }
 
     while (!ArrayDeque_isEmpty(&renderer->meshes)) {
@@ -848,6 +862,7 @@ void GLRenderer_setPointParams(GLRenderer* renderer, GLenum pname, void* params)
 void GLRenderer_destroy(GLRenderer* renderer) {
     if (!renderer) return;
     glDeleteBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
+    glDeleteBuffers(MAX_GENERIC_VERTEX_ATTRIBS,renderer->streamBuffers);
 
     GLVertexArrayObject_delete(&renderer->clientState, 0);
     GLRenderer_resetFrameCount(renderer);
@@ -1178,6 +1193,7 @@ void GLRenderer_drawPixels(GLRenderer* renderer, GLsizei width, GLsizei height, 
 
     MaterialOptions options = {renderer->state.lighting, false, false, false, false, 1, NULL, NULL};
     ShaderMaterial* material = setCurrentMaterial(renderer, &options);
+    if(!material)return;
     bindVertexBuffer(renderer, renderer->bufferIds[2], material->location.attributes[POSITION_ARRAY_INDEX], 4, raster->quad.vertices.size, raster->quad.vertices.buffer);
     bindVertexBuffer(renderer, renderer->bufferIds[4], material->location.attributes[TEXCOORD_ARRAY_INDEX], 4, raster->quad.texCoords.size, raster->quad.texCoords.buffer);
 
@@ -1399,34 +1415,44 @@ void GLRenderer_getTexParameter(GLRenderer* renderer, GLenum target, GLint level
 void* GLRenderer_getTexImage(GLRenderer* renderer, GLenum target, GLint level, GLenum format, GLenum type, int* imageSize) {
     target = parseTexTarget(target);
     GLTexture* texture = GLTexture_getBound(target);
-    *imageSize = texture ? computeTexImageDataSize(format, type, texture->width, texture->height, 1) : 0;
-    if (*imageSize == 0) return NULL;
-
-    GLuint framebuffer;
-    glGenFramebuffers(1, &framebuffer);
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, texture->id, 0);
-
-    void* pixels = malloc(*imageSize);
-    GLRenderer_readPixels(renderer, 0, 0, texture->width, texture->height, format, type, pixels);
-
-    glBindFramebuffer(GL_FRAMEBUFFER, renderer->clientState.framebuffer[indexOfGLTarget(GL_FRAMEBUFFER)]);
-    glDeleteFramebuffers(1, &framebuffer);
+    *imageSize=0;if(!texture||level<0||level>30)return NULL;
+    int width=MAX(1,texture->width>>level),height=MAX(1,texture->height>>level);
+    *imageSize=computeTexImageDataSize(format,type,width,height,1);
+    if(*imageSize<=0)return NULL;
+    GLuint framebuffer;GLint old;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&old);
+    glGenFramebuffers(1,&framebuffer);glBindFramebuffer(GL_READ_FRAMEBUFFER,framebuffer);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,target,texture->id,level);
+    void* pixels=NULL;
+    if(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE){
+        GLint pbo,align,row,rows,cols;glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&pbo);
+        glGetIntegerv(GL_PACK_ALIGNMENT,&align);glGetIntegerv(GL_PACK_ROW_LENGTH,&row);
+        glGetIntegerv(GL_PACK_SKIP_ROWS,&rows);glGetIntegerv(GL_PACK_SKIP_PIXELS,&cols);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,0);glPixelStorei(GL_PACK_ALIGNMENT,1);glPixelStorei(GL_PACK_ROW_LENGTH,0);
+        glPixelStorei(GL_PACK_SKIP_ROWS,0);glPixelStorei(GL_PACK_SKIP_PIXELS,0);
+        pixels=malloc(*imageSize);if(pixels)glReadPixels(0,0,width,height,format,type,pixels);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,pbo);glPixelStorei(GL_PACK_ALIGNMENT,align);glPixelStorei(GL_PACK_ROW_LENGTH,row);
+        glPixelStorei(GL_PACK_SKIP_ROWS,rows);glPixelStorei(GL_PACK_SKIP_PIXELS,cols);
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,old);glDeleteFramebuffers(1,&framebuffer);
     return pixels;
 }
 
 void* GLRenderer_getCompressedTexImage(GLRenderer* renderer, GLenum target, GLint level, int* compressedSize) {
     target = parseTexTarget(target);
     GLTexture* texture = GLTexture_getBound(target);
-    *compressedSize = texture ? getCompressedImageSize(texture->originFormat, texture->width, texture->height, level) : 0;
+    *compressedSize=0;
+    if(!texture||level<0||level>30||texture->width<=0||texture->height<=0)return NULL;
+    *compressedSize=getCompressedImageSize(texture->originFormat,texture->width,texture->height,level);
     if (*compressedSize == 0) return NULL;
 
     int imageSize;
     void* imageData = GLRenderer_getTexImage(renderer, target, level, GL_RGBA, GL_UNSIGNED_BYTE, &imageSize);
 
+    if(!imageData){*compressedSize=0;return NULL;}
     void* compressedData = malloc(*compressedSize);
-    compressTexImage2D(texture->originFormat, texture->width, texture->height, imageData, compressedData);
+    if(!compressedData){free(imageData);*compressedSize=0;return NULL;}
+    compressTexImage2D(texture->originFormat, MAX(1,texture->width>>level), MAX(1,texture->height>>level), imageData, compressedData);
     free(imageData);
     return compressedData;
 }

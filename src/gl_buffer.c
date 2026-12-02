@@ -10,8 +10,8 @@ GLBuffer* GLBuffer_getBound(GLenum target) {
 void GLBuffer_bind(GLenum target, GLuint id) {
     GLClientState* clientState = &currentRenderer->clientState;
     if (id == 0) {
-        clientState->vao->buffer[indexOfGLTarget(target)] = NULL;
-        if (target != GL_PIXEL_UNPACK_BUFFER) glBindBuffer(target, id);
+        GLX_CONTEXT_LOCK();clientState->vao->buffer[indexOfGLTarget(target)] = NULL;GLX_CONTEXT_UNLOCK();
+        glBindBuffer(target, id);
         return;
     }
     GLX_CONTEXT_LOCK();
@@ -21,9 +21,9 @@ void GLBuffer_bind(GLenum target, GLuint id) {
         buffer->id = id;
         SparseArray_put(clientState->buffers, id, buffer);
     }
-    GLX_CONTEXT_UNLOCK();
     clientState->vao->buffer[indexOfGLTarget(target)] = buffer;
-    if (target != GL_PIXEL_UNPACK_BUFFER) glBindBuffer(target, id);
+    GLX_CONTEXT_UNLOCK();
+    glBindBuffer(target, id);
 }
 
 static void unmapBuffer(GLBuffer* buffer) {

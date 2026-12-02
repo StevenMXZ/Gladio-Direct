@@ -156,13 +156,13 @@ void ArrayBuffer_copy(ArrayBuffer* src, ArrayBuffer* dst) {
 }
 
 static int intCompare(const void * a, const void * b) {
-    return (*(int*)a - *(int*)b);
+    return (*(const int*)a > *(const int*)b) - (*(const int*)a < *(const int*)b);
 }
 
 static int hashCode(const char* key) {
-    int hash = 0;
-    for (const char* p = key; *p; p++) hash = 31 * hash + *p;
-    return hash;
+    uint32_t hash = 0;
+    for (const unsigned char* p = (const unsigned char*)key; *p; p++) hash = 31u * hash + *p;
+    return (int32_t)hash;
 }
 
 void IntArray_add(IntArray* intArray, int value) {

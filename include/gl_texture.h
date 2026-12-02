@@ -4,11 +4,12 @@
 #include "gladio.h"
 
 typedef struct GLTexture {
-    GLuint id;
+    GLuint id,name;
+    bool bound;
     GLenum type;
     GLint originFormat;
-    short width;
-    short height;
+    int width;
+    int height;
     bool generateMipmap;
     bool normalizeCoords;
 } GLTexture;

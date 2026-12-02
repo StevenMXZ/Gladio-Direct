@@ -512,6 +512,8 @@ static char* defineShaderOptions(GLenum type, char* source, MaterialOptions* opt
 
 ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
     ShaderMaterial* material = calloc(1, sizeof(ShaderMaterial));
+    if (!material) return NULL;
+    GLuint vertexShaderId=0,fragmentShaderId=0,program=0;
 
     char* vertexShader = strjoin('\n', 2, getVertexShaderHead(), options->vertexProgram ? options->vertexProgram->shaderCode : getVertexShaderBody());
     char* fragmentShader = strjoin('\n', 2, getFragmentShaderHead(), options->fragmentProgram ? options->fragmentProgram->shaderCode : getFragmentShaderBody());
@@ -519,7 +521,7 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
     vertexShader = defineShaderOptions(GL_VERTEX_SHADER, vertexShader, options);
     fragmentShader = defineShaderOptions(GL_FRAGMENT_SHADER, fragmentShader, options);
 
-    GLuint vertexShaderId = glCreateShader(GL_VERTEX_SHADER);
+    vertexShaderId = glCreateShader(GL_VERTEX_SHADER);
     glShaderSource(vertexShaderId, 1, (const GLchar* const*) &vertexShader, NULL);
     glCompileShader(vertexShaderId);
     GLint success;
@@ -534,10 +536,10 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
         GLchar infoLog[512];
         glGetShaderInfoLog(vertexShaderId, 512, NULL, infoLog);
         println("gladio: could not compile vertex shader\n%s\n", infoLog);
-        exit(1);
+        goto fail;
     }
 
-    GLuint fragmentShaderId = glCreateShader(GL_FRAGMENT_SHADER);
+    fragmentShaderId = glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(fragmentShaderId, 1, (const GLchar* const*)&fragmentShader, NULL);
     glCompileShader(fragmentShaderId);
 
@@ -551,10 +553,10 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
         GLchar infoLog[512];
         glGetShaderInfoLog(fragmentShaderId, 512, NULL, infoLog);
         println("gladio: could not compile fragment shader\n%s\n", infoLog);
-        exit(1);
+        goto fail;
     }
 
-    GLuint program = glCreateProgram();
+    program = glCreateProgram();
     glAttachShader(program, vertexShaderId);
     glAttachShader(program, fragmentShaderId);
     glLinkProgram(program);
@@ -564,7 +566,7 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
         GLchar infoLog[512];
         glGetProgramInfoLog(program, 512, NULL, infoLog);
         println("gladio: could not link program %d\n%s\n", program, infoLog);
-        exit(1);
+        goto fail;
     }
 
     glDeleteShader(vertexShaderId);
@@ -577,6 +579,11 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
     setupMaterial(material, options);
 
     return material;
+fail:
+    if(program)glDeleteProgram(program);
+    if(vertexShaderId)glDeleteShader(vertexShaderId);
+    if(fragmentShaderId)glDeleteShader(fragmentShaderId);
+    free(vertexShader);free(fragmentShader);free(material);return NULL;
 }
 
 void ShaderMaterial_destroy(ShaderMaterial* material) {
