@@ -49,6 +49,10 @@ typedef struct MaterialOptions {
 
 typedef struct ShaderMaterial {
     GLuint program;
+    struct {
+        uint8_t size;
+        unsigned char bytes[80];
+    } fixedUniforms[3 + MAX_TEXTURES + 1];
 
     struct {
         int attributes[VERTEX_ATTRIB_COUNT];

@@ -678,23 +678,43 @@ void ShaderMaterial_updatePointUniforms(ShaderMaterial* material, GLRenderer* re
     glUniform1f(material->location.point[6], renderer->state.point.distanceAttenuation[2]);
 }
 
+/* Cache values for private generated programs. Different materials retain
+   independent GL uniform state even when the current program changes. */
+static bool fixed_uniform_changed(ShaderMaterial* m, unsigned slot, const void* data, size_t size, bool cache){
+    if(!cache||size>sizeof(m->fixedUniforms[slot].bytes))return true;
+    if(m->fixedUniforms[slot].size==size&&!memcmp(m->fixedUniforms[slot].bytes,data,size))return false;
+    memcpy(m->fixedUniforms[slot].bytes,data,size);
+    m->fixedUniforms[slot].size=(uint8_t)size;return true;
+}
 void ShaderMaterial_updateUniforms(ShaderMaterial* material, GLRenderer* renderer, MaterialOptions* options) {
+    bool cache=!options->vertexProgram&&!options->fragmentProgram;
     if (options->transformVertex) {
-        glUniformMatrix4fv(material->location.modelViewMatrix, 1, GL_FALSE, GLRenderer_getMatrixFromStack(renderer, MODEL_VIEW_MATRIX_INDEX));
-        glUniformMatrix4fv(material->location.projectionMatrix, 1, GL_FALSE, GLRenderer_getMatrixFromStack(renderer, PROJECTION_MATRIX_INDEX));
+        const float* mv=GLRenderer_getMatrixFromStack(renderer, MODEL_VIEW_MATRIX_INDEX);
+        const float* proj=GLRenderer_getMatrixFromStack(renderer, PROJECTION_MATRIX_INDEX);
+        if(fixed_uniform_changed(material,0,mv,16*sizeof(float),cache))
+            glUniformMatrix4fv(material->location.modelViewMatrix,1,GL_FALSE,mv);
+        if(fixed_uniform_changed(material,1,proj,16*sizeof(float),cache))
+            glUniformMatrix4fv(material->location.projectionMatrix,1,GL_FALSE,proj);
     }
 
     if (options->numTextures >= 1) {
         if (!options->vertexProgram) {
-            glUniformMatrix4fv(material->location.textureMatrix, 1, GL_FALSE, GLRenderer_getMatrixFromStack(renderer, TEXTURE_MATRIX_INDEX));
+            const float* tex=GLRenderer_getMatrixFromStack(renderer,TEXTURE_MATRIX_INDEX);
+            if(fixed_uniform_changed(material,2,tex,16*sizeof(float),cache))
+                glUniformMatrix4fv(material->location.textureMatrix,1,GL_FALSE,tex);
         }
 
         for (int i = 0; i < MAX_TEXTURES; i++) {
             if (material->location.texture[i] != -1) {
-                glUniform1i(material->location.texture[i], i);
-
                 GLTexture* texture = renderer->clientState.texture[i][indexOfGLTarget(GL_TEXTURE_2D)];
-                if (texture && texture->originFormat == GL_ALPHA) {
+                struct { TexEnv env; uint32_t enabled, alpha; } snapshot;
+                memset(&snapshot,0,sizeof(snapshot));
+                memcpy(&snapshot.env,&renderer->state.texEnv[i],sizeof(TexEnv));
+                snapshot.enabled=renderer->state.enabledTextures[i];
+                snapshot.alpha=texture&&texture->originFormat==GL_ALPHA;
+                if(!fixed_uniform_changed(material,3+i,&snapshot,sizeof(snapshot),cache))continue;
+                glUniform1i(material->location.texture[i], i);
+                if (snapshot.alpha) {
                     glUniform1i(material->location.texEnv[i][0], renderer->state.enabledTextures[i] ? GL_COMBINE : 0);
                     glUniform2i(material->location.texEnv[i][2], GL_REPLACE, renderer->state.texEnv[i].mode);
                     glUniform4i(material->location.texEnv[i][4], GL_PREVIOUS, GL_PREVIOUS, GL_TEXTURE, GL_PREVIOUS);
@@ -715,7 +735,9 @@ void ShaderMaterial_updateUniforms(ShaderMaterial* material, GLRenderer* rendere
     }
 
     if (options->alphaTest) {
-        glUniform2f(material->location.alphaTest, renderer->state.alphaTest.enabled ? renderer->state.alphaTest.func : GL_ALWAYS, renderer->state.alphaTest.ref);
+        GLfloat alpha[]={renderer->state.alphaTest.enabled ? renderer->state.alphaTest.func : GL_ALWAYS,renderer->state.alphaTest.ref};
+        if(fixed_uniform_changed(material,3+MAX_TEXTURES,alpha,sizeof(alpha),cache))
+            glUniform2f(material->location.alphaTest,alpha[0],alpha[1]);
     }
 
     if (options->fog) {

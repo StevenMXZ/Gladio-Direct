@@ -334,7 +334,10 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
     }
     GLBuffer* ebo = GLBuffer_getBound(GL_ELEMENT_ARRAY_BUFFER);
     uint64_t indexBytes = type ? (uint64_t)count * legacy_component_size(type) : 0;
-    uint64_t extent = (uint64_t)first + count;
+    /* Rebase only when client memory is streamed. The fixed-function shader
+       does not use gl_VertexID, so non-indexed draws need not upload [0, first). */
+    uint64_t startVertex = !type && client ? (uint64_t)first : 0;
+    uint64_t extent = (uint64_t)first + count - startVertex;
     if (type) {
         if (ebo) {
             if (client || (uintptr_t)indices > (uint64_t)ebo->size ||
@@ -366,12 +369,13 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
             continue;
         uint64_t bytes =
             extent ? (extent - 1) * a->stride + (uint64_t)a->size * legacy_component_size(a->type) : 0;
-        if (bytes > INT_MAX)
+        uint64_t offset = startVertex * (uint64_t)a->stride;
+        if (bytes > INT_MAX || offset > UINTPTR_MAX - (uintptr_t)a->pointer)
             return false;
         if (a->boundArrayBuffer) {
             GLBuffer* b = SparseArray_get(s->buffers, a->boundArrayBuffer);
-            if (!b || (uintptr_t)a->pointer > (uint64_t)b->size ||
-                bytes > (uint64_t)b->size - (uintptr_t)a->pointer)
+            uint64_t begin = (uintptr_t)a->pointer + offset;
+            if (!b || begin > (uint64_t)b->size || bytes > (uint64_t)b->size - begin)
                 return false;
         }
     }
@@ -399,7 +403,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
         GLVertexAttrib* a = &arrays[i];
         if (a->state) {
             GLuint buffer = a->boundArrayBuffer;
-            const void* ptr = a->pointer;
+            const void* ptr = (const void*)((uintptr_t)a->pointer + startVertex * (uint64_t)a->stride);
             if (!buffer) {
                 buffer = r->bufferIds[i + 1];
                 glBindBuffer(GL_ARRAY_BUFFER, buffer);
@@ -442,7 +446,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
         }
         glDrawElements(mode, count, type, indices);
     } else
-        glDrawArrays(mode, first, count);
+        glDrawArrays(mode, first - (GLint)startVertex, count);
     glBindVertexArray(oldVAO);
     GLBuffer* binding = GLBuffer_getBound(GL_ARRAY_BUFFER);
     glBindBuffer(GL_ARRAY_BUFFER, binding ? binding->id : 0);
