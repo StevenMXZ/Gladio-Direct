@@ -160,7 +160,7 @@ static void draw(GLenum mode,int first,int count,GLenum type,const void* indices
     if(first<0||count<0||instances<0||mode>GL_POLYGON){gd_api_error(GL_INVALID_VALUE);return;}
     if(!count||!instances)return;
     if(type&&type!=GL_UNSIGNED_BYTE&&type!=GL_UNSIGNED_SHORT&&type!=GL_UNSIGNED_INT){gd_api_error(GL_INVALID_ENUM);return;}
-    if(attribute(POSITION_ARRAY_INDEX)->state){for(int i=0;i<instances;i++)if(!legacy_draw(mode,first,count,type,indices,basevertex)){gd_api_error(GL_INVALID_OPERATION);return;}return;}
+    if(attribute(POSITION_ARRAY_INDEX)->state){if(instances==1&&!basevertex&&GLRenderer_drawLegacyFast(currentRenderer,mode,first,count,type,indices))return;for(int i=0;i<instances;i++)if(!legacy_draw(mode,first,count,type,indices,basevertex)){gd_api_error(GL_INVALID_OPERATION);return;}return;}
     if(!currentRenderer->clientState.program&&!ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB))return;
     bool client_generic=false;
     for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++){GLVertexAttrib* a=attribute(GENERIC_VERTEX_ARRAY_INDEX+i);if(a->state&&!a->boundArrayBuffer)client_generic=true;}

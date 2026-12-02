@@ -30,6 +30,9 @@ int main(int argc,char** argv){
     bind_buffer(GL_ARRAY_BUFFER,vbo);buffer_data(GL_ARRAY_BUFFER,sizeof(vertices),vertices,GL_STATIC_DRAW);vertex_pointer(2,GL_FLOAT,0,0);
     unsigned short indices[]={0,1,2};bind_buffer(GL_ELEMENT_ARRAY_BUFFER,ebo);buffer_data(GL_ELEMENT_ARRAY_BUFFER,sizeof(indices),indices,GL_STATIC_DRAW);
     color3(0,1,0);draw_elements(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,0);pixel(read,0,255,0);
+    /* Native fixed-function client indices and VBO-backed arrays agree. */
+    bind_buffer(GL_ELEMENT_ARRAY_BUFFER,0);color3(1,0,0);draw_elements(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,indices);pixel(read,255,0,0);
+    bind_buffer(GL_ELEMENT_ARRAY_BUFFER,ebo);
     GLfloat copied[6];get_buffer(GL_ARRAY_BUFFER,0,sizeof(copied),copied);for(int i=0;i<6;i++)assert(copied[i]==vertices[i]);
     disable_client(0x8074);bind_buffer(GL_ARRAY_BUFFER,0);bind_buffer(GL_ELEMENT_ARRAY_BUFFER,0);
     GLuint texture;gen_texture(1,&texture);bind_texture(GL_TEXTURE_2D,texture);parameter(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);parameter(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);

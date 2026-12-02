@@ -9,7 +9,7 @@ typedef struct GDDisplay GDDisplay;
 typedef struct GDFrame {GDTarget* target;uint32_t pixmap,serial;bool busy;struct GDFrame* next;} GDFrame;
 typedef struct GDDrawable {
     GLXDrawable id;uint32_t window,eid;unsigned width,height,depth;
-    bool pbuffer,hudPublished;int interval;GDWire* wire;GDTarget* offscreen;
+    bool pbuffer,hudPublished,forceInterval;int interval;GDWire* wire;GDTarget* offscreen;
     GDFrame* frames[3];GDFrame* retired;unsigned back;uint32_t serial,complete;
     uint64_t msc,ust;unsigned long events;
     unsigned pendingWidth,pendingHeight,geometryAge;
@@ -163,6 +163,8 @@ static GDDrawable* window(GDDisplay* d,GLXDrawable id){
     GDDrawable* p=find_drawable(d,id);if(p)return p;
     if(d->dpy&&xsync)xsync(d->dpy,0);
     p=calloc(1,sizeof(*p));if(!p)return NULL;p->id=id;p->window=id;p->interval=1;
+    const char* forced=getenv("GLADIO_SWAP_INTERVAL");
+    if(forced&&(!strcmp(forced,"0")||!strcmp(forced,"1"))){p->forceInterval=true;p->interval=forced[0]-'0';}
     p->wire=gd_wire_open(d->name);if(!p->wire)goto fail;
     unsigned width,height,depth;if(!gd_wire_geometry(p->wire,id,&width,&height,&depth))goto fail;
     p->eid=gd_wire_id(p->wire);if(!gd_wire_select(p->wire,id,p->eid)||!resize(p,width,height,depth))goto fail;
@@ -267,7 +269,7 @@ Bool glXQueryExtension(Display* dpy,int* error,int* event){pthread_mutex_lock(&m
 const char* glXQueryExtensionsString(Display* dpy,int screen){(void)dpy;return screen?"":"GLX_ARB_get_proc_address GLX_ARB_create_context GLX_ARB_create_context_profile GLX_EXT_visual_info GLX_EXT_visual_rating GLX_EXT_swap_control GLX_MESA_swap_control GLX_SGI_swap_control";}
 const char* glXGetClientString(Display* dpy,int name){(void)dpy;return name==GLX_VENDOR?"Gladio":name==GLX_VERSION?"1.4":name==GLX_EXTENSIONS?glXQueryExtensionsString(dpy,0):NULL;}
 const char* glXQueryServerString(Display* dpy,int screen,int name){return screen?NULL:glXGetClientString(dpy,name);}
-void glXSwapIntervalEXT(Display* dpy,GLXDrawable id,int interval){if(interval<0||interval>1)return;pthread_mutex_lock(&mutex);GDDisplay* d=get_display(dpy);GDDrawable* p=d?find_drawable(d,id):NULL;if(p)p->interval=interval;pthread_mutex_unlock(&mutex);}
+void glXSwapIntervalEXT(Display* dpy,GLXDrawable id,int interval){if(interval<0||interval>1)return;pthread_mutex_lock(&mutex);GDDisplay* d=get_display(dpy);GDDrawable* p=d?find_drawable(d,id):NULL;if(p&&!p->forceInterval)p->interval=interval;pthread_mutex_unlock(&mutex);}
 int glXSwapIntervalMESA(unsigned interval){if(interval>1)return GLX_BAD_VALUE;GLXContext c=glXGetCurrentContext();if(!c)return GLX_BAD_CONTEXT;glXSwapIntervalEXT(c->display->dpy,c->draw,interval);return 0;}
 int glXGetSwapIntervalMESA(void){pthread_mutex_lock(&mutex);GLXContext c=current();GDDrawable* p=c?find_drawable(c->display,c->draw):NULL;int i=p?p->interval:0;pthread_mutex_unlock(&mutex);return i;}
 int glXSwapIntervalSGI(int interval){return interval<1?GLX_BAD_VALUE:glXSwapIntervalMESA(interval);}
