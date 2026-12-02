@@ -21,7 +21,7 @@ typedef struct GDMetric {
 typedef struct GDRenderProfile {
     bool enabled;
     GDMetric metric[GD_METRICS];
-    uint64_t reject[GD_REASONS], orphans, driverErrors;
+    uint64_t reject[GD_REASONS], orphans, driverErrors, mappedUploads, mapFailures;
 } GDRenderProfile;
 static inline uint64_t gd_profile_now(void) {
     struct timespec t;

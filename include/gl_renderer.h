@@ -178,7 +178,7 @@ typedef struct GLRenderer {
 
     GDRenderProfile profile;
     size_t streamCapacity[VERTEX_ATTRIB_COUNT+1], streamOffset[VERTEX_ATTRIB_COUNT+1];
-    bool streamDisabled, programApplied;
+    bool streamDisabled, mapSmallUploads, programApplied;
     GLuint appliedProgram;
     GLVertexAttrib fastAttributes[32];
     uint64_t fastGenerations[32];

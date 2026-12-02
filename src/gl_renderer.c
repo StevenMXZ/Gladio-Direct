@@ -123,9 +123,11 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
     glGenBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
     const char* stream=getenv("GLADIO_LEGACY_STREAM");
     renderer->streamDisabled=!stream||strcmp(stream,"1")!=0;
+    const char* small=getenv("GLADIO_SMALL_UPLOADS");
+    renderer->mapSmallUploads=!small||strcmp(small,"0")!=0;
     const char* profile=getenv("GLADIO_PROFILE");
     renderer->profile.enabled=profile&&!strcmp(profile,"1");
-    if(renderer->profile.enabled)println("GladioContext path=stream-v3 upload=%s gles=%s gpu=%s",renderer->streamDisabled?"payload-orphan":"append",glGetString(GL_VERSION),glGetString(GL_RENDERER));
+    if(renderer->profile.enabled)println("GladioContext path=stream-v4 upload=%s gles=%s gpu=%s",renderer->streamDisabled?(renderer->mapSmallUploads?"mapped-small+payload-orphan":"payload-orphan"):"append",glGetString(GL_VERSION),glGetString(GL_RENDERER));
 
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -162,10 +164,47 @@ static size_t reserve_stream(GLRenderer *r, GLenum target, unsigned slot, size_t
     r->streamOffset[slot] = offset + bytes;
     return offset;
 }
+/* Small legacy draws otherwise create thousands of tiny stores per frame.
+ * Append to untouched ranges; orphan the whole store before wrapping. UNSYNCHRONIZED
+ * is valid here because no range in the current store is ever written twice.
+ * Larger transfers retain the payload-orphan path validated on Alice. */
+static bool stream_small(GLRenderer *r, GLenum target, unsigned slot, size_t bytes,
+                         const void *data, size_t *result) {
+    const size_t capacity = 256u * 1024u;
+    glBindBuffer(target, r->bufferIds[slot]);
+    size_t offset = (r->streamOffset[slot] + 15u) & ~(size_t)15u;
+    if (r->streamCapacity[slot] != capacity || offset > capacity - bytes) {
+        glBufferData(target, capacity, NULL, GL_STREAM_DRAW);
+        r->streamCapacity[slot] = capacity;
+        offset = 0;
+        if (r->profile.enabled) ++r->profile.orphans;
+    }
+    void *mapped = glMapBufferRange(target, offset, bytes,
+        GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
+    if (mapped) {
+        memcpy(mapped, data, bytes);
+        if (glUnmapBuffer(target)) {
+            r->streamOffset[slot] = offset + bytes;
+            *result = offset;
+            if (r->profile.enabled) ++r->profile.mappedUploads;
+            return true;
+        }
+    }
+    /* Mapping/unmapping failure must not submit an offset into invalid data.
+       Disable this strategy for the context and re-upload the current payload. */
+    r->mapSmallUploads = false;
+    if (r->profile.enabled) ++r->profile.mapFailures;
+    return false;
+}
 size_t GLRenderer_stream(GLRenderer *r, GLenum target, unsigned slot, size_t bytes, const void *data) {
     uint64_t start = gd_profile_start(&r->profile);
     size_t offset;
     if(r->streamDisabled){
+        if(r->mapSmallUploads && bytes && bytes<=4096 && data &&
+           stream_small(r,target,slot,bytes,data,&offset)) {
+            gd_profile_end(&r->profile, GD_STREAM, start, bytes);
+            return offset;
+        }
         /* One allocation with its payload avoids updating storage already in use.
            Adreno can stall even for disjoint glBufferSubData ranges. */
         glBindBuffer(target,r->bufferIds[slot]);
@@ -219,6 +258,8 @@ void GLRenderer_profileReport(GLRenderer *r) {
             (unsigned long long)p->reject[4], (unsigned long long)p->reject[5],
             (unsigned long long)p->reject[6], (unsigned long long)p->reject[7],
             (unsigned long long)p->orphans, (unsigned long long)p->driverErrors);
+    println("GladioStream mapped_uploads=%llu map_failures=%llu",
+            (unsigned long long)p->mappedUploads, (unsigned long long)p->mapFailures);
     memset(p, 0, sizeof(*p));
     p->enabled = true;
 }
