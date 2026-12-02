@@ -124,10 +124,12 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
     const char* stream=getenv("GLADIO_LEGACY_STREAM");
     renderer->streamDisabled=!stream||strcmp(stream,"1")!=0;
     const char* small=getenv("GLADIO_SMALL_UPLOADS");
-    renderer->mapSmallUploads=!small||strcmp(small,"0")!=0;
+    renderer->mapSmallUploads=small&&strcmp(small,"1")==0;
+    const char* batch=getenv("GLADIO_BATCH_SMALL");
+    renderer->batchSmallUploads=!batch||strcmp(batch,"0")!=0;
     const char* profile=getenv("GLADIO_PROFILE");
     renderer->profile.enabled=profile&&!strcmp(profile,"1");
-    if(renderer->profile.enabled)println("GladioContext path=stream-v4 upload=%s gles=%s gpu=%s",renderer->streamDisabled?(renderer->mapSmallUploads?"mapped-small+payload-orphan":"payload-orphan"):"append",glGetString(GL_VERSION),glGetString(GL_RENDERER));
+    if(renderer->profile.enabled)println("GladioContext path=stream-v5 upload=%s gles=%s gpu=%s",renderer->streamDisabled?(renderer->mapSmallUploads?"mapped-small+payload-orphan":(renderer->batchSmallUploads?"batched-small+payload-orphan":"payload-orphan")):"append",glGetString(GL_VERSION),glGetString(GL_RENDERER));
 
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -518,6 +520,30 @@ static void restore_legacy_bindings(GLRenderer *r) {
     GLBuffer *binding = GLBuffer_getBound(GL_ARRAY_BUFFER);
     glBindBuffer(GL_ARRAY_BUFFER, binding ? binding->id : 0);
 }
+/* The zero-based quad topology is immutable. Grow a private EBO only when
+ * needed; never rewrite a live index range with SubData. */
+static bool bind_quad_indices(GLRenderer *r, unsigned count) {
+    if (count > 65536u) return false;
+    if (r->quadIndexCapacity < count) {
+        unsigned capacity = 64;
+        while (capacity < count) capacity *= 2;
+        size_t bytes = (size_t)(capacity / 4) * 6 * sizeof(uint32_t);
+        uint32_t *data = malloc(bytes);
+        if (!data) return false;
+        for (unsigned q = 0; q < capacity / 4; ++q) {
+            uint32_t v = q * 4;
+            const uint32_t quad[] = {v, v + 1, v + 2, v, v + 2, v + 3};
+            memcpy(data + q * 6, quad, sizeof(quad));
+        }
+        if (!r->quadIndexBuffer) glGenBuffers(1, &r->quadIndexBuffer);
+        if (!r->quadIndexBuffer) { free(data); return false; }
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, r->quadIndexBuffer);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, bytes, data, GL_STATIC_DRAW);
+        free(data);
+        r->quadIndexCapacity = capacity;
+    } else glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, r->quadIndexBuffer);
+    return true;
+}
 bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei count, GLenum type,
                                const void *indices) {
     GLClientState *s = &r->clientState;
@@ -712,6 +738,14 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         grouped |= group;
         total += size;
     }
+    // Batch the client index payload with the vertex payload in the same store.
+    // GLES buffers can serve both targets; the VAO still owns the index binding.
+    // Keep the known upload strategy for larger draws and experimental streams.
+    size_t combinedIndexOffset = 0;
+    bool combineIndices = r->batchSmallUploads && r->streamDisabled &&
+        !r->mapSmallUploads && total && total <= 4096 && type && !ebo && !compact &&
+        indexBytes && indexBytes <= 4096 - ((total + 15u) & ~(size_t)15u);
+    if (combineIndices) combinedIndexOffset = (total + 15u) & ~(size_t)15u;
     if (total) {
         // Reserve the entire draw before uploading: wrapping between separate
         // attribute blocks must not orphan an earlier block of the same draw.
@@ -719,11 +753,12 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             restore_legacy_bindings(r);
             return reject_legacy(r, GD_BOUNDS);
         }
-        bool packed=compact||(r->streamDisabled&&groupCount>1);
-        if(packed&&r->vertexScratchSize<total){
-            void* next=realloc(r->vertexScratch,total);
+        bool packed=compact||(r->streamDisabled&&groupCount>1)||combineIndices;
+        size_t uploadBytes = combineIndices ? combinedIndexOffset + indexBytes : total;
+        if(packed&&r->vertexScratchSize<uploadBytes){
+            void* next=realloc(r->vertexScratch,uploadBytes);
             if(!next){restore_legacy_bindings(r);return reject_legacy(r,GD_BOUNDS);}
-            r->vertexScratch=next;r->vertexScratchSize=total;
+            r->vertexScratch=next;r->vertexScratchSize=uploadBytes;
         }
         if(packed)for(unsigned g=0;g<groupCount;g++){
             if(compact){
@@ -736,8 +771,12 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             }else memcpy(r->vertexScratch+groups[g].offset,
                 (const void*)(groups[g].low+begin*groups[g].stride),groups[g].bytes);
         }
+        if (combineIndices) {
+            memset(r->vertexScratch + total, 0, combinedIndexOffset - total);
+            memcpy(r->vertexScratch + combinedIndexOffset, indices, indexBytes);
+        }
         size_t base;
-        if(packed)base=GLRenderer_stream(r,GL_ARRAY_BUFFER,1,total,r->vertexScratch);
+        if(packed)base=GLRenderer_stream(r,GL_ARRAY_BUFFER,1,uploadBytes,r->vertexScratch);
         else if(r->streamDisabled)base=GLRenderer_stream(r,GL_ARRAY_BUFFER,1,total,
             (const void*)(groups[0].low+begin*groups[0].stride));
         else{
@@ -807,7 +846,10 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         if (stale & 1)
             glDisableVertexAttribArray(i);
     r->legacyFastEnabled = enabled;
-    if (quads) {
+    if (quads && r->batchSmallUploads && r->streamDisabled && !r->mapSmallUploads &&
+        (client || first == 0) && bind_quad_indices(r, (unsigned)count)) {
+        glDrawElements(GL_TRIANGLES, count / 4 * 6, GL_UNSIGNED_INT, (const void *)0);
+    } else if (quads) {
         size_t bytes = (size_t)(count / 4) * 6 * sizeof(uint32_t);
         if (r->indexScratchSize < bytes) {
             void *next = realloc(r->indexScratch, bytes);
@@ -831,6 +873,9 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     else if (type) {
         if (ebo) {
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo->id);
+        } else if (combineIndices) {
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, r->bufferIds[1]);
+            indices = (const void *)(uintptr_t)combinedIndexOffset;
         } else
             indices = (const void *)(uintptr_t)GLRenderer_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, indexBytes,
                                                                  indices);
@@ -1454,6 +1499,7 @@ void GLRenderer_destroy(GLRenderer* renderer) {
     free(renderer->indexScratch);
     free(renderer->vertexScratch);
     if(renderer->legacyFastVAO)glDeleteVertexArrays(1,&renderer->legacyFastVAO);
+    if(renderer->quadIndexBuffer)glDeleteBuffers(1,&renderer->quadIndexBuffer);
     glDeleteBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
     glDeleteBuffers(MAX_GENERIC_VERTEX_ATTRIBS,renderer->streamBuffers);
 

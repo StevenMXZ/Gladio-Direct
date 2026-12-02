@@ -22,6 +22,7 @@ int main(int argc, char **argv) {
     void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     assert(lib);
     LOAD(PFNGLDRAWELEMENTSPROC, draw, "glDrawElements");
+    LOAD(PFNGLDRAWARRAYSPROC, draw_arrays, "glDrawArrays");
     LOAD(PFNGLREADPIXELSPROC, read, "glReadPixels");
     LOAD(PFNGLGENTEXTURESPROC, gen, "glGenTextures");
     LOAD(PFNGLBINDTEXTUREPROC, bind, "glBindTexture");
@@ -141,6 +142,33 @@ int main(int argc, char **argv) {
         draw(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, simple);
     pixel(read, 255, 0, 0, 255);
     assert(!error());
+    // Alternate the immutable quad EBO and client-index payloads, including
+    // nonzero first and changed client contents at the same addresses.
+    GLfloat quad_positions[] = {9,9, -1,-1, 1,-1, 1,1, -1,1};
+    unsigned char quad_colors[] = {0,0,0,255, 0,255,0,255, 0,255,0,255, 0,255,0,255, 0,255,0,255};
+    GLfloat quad_uv[10] = {0};
+    vertex(2, GL_FLOAT, 0, quad_positions);
+    color(4, GL_UNSIGNED_BYTE, 0, quad_colors);
+    for (unsigned unit = 0; unit < 2; unit++) {
+        client(GL_TEXTURE0 + unit);
+        texcoord(2, GL_FLOAT, 0, quad_uv);
+    }
+    GLushort quad_triangle[] = {1, 2, 3, 1, 3, 4};
+    for (unsigned i = 0; i < 16; ++i) {
+        draw_arrays(0x0007, 1, 4); // GL_QUADS
+        pixel(read, 0, 255, 0, 255);
+        for (unsigned j = 1; j < 5; ++j) {
+            quad_colors[j*4+1] = 0;
+            quad_colors[j*4+2] = 255;
+        }
+        draw(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, quad_triangle);
+        pixel(read, 0, 0, 255, 255);
+        for (unsigned j = 1; j < 5; ++j) {
+            quad_colors[j*4+1] = 255;
+            quad_colors[j*4+2] = 0;
+        }
+        assert(!error());
+    }
     free(v);
     gd_context_destroy(ctx);
     assert(gd_context_release());
