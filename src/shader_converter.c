@@ -715,11 +715,11 @@ static char* implicitConvertIntToFloat(ShaderCode* shaderCode, char* line) {
                 }
             }
 
-            char* name = line + wordStart;
-            if (cstartswith("float", name) ||
-                cstartswith("vec2", name) ||
-                cstartswith("vec3", name) ||
-                cstartswith("vec4", name) || operatorFound) {
+            const char* name = wordStart >= 0 ? line + wordStart : "";
+            if (cstartswith("float", (char*)name) ||
+                cstartswith("vec2", (char*)name) ||
+                cstartswith("vec3", (char*)name) ||
+                cstartswith("vec4", (char*)name) || operatorFound) {
                 wordStart = -1;
                 wordEnd = -1;
                 operatorFound = false;
@@ -743,9 +743,10 @@ static char* implicitConvertIntToFloat(ShaderCode* shaderCode, char* line) {
             bool skip = (!hasWord && groupStarted) || isSciNotation;
             if ((chr == '+' || chr == '-') && wordStart != -1) {
                 char* prev = &line[i];
-                while (isspace(*--prev));
-                char* next = &line[i];
-                while (isspace(*++next));
+                if(prev>line)--prev;
+                while(prev>line&&isspace((unsigned char)*prev))--prev;
+                char* next = &line[i+1];
+                while(*next&&isspace((unsigned char)*next))++next;
                 if (*prev == '+' || *prev == '-' ||
                     *next == '+' || *next == '-') skip = true;
             }
@@ -1253,8 +1254,13 @@ static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
             extractShaderDataTypes(&shader->code, newLine);
             newLine = replaceReservedWords(shader, newLine);
 
-            newLine = implicitConvertFunctionParams(&shader->code, newLine);
-            if (shader->code.flags & FLAG_HAS_OPERATORS) newLine = implicitConvertIntToFloat(&shader->code, newLine);
+            /* Modern GLSL already supports implicit scalar conversions in
+               GLES 3.2. Legacy heuristics can corrupt array constructors and
+               integer indices such as gl_VertexID. */
+            if(shader->code.version<130){
+                newLine = implicitConvertFunctionParams(&shader->code, newLine);
+                if (shader->code.flags & FLAG_HAS_OPERATORS) newLine = implicitConvertIntToFloat(&shader->code, newLine);
+            }
             if (shader->code.flags & FLAG_SHADER_EXTENSIONS) newLine = replaceShaderExtensions(newLine);
 
             removeVariablesOutOfScope(&shader->code);

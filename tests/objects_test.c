@@ -21,6 +21,9 @@ int main(int argc,char** argv){
     void (*get_buffer)(GLenum,GLintptr,GLsizeiptr,void*)=dlsym(gl,"glGetBufferSubData");
     void (*get_tex)(GLenum,GLint,GLenum,GLenum,void*)=dlsym(gl,"glGetTexImage");
     GDContext* ctx=gd_context_create(32,32,NULL);assert(ctx&&gd_context_make_current(ctx));viewport(0,0,32,32);
+    LOAD(PFNGLGETINTERNALFORMATIVPROC,query_internal,"glGetInternalformativ");
+    GLint page_sizes[4]={-1,-1,-1,-1};query_internal(GL_TEXTURE_3D,GL_R8UI,0x91A8,4,page_sizes);
+    assert(page_sizes[0]==0&&page_sizes[1]==-1&&!error());
     GLfloat vertices[]={-1,-1,1,-1,0,1};
     enable_client(0x8074);vertex_pointer(2,GL_FLOAT,0,vertices);color3(1,0,0);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);
     GLuint vbo,ebo;gen_buffer(1,&vbo);gen_buffer(1,&ebo);

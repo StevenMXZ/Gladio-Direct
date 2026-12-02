@@ -113,6 +113,7 @@ PFNGLGETINTEGER64I_VPROC gd_glGetInteger64i_v;
 PFNGLGETINTEGER64VPROC gd_glGetInteger64v;
 PFNGLGETINTEGERI_VPROC gd_glGetIntegeri_v;
 PFNGLGETINTEGERVPROC gd_glGetIntegerv;
+PFNGLGETINTERNALFORMATIVPROC gd_glGetInternalformativ;
 PFNGLGETMULTISAMPLEFVPROC gd_glGetMultisamplefv;
 PFNGLGETPROGRAMINFOLOGPROC gd_glGetProgramInfoLog;
 PFNGLGETPROGRAMIVPROC gd_glGetProgramiv;
@@ -464,6 +465,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glGetIntegeri_v) { if (missing) *missing = "glGetIntegeri_v"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETINTEGERVPROC p_glGetIntegerv = (PFNGLGETINTEGERVPROC)resolver("glGetIntegerv", user);
     if (!p_glGetIntegerv) { if (missing) *missing = "glGetIntegerv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLGETINTERNALFORMATIVPROC p_glGetInternalformativ = (PFNGLGETINTERNALFORMATIVPROC)resolver("glGetInternalformativ", user);
+    if (!p_glGetInternalformativ) { if (missing) *missing = "glGetInternalformativ"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETMULTISAMPLEFVPROC p_glGetMultisamplefv = (PFNGLGETMULTISAMPLEFVPROC)resolver("glGetMultisamplefv", user);
     if (!p_glGetMultisamplefv) { if (missing) *missing = "glGetMultisamplefv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETPROGRAMINFOLOGPROC p_glGetProgramInfoLog = (PFNGLGETPROGRAMINFOLOGPROC)resolver("glGetProgramInfoLog", user);
@@ -829,6 +832,7 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glGetInteger64v = p_glGetInteger64v;
     gd_glGetIntegeri_v = p_glGetIntegeri_v;
     gd_glGetIntegerv = p_glGetIntegerv;
+    gd_glGetInternalformativ = p_glGetInternalformativ;
     gd_glGetMultisamplefv = p_glGetMultisamplefv;
     gd_glGetProgramInfoLog = p_glGetProgramInfoLog;
     gd_glGetProgramiv = p_glGetProgramiv;

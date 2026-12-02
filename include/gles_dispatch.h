@@ -225,6 +225,8 @@ extern PFNGLGETINTEGERI_VPROC gd_glGetIntegeri_v;
 #define glGetIntegeri_v gd_glGetIntegeri_v
 extern PFNGLGETINTEGERVPROC gd_glGetIntegerv;
 #define glGetIntegerv gd_glGetIntegerv
+extern PFNGLGETINTERNALFORMATIVPROC gd_glGetInternalformativ;
+#define glGetInternalformativ gd_glGetInternalformativ
 extern PFNGLGETMULTISAMPLEFVPROC gd_glGetMultisamplefv;
 #define glGetMultisamplefv gd_glGetMultisamplefv
 extern PFNGLGETPROGRAMINFOLOGPROC gd_glGetProgramInfoLog;
