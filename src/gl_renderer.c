@@ -116,6 +116,8 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
     glGenBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
     const char* stream = getenv("GLADIO_LEGACY_STREAM");
     renderer->legacyStreamDisabled = stream && strcmp(stream, "0") == 0;
+    const char* profile = getenv("GLADIO_PROFILE");
+    renderer->drawProfile = profile && strcmp(profile, "1") == 0;
 
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -129,6 +131,7 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
 /* Append-only stream. Orphan on wrap to preserve in-flight draw ranges. */
 static size_t legacy_stream(GLRenderer* r, GLenum target, unsigned slot, size_t size, const void* data) {
     glBindBuffer(target, r->bufferIds[slot]);
+    if (r->drawProfile) r->streamBytes += size;
     const size_t maximum = 4u * 1024u * 1024u;
     if (r->legacyStreamDisabled || !size || size > maximum) {
         glBufferData(target, size, data, GL_STREAM_DRAW);
@@ -143,6 +146,7 @@ static size_t legacy_stream(GLRenderer* r, GLenum target, unsigned slot, size_t 
             while (capacity < size) capacity *= 2;
         }
         glBufferData(target, capacity, NULL, GL_STREAM_DRAW);
+        if (r->drawProfile) ++r->streamOrphans;
         offset = 0;
         r->legacyStreamCapacity[slot] = capacity;
     }
@@ -480,6 +484,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
 
 void GLRenderer_drawImmediate(GLRenderer* renderer) {
     if (!renderer || ArrayDeque_isEmpty(&renderer->meshes)) return;
+    if (renderer->drawProfile) ++renderer->immediateBatches;
     GLClientState* clientState = &renderer->clientState;
     for (int i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++) glVertexAttribDivisor(i,0);
 
@@ -1061,6 +1066,7 @@ void GLRenderer_setPointParams(GLRenderer* renderer, GLenum pname, void* params)
 void GLRenderer_destroy(GLRenderer* renderer) {
     if (!renderer) return;
     free(renderer->extensions);
+    free(renderer->uploadScratch);
     if(renderer->legacyFastVAO)glDeleteVertexArrays(1,&renderer->legacyFastVAO);
     glDeleteBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
     glDeleteBuffers(MAX_GENERIC_VERTEX_ATTRIBS,renderer->streamBuffers);

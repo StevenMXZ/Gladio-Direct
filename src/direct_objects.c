@@ -211,7 +211,23 @@ static bool convert_bgr(GLsizei w, GLsizei h, GLenum* format, GLenum* type, cons
         gd_api_error(GL_INVALID_OPERATION);
         goto fail;
     }
-    unsigned char* pixels = malloc(bytes);
+    /* Keep small/medium conversion buffers per context; large uploads remain
+       temporary so one level cannot retain arbitrarily large allocations. */
+    unsigned char* pixels = NULL;
+    if (bytes <= 4u * 1024u * 1024u) {
+        if (currentRenderer->uploadScratchCapacity < bytes) {
+            size_t capacity = 4096;
+            while (capacity < bytes) capacity *= 2;
+            void* next = realloc(currentRenderer->uploadScratch, capacity);
+            if (next) {
+                currentRenderer->uploadScratch = next;
+                currentRenderer->uploadScratchCapacity = capacity;
+            }
+        }
+        if (currentRenderer->uploadScratchCapacity >= bytes)
+            pixels = currentRenderer->uploadScratch;
+    }
+    if (!pixels) pixels = malloc(bytes);
     if (!pixels) {
         gd_api_error(GL_OUT_OF_MEMORY);
         goto fail;
@@ -222,7 +238,7 @@ static bool convert_bgr(GLsizei w, GLsizei h, GLenum* format, GLenum* type, cons
         input =
             glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, (uintptr_t)data + first, end - first, GL_MAP_READ_BIT);
         if (!input) {
-            free(pixels);
+            if (pixels != currentRenderer->uploadScratch) free(pixels);
             goto fail;
         }
     } else
@@ -266,6 +282,7 @@ static bool convert_bgr(GLsizei w, GLsizei h, GLenum* format, GLenum* type, cons
     *format = native;
     *type = GL_UNSIGNED_BYTE;
     *output = pixels;
+    if (currentRenderer->drawProfile) currentRenderer->uploadBytes += bytes;
     return true;
 fail:
     unpack_dense(saved, true);
@@ -308,7 +325,7 @@ API(void, glTexImage2D,
     glTexImage2D(native, level, internal, width, height, 0, format, type, staging ? staging : pixels);
     if (staging) {
         unpack_dense(saved, true);
-        free(staging);
+        if (staging != currentRenderer->uploadScratch) free(staging);
     }
     gd_bc_forget(GLTexture_getBound(target), native, level);
     texture_size(target, level, original, width, height);
@@ -331,7 +348,7 @@ API(void, glTexSubImage2D,
     glTexSubImage2D(parseTexTarget(target), level, x, y, w, h, format, type, staging ? staging : data);
     if (staging) {
         unpack_dense(saved, true);
-        free(staging);
+        if (staging != currentRenderer->uploadScratch) free(staging);
     }
 }
 API(void,glTexImage1D,(GLenum target,GLint level,GLint internal,GLsizei width,GLint border,GLenum format,GLenum type,const void* pixels)){

@@ -170,6 +170,10 @@ typedef struct GLRenderer {
     size_t legacyStreamOffset[VERTEX_ATTRIB_COUNT+1];
     size_t legacyIndexOffset;
     bool legacyStreamDisabled;
+    bool drawProfile;
+    uint64_t fastDraws, slowDraws, immediateBatches, streamBytes, streamOrphans, uploadBytes;
+    unsigned char* uploadScratch;
+    size_t uploadScratchCapacity;
 
     GLState state;
     GLClientState clientState;

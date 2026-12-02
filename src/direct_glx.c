@@ -291,6 +291,14 @@ static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint6
             (unsigned long)window->window,window->profileFrames,n*1e9/elapsed,
             window->profileSwapNs/n/1e6,window->profileReuseNs/n/1e6,window->profilePrepareNs/n/1e6,
             window->profileMaxSwapNs/1e6,async?"EGL/XSync":"glFinish");
+    GLRenderer* r = currentRenderer;
+    if (r && r->drawProfile) {
+        println("GladioDrawProfile fast=%llu fallback=%llu immediate=%llu stream_bytes=%llu stream_orphans=%llu converted_bytes=%llu",
+                (unsigned long long)r->fastDraws, (unsigned long long)r->slowDraws,
+                (unsigned long long)r->immediateBatches, (unsigned long long)r->streamBytes,
+                (unsigned long long)r->streamOrphans, (unsigned long long)r->uploadBytes);
+        r->fastDraws=r->slowDraws=r->immediateBatches=r->streamBytes=r->streamOrphans=r->uploadBytes=0;
+    }
     window->profileFrames=0;
     window->profileSwapNs=window->profileReuseNs=window->profilePrepareNs=window->profileMaxSwapNs=0;
     window->profileStart=now;

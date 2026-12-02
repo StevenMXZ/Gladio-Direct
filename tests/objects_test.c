@@ -25,7 +25,10 @@ int main(int argc,char** argv){
     enable_client(0x8074);vertex_pointer(2,GL_FLOAT,0,vertices);color3(1,0,0);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);
     GLfloat offset_vertices[]={99,99,99,99,-1,-1,1,-1,0,1};
     vertex_pointer(2,GL_FLOAT,0,offset_vertices);color3(0,1,0);draw_arrays(GL_TRIANGLES,2,3);pixel(read,0,255,0);
+    /* Exercise non-zero streaming offsets, then wrap the initial 64 KiB store. */
     vertex_pointer(2,GL_FLOAT,0,vertices);
+    for (int i=0; i<2800; ++i) draw_arrays(GL_TRIANGLES,0,3);
+    pixel(read,0,255,0);assert(!error());
     void (*matrix_mode)(GLenum)=dlsym(gl,"glMatrixMode");
     void (*load_identity)(void)=dlsym(gl,"glLoadIdentity");
     void (*translate)(GLfloat,GLfloat,GLfloat)=dlsym(gl,"glTranslatef");
