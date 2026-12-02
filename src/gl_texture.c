@@ -71,7 +71,7 @@ void GLTexture_delete(GLuint id) {
 
         glDeleteTextures(1, &texture->id);
         SparseArray_remove(clientState->textures, id);
-        gd_bc_clear(texture);free(texture);
+        free(texture);
     }
     GLX_CONTEXT_UNLOCK();
 }
@@ -86,79 +86,4 @@ GLuint GLTexture_getBindingId(GLenum target) {
     }
     GLX_CONTEXT_UNLOCK();
     return bindingId;
-}
-GDBCLevel* gd_bc_level(GLTexture* t,GLenum target,GLint level){
-    if(t)for(GDBCLevel* p=t->bcLevels;p;p=p->next)if(p->target==target&&p->level==level)return p;
-    return NULL;
-}
-static void bc_free(GDBCLevel* p){
-    if(p->buffer)glDeleteBuffers(1,&p->buffer);
-    free(p->blocks);free(p);
-}
-void gd_bc_forget(GLTexture* t,GLenum target,GLint level){
-    if(!t)return;GDBCLevel** p=&t->bcLevels;
-    while(*p){GDBCLevel* q=*p;if(q->target==target&&q->level==level){*p=q->next;bc_free(q);return;}p=&q->next;}
-}
-void gd_bc_clear(GLTexture* t){
-    if(!t)return;while(t->bcLevels){GDBCLevel* p=t->bcLevels;t->bcLevels=p->next;bc_free(p);}
-}
-GDBCLevel* gd_bc_define(GLTexture* t,GLenum target,GLint level,GLenum format,GLint w,GLint h,bool native){
-    if(!t)return NULL;
-    gd_bc_forget(t,target,level);
-    GDBCLevel* p=calloc(1,sizeof(*p));if(!p)return NULL;
-    p->target=target;p->level=level;p->format=format;p->width=w;p->height=h;p->native=native;
-    p->next=t->bcLevels;t->bcLevels=p;return p;
-}
-static size_t bc_block_size(GDBCLevel* p){return p->format==0x83f0||p->format==0x83f1?8:16;}
-static size_t bc_bytes(GDBCLevel* p){return ((size_t)p->width+3)/4*(((size_t)p->height+3)/4)*bc_block_size(p);}
-/* Preserve block alignment and edge-sized subimages. PBOs stay on GPU. */
-bool gd_bc_update(GDBCLevel* p,GLint x,GLint y,GLsizei w,GLsizei h,const void* data,bool pbo){
-    if(!p||!p->native||x<0||y<0||w<=0||h<=0||x>p->width||y>p->height||w>p->width-x||h>p->height-y||x%4||y%4||
-       (w%4&&x+w!=p->width)||(h%4&&y+h!=p->height))return false;
-    size_t block=bc_block_size(p),pitch=((size_t)p->width+3)/4*block,rows=((size_t)h+3)/4,row=((size_t)w+3)/4*block;
-    size_t start=(size_t)(y/4)*pitch+(size_t)(x/4)*block,total=bc_bytes(p);
-    if(!pbo&&!p->buffer){
-        if(!p->blocks)p->blocks=calloc(1,total);
-        if(!p->blocks||!data)return false;
-        if(row==pitch)memcpy(p->blocks+start,data,row*rows);
-        else for(size_t i=0;i<rows;i++)memcpy(p->blocks+start+i*pitch,(const char*)data+i*row,row);
-        return true;
-    }
-    GLint oldRead,oldWrite,unpack;
-    glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&oldRead);glGetIntegerv(GL_COPY_WRITE_BUFFER_BINDING,&oldWrite);
-    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&unpack);
-    if(!p->buffer){
-        glGenBuffers(1,&p->buffer);if(!p->buffer)return false;
-        glBindBuffer(GL_COPY_WRITE_BUFFER,p->buffer);glBufferData(GL_COPY_WRITE_BUFFER,total,p->blocks,GL_STATIC_COPY);
-        free(p->blocks);p->blocks=NULL;
-    }else glBindBuffer(GL_COPY_WRITE_BUFFER,p->buffer);
-    if(pbo)glBindBuffer(GL_COPY_READ_BUFFER,unpack);
-    if(row==pitch){
-        if(pbo)glCopyBufferSubData(GL_COPY_READ_BUFFER,GL_COPY_WRITE_BUFFER,(GLintptr)(uintptr_t)data,start,row*rows);
-        else glBufferSubData(GL_COPY_WRITE_BUFFER,start,row*rows,data);
-    }else for(size_t i=0;i<rows;i++){
-        if(pbo)glCopyBufferSubData(GL_COPY_READ_BUFFER,GL_COPY_WRITE_BUFFER,(GLintptr)(uintptr_t)data+i*row,start+i*pitch,row);
-        else glBufferSubData(GL_COPY_WRITE_BUFFER,start+i*pitch,row,(const char*)data+i*row);
-    }
-    glBindBuffer(GL_COPY_READ_BUFFER,oldRead);glBindBuffer(GL_COPY_WRITE_BUFFER,oldWrite);return true;
-}
-void* gd_bc_read(GDBCLevel* p){
-    if(!p||!p->native)return NULL;size_t size=bc_bytes(p);
-    void* copy=malloc(size);if(!copy)return NULL;
-    if(p->blocks){memcpy(copy,p->blocks,size);return copy;}
-    if(!p->buffer){free(copy);return NULL;}
-    GLint old;glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&old);glBindBuffer(GL_COPY_READ_BUFFER,p->buffer);
-    void* src=glMapBufferRange(GL_COPY_READ_BUFFER,0,size,GL_MAP_READ_BIT);
-    if(src){memcpy(copy,src,size);glUnmapBuffer(GL_COPY_READ_BUFFER);}else{free(copy);copy=NULL;}
-    glBindBuffer(GL_COPY_READ_BUFFER,old);return copy;
-}
-bool gd_bc_read_pbo(GDBCLevel* p,GLuint buffer,GLintptr offset){
-    if(!p||!p->native)return false;
-    size_t size=bc_bytes(p);
-    if(p->blocks){glBufferSubData(GL_PIXEL_PACK_BUFFER,offset,size,p->blocks);return true;}
-    if(!p->buffer)return false;
-    GLint oldRead,oldWrite;glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&oldRead);glGetIntegerv(GL_COPY_WRITE_BUFFER_BINDING,&oldWrite);
-    glBindBuffer(GL_COPY_READ_BUFFER,p->buffer);glBindBuffer(GL_COPY_WRITE_BUFFER,buffer);
-    glCopyBufferSubData(GL_COPY_READ_BUFFER,GL_COPY_WRITE_BUFFER,0,offset,size);
-    glBindBuffer(GL_COPY_READ_BUFFER,oldRead);glBindBuffer(GL_COPY_WRITE_BUFFER,oldWrite);return true;
 }

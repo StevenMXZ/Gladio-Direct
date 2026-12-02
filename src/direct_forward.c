@@ -79,7 +79,6 @@ API(void,glCopyBufferSubData,(GLenum readTarget,GLenum writeTarget,GLintptr read
 API(void,glCopyTexImage2D,(GLenum target,GLint level,GLenum internalformat,GLint x,GLint y,GLsizei width,GLsizei height,GLint border)){
     if(!gd_api_state_change()){return;}
     glCopyTexImage2D(target,level,internalformat,x,y,width,height,border);
-    gd_bc_forget(GLTexture_getBound(target),parseTexTarget(target),level);
 }
 API(void,glCopyTexSubImage2D,(GLenum target,GLint level,GLint xoffset,GLint yoffset,GLint x,GLint y,GLsizei width,GLsizei height)){
     if(!gd_api_state_change()){return;}
@@ -401,6 +400,10 @@ API(void,glTexParameterIuiv,(GLenum target,GLenum pname,const GLuint *params)){
     if(!gd_api_state_change()){return;}
     glTexParameterIuiv(target,pname,params);
 }
+API(void,glTexStorage2D,(GLenum target,GLsizei levels,GLenum internalformat,GLsizei width,GLsizei height)){
+    if(!gd_api_state_change()){return;}
+    glTexStorage2D(target,levels,internalformat,width,height);
+}
 API(void,glTexStorage2DMultisample,(GLenum target,GLsizei samples,GLenum internalformat,GLsizei width,GLsizei height,GLboolean fixedsamplelocations)){
     if(!gd_api_state_change()){return;}
     glTexStorage2DMultisample(target,samples,internalformat,width,height,fixedsamplelocations);
@@ -556,23 +559,4 @@ API(void,glValidateProgram,(GLuint program)){
 API(void,glWaitSync,(GLsync sync,GLbitfield flags,GLuint64 timeout)){
     if(!gd_api_state_change()){return;}
     glWaitSync(sync,flags,timeout);
-}
-
-/* Desktop applications sometimes probe sparse storage even when the extension
- * is absent. No sparse page sizes are supported by this frontend. Never
- * advertise sparse textures or fabricate page sizes. */
-API(void,glGetInternalformativ,(GLenum target,GLenum internalformat,GLenum pname,GLsizei count,GLint* params)){
-    if(!gd_api_state_change())return;
-    if(count<0){gd_api_error(GL_INVALID_VALUE);return;}
-    if(!count)return;
-    if(!params){gd_api_error(GL_INVALID_VALUE);return;}
-    if(pname==0x91A8){
-        if(target!=GL_TEXTURE_2D&&target!=GL_TEXTURE_3D&&target!=GL_TEXTURE_2D_ARRAY&&target!=GL_TEXTURE_CUBE_MAP&&target!=GL_TEXTURE_CUBE_MAP_ARRAY){gd_api_error(GL_INVALID_ENUM);return;}
-        params[0]=0;return;
-    }
-    /* Only GLES-defined internal format queries are forwarded. */
-    if((target==GL_RENDERBUFFER||target==GL_TEXTURE_2D_MULTISAMPLE||target==GL_TEXTURE_2D_MULTISAMPLE_ARRAY)&&(pname==GL_SAMPLES||pname==GL_NUM_SAMPLE_COUNTS)){
-        glGetInternalformativ(target,internalformat,pname,count,params);return;
-    }
-    gd_api_error(GL_INVALID_ENUM);
 }

@@ -34,16 +34,9 @@ int main(int argc, char** argv) {
     void (*end)(void) = dlsym(library,"glEnd");
     GDContext* ctx = gd_context_create(16,16,NULL); assert(ctx);
     assert(gd_context_make_current(ctx));
-    /* Wine's fullscreen gamma pass indexes constant positions by gl_VertexID.
-       GLES already implements this builtin; it must not become gd_VertexID. */
-    GLuint gamma=create_shader(GL_VERTEX_SHADER);
-    const char* gamma_source="#version 330\nconst vec2 positions[3] = vec2[3](vec2(-1.0,-1.0),vec2(3.0,-1.0),vec2(-1.0,3.0));\nvoid main(){gl_Position=vec4(positions[gl_VertexID],float(gl_InstanceID),1.0);}\n";
-    source(gamma,1,&gamma_source,NULL);compile(gamma);check_shader(gamma,get_shader,shader_log);
-    delete_shader(gamma);
     GLuint vs = create_shader(GL_VERTEX_SHADER), fs = create_shader(GL_FRAGMENT_SHADER);
     const char* vparts[] = {"#version 120\nvoid main(){gl_", "Position=gl_Vertex;}\n"};
     source(vs,2,vparts,NULL); compile(vs); check_shader(vs,get_shader,shader_log);
-    compile(vs);check_shader(vs,get_shader,shader_log);
     const char* good = "#version 120\nvoid main(){gl_FragColor=vec4(0.0,1.0,0.0,1.0);}\n";
     GLint length = strlen(good);
     char with_garbage[256]; snprintf(with_garbage,sizeof(with_garbage),"%sINVALID_GARBAGE",good);

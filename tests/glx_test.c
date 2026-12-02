@@ -3,7 +3,6 @@
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #define FN(type,var,name) type var=(type)dlsym(gl,name);assert(var)
 int main(int argc,char** argv){
     assert(argc==2);void* x=dlopen("libX11.so.6",RTLD_NOW|RTLD_LOCAL);assert(x);
@@ -23,20 +22,6 @@ int main(int argc,char** argv){
     Window win=create(d,root(d),0,0,32,32,0,0,0);map(d,win);
     assert(glXMakeCurrent(d,win,ctx));
     assert(glXGetCurrentContext()==ctx&&glXGetCurrentDrawable()==win);
-    unsigned long (*intern)(Display*,const char*,Bool)=dlsym(x,"XInternAtom");
-    int (*get_prop)(Display*,Window,unsigned long,long,long,Bool,unsigned long,unsigned long*,int*,unsigned long*,unsigned long*,unsigned char**)=dlsym(x,"XGetWindowProperty");
-    int (*xfree)(void*)=dlsym(x,"XFree");
-    assert(intern&&get_prop&&xfree);
-    const char* property_names[]={"_MESA_DRV","_MESA_DRV_ENGINE_NAME","_MESA_DRV_GPU_NAME"};
-    const char* expected[]={"0","Gladio",NULL};
-    for(int i=0;i<3;i++){
-        unsigned long atom=intern(d,property_names[i],1),type=0,items=0,remaining=0;
-        int format=0;unsigned char* value=NULL;
-        assert(atom&&get_prop(d,win,atom,0,64,0,31,&type,&format,&items,&remaining,&value)==0);
-        assert(type==31&&format==8&&items>0&&remaining==0&&value);
-        if(expected[i])assert(items==strlen(expected[i])&&!memcmp(value,expected[i],items));
-        xfree(value);
-    }
     void* gl=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);assert(gl);
     FN(PFNGLCLEARCOLORPROC,color,"glClearColor");FN(PFNGLCLEARPROC,clear,"glClear");
     FN(PFNGLREADPIXELSPROC,read,"glReadPixels");FN(PFNGLGETERRORPROC,error,"glGetError");FN(PFNGLGETINTEGERVPROC,get,"glGetIntegerv");FN(PFNGLFLUSHPROC,flush,"glFlush");

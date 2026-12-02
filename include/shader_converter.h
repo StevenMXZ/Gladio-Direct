@@ -54,7 +54,6 @@ typedef struct ShaderObject {
     unsigned attached;
     char* source;
     char* compiledSource;
-    char* nativeSource;
     bool deleted;
     char compileStatus;
 } ShaderObject;

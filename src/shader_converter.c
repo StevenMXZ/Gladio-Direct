@@ -715,11 +715,11 @@ static char* implicitConvertIntToFloat(ShaderCode* shaderCode, char* line) {
                 }
             }
 
-            const char* name = wordStart >= 0 ? line + wordStart : "";
-            if (cstartswith("float", (char*)name) ||
-                cstartswith("vec2", (char*)name) ||
-                cstartswith("vec3", (char*)name) ||
-                cstartswith("vec4", (char*)name) || operatorFound) {
+            char* name = line + wordStart;
+            if (cstartswith("float", name) ||
+                cstartswith("vec2", name) ||
+                cstartswith("vec3", name) ||
+                cstartswith("vec4", name) || operatorFound) {
                 wordStart = -1;
                 wordEnd = -1;
                 operatorFound = false;
@@ -743,10 +743,9 @@ static char* implicitConvertIntToFloat(ShaderCode* shaderCode, char* line) {
             bool skip = (!hasWord && groupStarted) || isSciNotation;
             if ((chr == '+' || chr == '-') && wordStart != -1) {
                 char* prev = &line[i];
-                if(prev>line)--prev;
-                while(prev>line&&isspace((unsigned char)*prev))--prev;
-                char* next = &line[i+1];
-                while(*next&&isspace((unsigned char)*next))++next;
+                while (isspace(*--prev));
+                char* next = &line[i];
+                while (isspace(*++next));
                 if (*prev == '+' || *prev == '-' ||
                     *next == '+' || *next == '-') skip = true;
             }
@@ -1089,16 +1088,6 @@ static char* implicitConvertFunctionParams(ShaderCode* shaderCode, char* line) {
     return line;
 }
 
-/* Most builtins are complete identifiers, not prefixes. Only legacy
-   numbered texture coordinates and the literal gl_FragData[0] are special. */
-static bool matchesBuiltin(const char* builtin,const char* name,int len){
-    size_t n=strlen(builtin);
-    if((size_t)len==n&&!memcmp(builtin,name,n))return true;
-    if(!strcmp(builtin,"gl_MultiTexCoord")&&(size_t)len==n+1&&!memcmp(builtin,name,n))
-        return name[n]>='0'&&name[n]<'0'+MAX_TEXTURES;
-    if(!strcmp(builtin,"gl_FragData[0]")&&len==11&&!strncmp(name,builtin,n))return true;
-    return false;
-}
 static char* replaceReservedWords(ShaderObject* shader, char* line) {
     ArrayList subwords = {0};
     int i = 0;
@@ -1120,7 +1109,7 @@ static char* replaceReservedWords(ShaderObject* shader, char* line) {
 
             if (len > 3 && name[0] == 'g' && name[1] == 'l' && name[2] == '_') {
                 for (j = 0; j < ARRAY_SIZE(reservedBuiltinWords); j++) {
-                    if ((reservedBuiltinWords[j].shaderType == GL_NONE || reservedBuiltinWords[j].shaderType == shader->type) && matchesBuiltin(reservedBuiltinWords[j].name,name,len)) {
+                    if ((reservedBuiltinWords[j].shaderType == GL_NONE || reservedBuiltinWords[j].shaderType == shader->type) && cstartswith(reservedBuiltinWords[j].name, name)) {
                         if (len < strlen(reservedBuiltinWords[j].name)) i = nameStart + strlen(reservedBuiltinWords[j].name);
                         if (reservedBuiltinWords[j].replace) {
                             replace = strdup(reservedBuiltinWords[j].replace);
@@ -1254,13 +1243,8 @@ static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
             extractShaderDataTypes(&shader->code, newLine);
             newLine = replaceReservedWords(shader, newLine);
 
-            /* Modern GLSL already supports implicit scalar conversions in
-               GLES 3.2. Legacy heuristics can corrupt array constructors and
-               integer indices such as gl_VertexID. */
-            if(shader->code.version<130){
-                newLine = implicitConvertFunctionParams(&shader->code, newLine);
-                if (shader->code.flags & FLAG_HAS_OPERATORS) newLine = implicitConvertIntToFloat(&shader->code, newLine);
-            }
+            newLine = implicitConvertFunctionParams(&shader->code, newLine);
+            if (shader->code.flags & FLAG_HAS_OPERATORS) newLine = implicitConvertIntToFloat(&shader->code, newLine);
             if (shader->code.flags & FLAG_SHADER_EXTENSIONS) newLine = replaceShaderExtensions(newLine);
 
             removeVariablesOutOfScope(&shader->code);
@@ -1526,7 +1510,6 @@ static void destroyShaderObject(GLClientState* clientState, ShaderObject* shader
     clearShaderCode(shader);
     free(shader->source);
     free(shader->compiledSource);
-    free(shader->nativeSource);
     free(shader);
 }
 
@@ -1743,16 +1726,11 @@ static void compileShaderObject(ShaderProgram* program, ShaderObject* shader) {
     printShaderLines(shader->type, shader->id, program->id, shaderSource.buffer, strlen(shaderSource.buffer));
 #endif
 
-    if(shader->nativeSource&&shader->compileStatus==COMPILE_STATUS_SUCCESS&&!strcmp(shader->nativeSource,shaderSource.buffer)){
-        ArrayBuffer_free(&shaderSource);return;
-    }
-    free(shader->nativeSource);shader->nativeSource=NULL;
     glShaderSource(shader->id, 1, (const GLchar* const*)&shaderSource.buffer, NULL);
     glCompileShader(shader->id);
     GLint compileStatus;
     glGetShaderiv(shader->id, GL_COMPILE_STATUS, &compileStatus);
     shader->compileStatus = compileStatus ? COMPILE_STATUS_SUCCESS : COMPILE_STATUS_ERROR;
-    if(compileStatus)shader->nativeSource=strdup(shaderSource.buffer);
     if (!compileStatus) {
         char log[2048] = {0};
         glGetShaderInfoLog(shader->id, sizeof(log), NULL, log);

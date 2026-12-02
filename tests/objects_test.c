@@ -21,18 +21,12 @@ int main(int argc,char** argv){
     void (*get_buffer)(GLenum,GLintptr,GLsizeiptr,void*)=dlsym(gl,"glGetBufferSubData");
     void (*get_tex)(GLenum,GLint,GLenum,GLenum,void*)=dlsym(gl,"glGetTexImage");
     GDContext* ctx=gd_context_create(32,32,NULL);assert(ctx&&gd_context_make_current(ctx));viewport(0,0,32,32);
-    LOAD(PFNGLGETINTERNALFORMATIVPROC,query_internal,"glGetInternalformativ");
-    GLint page_sizes[4]={-1,-1,-1,-1};query_internal(GL_TEXTURE_3D,GL_R8UI,0x91A8,4,page_sizes);
-    assert(page_sizes[0]==0&&page_sizes[1]==-1&&!error());
     GLfloat vertices[]={-1,-1,1,-1,0,1};
     enable_client(0x8074);vertex_pointer(2,GL_FLOAT,0,vertices);color3(1,0,0);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);
     GLuint vbo,ebo;gen_buffer(1,&vbo);gen_buffer(1,&ebo);
     bind_buffer(GL_ARRAY_BUFFER,vbo);buffer_data(GL_ARRAY_BUFFER,sizeof(vertices),vertices,GL_STATIC_DRAW);vertex_pointer(2,GL_FLOAT,0,0);
     unsigned short indices[]={0,1,2};bind_buffer(GL_ELEMENT_ARRAY_BUFFER,ebo);buffer_data(GL_ELEMENT_ARRAY_BUFFER,sizeof(indices),indices,GL_STATIC_DRAW);
     color3(0,1,0);draw_elements(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,0);pixel(read,0,255,0);
-    /* Native fixed-function client indices and VBO-backed arrays agree. */
-    bind_buffer(GL_ELEMENT_ARRAY_BUFFER,0);color3(1,0,0);draw_elements(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,indices);pixel(read,255,0,0);
-    bind_buffer(GL_ELEMENT_ARRAY_BUFFER,ebo);
     GLfloat copied[6];get_buffer(GL_ARRAY_BUFFER,0,sizeof(copied),copied);for(int i=0;i<6;i++)assert(copied[i]==vertices[i]);
     disable_client(0x8074);bind_buffer(GL_ARRAY_BUFFER,0);bind_buffer(GL_ELEMENT_ARRAY_BUFFER,0);
     GLuint texture;gen_texture(1,&texture);bind_texture(GL_TEXTURE_2D,texture);parameter(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);parameter(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
@@ -89,21 +83,7 @@ int main(int argc,char** argv){
     compressed(GL_TEXTURE_2D,0,0x83f1,8,8,0,32,base_blocks);
     compressed(GL_TEXTURE_2D,1,0x83f1,4,4,0,8,dxt);
     void (*get_compressed)(GLenum,GLint,void*)=dlsym(gl,"glGetCompressedTexImage");assert(get_compressed);
-    LOAD(PFNGLGETTEXPARAMETERIVPROC,get_parameter,"glGetTexParameteriv");
-    GLint original_base,original_max,actual_base,actual_max;
-    get_parameter(GL_TEXTURE_2D,GL_TEXTURE_BASE_LEVEL,&original_base);get_parameter(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,&original_max);
     unsigned char mip_blocks[8];get_compressed(GL_TEXTURE_2D,1,mip_blocks);assert(!error());
-    unsigned char expanded[4*4*4];get_tex(GL_TEXTURE_2D,1,GL_RGBA,GL_UNSIGNED_BYTE,expanded);assert(!error());assert(expanded[0]>240&&expanded[2]<10);
-    get_parameter(GL_TEXTURE_2D,GL_TEXTURE_BASE_LEVEL,&actual_base);get_parameter(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,&actual_max);
-    assert(actual_base==original_base&&actual_max==original_max);assert(!error());
-    LOAD(PFNGLCOMPRESSEDTEXSUBIMAGE2DPROC,compressed_sub,"glCompressedTexSubImage2D");
-    const unsigned char blue[]={0x1f,0,0,0,0,0,0,0};compressed_sub(GL_TEXTURE_2D,1,0,0,4,4,0x83f1,8,blue);assert(!error());
-    get_tex(GL_TEXTURE_2D,1,GL_RGBA,GL_UNSIGNED_BYTE,expanded);assert(!error());assert(expanded[0]<10&&expanded[2]>240);
-    bind_buffer(GL_PIXEL_UNPACK_BUFFER,pbo);buffer_data(GL_PIXEL_UNPACK_BUFFER,8,dxt,GL_STREAM_DRAW);
-    compressed_sub(GL_TEXTURE_2D,1,0,0,4,4,0x83f1,8,0);assert(!error());bind_buffer(GL_PIXEL_UNPACK_BUFFER,0);
-    get_tex(GL_TEXTURE_2D,1,GL_RGBA,GL_UNSIGNED_BYTE,expanded);assert(!error());assert(expanded[0]>240&&expanded[2]<10);
-    unsigned char blocks[128*128/2];for(size_t i=0;i<sizeof(blocks);i+=8)memcpy(blocks+i,dxt,8);
-    compressed(GL_TEXTURE_2D,0,0x83f1,128,128,0,sizeof(blocks),blocks);assert(!error());
     assert(!error());delete_fb(1,&fb);delete_textures(1,&texture);delete_buffers(1,&vbo);delete_buffers(1,&ebo);delete_buffers(1,&pbo);
     gd_context_destroy(ctx);assert(gd_context_release());assert(gd_runtime_shutdown());return 0;
 }

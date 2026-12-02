@@ -2,7 +2,6 @@
 #include "direct.h"
 #include "target.h"
 #include "attrib_stack.h"
-#include "thread_pool.h"
 #include <dlfcn.h>
 #include <stdarg.h>
 #include <sys/socket.h>
@@ -13,7 +12,7 @@
 typedef struct GDShare { unsigned refs;ArrayList retiredTextures; } GDShare;
 struct GDTarget {
     int width, height, refs;
-    bool native, deleted, storageChosen, direct;
+    bool native, deleted;
     EGLSurface surface;
     EGLImageKHR image, presentImage;
 #ifdef __ANDROID__
@@ -31,7 +30,6 @@ struct GDContext {
     EGLSurface surface;
     GLRenderer renderer;
     GDShare* share;
-    ThreadPool* decodePool;
     GDTarget *draw, *read;
     GDView* views;
     GLuint default_draw, default_read;
@@ -71,35 +69,6 @@ static GDProc resolve_gles(const char* name, void* unused) {
     (void)unused;
     GDProc p = gles_library ? (GDProc)dlsym(gles_library, name) : NULL;
     return p ? p : (GDProc)host_GetProcAddress(name);
-}
-/* Query the actual GLES implementation, never the public desktop GL wrapper. */
-const char* gd_host_renderer(void) {
-    if (!gd_context_current()) return NULL;
-    PFNGLGETSTRINGPROC get_string = (PFNGLGETSTRINGPROC)resolve_gles("glGetString", NULL);
-    return get_string ? (const char*)get_string(GL_RENDERER) : NULL;
-}
-bool gd_host_has_extension(const char* name) {
-    PFNGLGETSTRINGIPROC get = (PFNGLGETSTRINGIPROC)resolve_gles("glGetStringi", NULL);
-    if (!get) return false;
-    GLint n = 0; glGetIntegerv(GL_NUM_EXTENSIONS, &n);
-    for (GLint i=0;i<n;i++) {
-        const char* ext=(const char*)get(GL_EXTENSIONS,i);
-        if(ext&&!strcmp(ext,name))return true;
-    }
-    return false;
-}
-/* Query native compressed formats once per GLES context; Vulkan support is
- * not evidence that the corresponding GLES driver supports the format. */
-static uint8_t host_s3tc_mask(void){
-    const char* force=getenv("GLADIO_EMULATE_BCN");
-    if(force&&!strcmp(force,"1"))return 0;
-    GLint count=0;glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS,&count);
-    if(count<=0||count>4096)return 0;
-    GLint* formats=malloc((size_t)count*sizeof(*formats));if(!formats)return 0;
-    glGetIntegerv(GL_COMPRESSED_TEXTURE_FORMATS,formats);
-    uint8_t mask=0;
-    for(int i=0;i<count;i++)if(formats[i]>=0x83f0&&formats[i]<=0x83f3)mask|=1u<<(formats[i]-0x83f0);
-    free(formats);return mask;
 }
 static int initialize(void) {
     if (display) return 1;
@@ -158,7 +127,7 @@ static void target_unref(GDTarget* t) {
     while (*p != t) p = &(*p)->next;
     *p = t->next;
     if (t->surface) host_DestroySurface(display,t->surface);
-    if (t->image && t->image!=t->presentImage) destroy_image(display,t->image);
+    if (t->image) destroy_image(display,t->image);
     if (t->presentImage) destroy_image(display,t->presentImage);
 #ifdef __ANDROID__
     if (t->buffer) AHardwareBuffer_release(t->buffer);
@@ -185,15 +154,11 @@ GDTarget* gd_target_create(int width, int height, int native) {
             .format=native==24?AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM:AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
             .usage=AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT|AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE|
                    AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN|AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN};
-        desc.usage|=AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
-        if(AHardwareBuffer_allocate(&desc,&t->presentBuffer)){
-            desc.usage&=~AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
-            if(AHardwareBuffer_allocate(&desc,&t->presentBuffer))goto fail;
-        }
+        if (AHardwareBuffer_allocate(&desc,&t->buffer)||AHardwareBuffer_allocate(&desc,&t->presentBuffer)) goto fail;
         EGLint attrs[] = {EGL_IMAGE_PRESERVED_KHR,EGL_TRUE,EGL_NONE};
+        t->image=create_image(display,EGL_NO_CONTEXT,EGL_NATIVE_BUFFER_ANDROID,client_buffer(t->buffer),attrs);
         t->presentImage=create_image(display,EGL_NO_CONTEXT,EGL_NATIVE_BUFFER_ANDROID,client_buffer(t->presentBuffer),attrs);
-        t->image=t->presentImage;
-        if (!t->presentImage) goto fail;
+        if (!t->image || !t->presentImage) goto fail;
     } else
 #else
 #ifndef GLADIO_HOST_X11_TEST
@@ -208,7 +173,7 @@ GDTarget* gd_target_create(int width, int height, int native) {
     t->next=targets; targets=t; goto out;
 fail:
     error("Cannot allocate %dx%d %s target: EGL 0x%x",width,height,native?"AHB":"pbuffer",host_GetError());
-    if (t->image && t->image!=t->presentImage) destroy_image(display,t->image);
+    if (t->image) destroy_image(display,t->image);
     if (t->presentImage) destroy_image(display,t->presentImage);
 #ifdef __ANDROID__
     if (t->buffer) AHardwareBuffer_release(t->buffer);
@@ -256,40 +221,11 @@ static int host_images(GDContext* c,GDTarget* t){
     return t->image&&t->presentImage;
 }
 #endif
-#ifdef __ANDROID__
-typedef void (*GDFlipFramebuffer)(GLenum,GLenum,GLint);
-static GDFlipFramebuffer flip_framebuffer(void){
-    const char* disabled=getenv("GLADIO_DIRECT_RGBA");
-    if(disabled&&!strcmp(disabled,"0"))return NULL;
-    if(!gd_host_has_extension("GL_MESA_framebuffer_flip_y"))return NULL;
-    return (GDFlipFramebuffer)resolve_gles("glFramebufferParameteriMESA",NULL);
-}
-static bool choose_storage(GDTarget* t,bool allow_direct){
-    if(t->storageChosen)return true;
-    if(allow_direct&&flip_framebuffer()){
-        t->direct=true;t->storageChosen=true;return true;
-    }
-    AHardwareBuffer_Desc desc;AHardwareBuffer_describe(t->presentBuffer,&desc);
-    /* The private render image is only used by GLES. CPU access and overlay
-       flags are required by neither the GPU blit nor desktop glReadPixels. */
-    desc.stride=0;desc.usage=AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT|AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
-    PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC client_buffer=
-        (PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC)host_GetProcAddress("eglGetNativeClientBufferANDROID");
-    if(!client_buffer||AHardwareBuffer_allocate(&desc,&t->buffer))return false;
-    EGLint attrs[]={EGL_IMAGE_PRESERVED_KHR,EGL_TRUE,EGL_NONE};
-    EGLImageKHR image=create_image(display,EGL_NO_CONTEXT,EGL_NATIVE_BUFFER_ANDROID,client_buffer(t->buffer),attrs);
-    if(!image){AHardwareBuffer_release(t->buffer);t->buffer=NULL;return false;}
-    t->image=image;t->storageChosen=true;return true;
-}
-#endif
 static GDView* view(GDContext* c, GDTarget* t) {
 #if defined(GLADIO_HOST_X11_TEST) && !defined(__ANDROID__)
     if(t&&t->native&&!t->image&&!host_images(c,t))return NULL;
 #endif
     if (!t || !t->image) return NULL;
-#ifdef __ANDROID__
-    if(!choose_storage(t,true))return NULL;
-#endif
     for (GDView* v=c->views;v;v=v->next) if (v->target==t) return v;
     PFNGLEGLIMAGETARGETTEXTURE2DOESPROC image_texture=
         (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)host_GetProcAddress("glEGLImageTargetTexture2DOES");
@@ -308,17 +244,6 @@ static GDView* view(GDContext* c, GDTarget* t) {
     glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,v->texture,0);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_RENDERBUFFER,v->depth);
     bool complete=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
-#ifdef __ANDROID__
-    if(t->direct){
-        GDFlipFramebuffer flip=flip_framebuffer();
-        typedef void (*GDGetFlip)(GLenum,GLenum,GLint*);
-        GDGetFlip get_flip=(GDGetFlip)resolve_gles("glGetFramebufferParameterivMESA",NULL);
-        GLint flipped=0;
-        if(flip&&get_flip){flip(GL_FRAMEBUFFER,0x8BBB,1);get_flip(GL_FRAMEBUFFER,0x8BBB,&flipped);}
-        complete=complete&&flipped==1;
-    }
-#endif
-    if(!t->direct){
     glGenTextures(1,&v->presentTexture);glBindTexture(GL_TEXTURE_2D,v->presentTexture);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
@@ -326,17 +251,12 @@ static GDView* view(GDContext* c, GDTarget* t) {
     glGenFramebuffers(1,&v->presentFbo);glBindFramebuffer(GL_FRAMEBUFFER,v->presentFbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,v->presentTexture,0);
     complete=complete&&glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
-    }
     glBindTexture(GL_TEXTURE_2D,tex); glBindRenderbuffer(GL_RENDERBUFFER,rb);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw); glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
     if (!complete) {
         glDeleteFramebuffers(1,&v->fbo); glDeleteTextures(1,&v->texture);glDeleteRenderbuffers(1,&v->depth);
         glDeleteFramebuffers(1,&v->presentFbo);glDeleteTextures(1,&v->presentTexture);
-        free(v);
-#ifdef __ANDROID__
-        if(t->direct){t->direct=false;t->storageChosen=false;if(choose_storage(t,false))return view(c,t);}
-#endif
-        return NULL;
+        free(v); return NULL;
     }
     v->target=t; ++t->refs;v->next=c->views;c->views=v;return v;
 }
@@ -368,8 +288,7 @@ GDContext* gd_context_create(int width,int height,GDContext* shared) {
     c->share=shared?shared->share:calloc(1,sizeof(GDShare));
     if(!c->surface||!c->share)goto fail;
     ++c->share->refs; c->renderer.displaySize[0]=width;c->renderer.displaySize[1]=height;
-    static int id;c->renderer.contextId=++id;c->renderer.apiMajor=3;c->renderer.apiMinor=3;c->renderer.apiProfile=2;
-    const char* legacy=getenv("GLADIO_LEGACY_VERSION");if(legacy&&!strcmp(legacy,"1")){c->renderer.apiMajor=2;c->renderer.apiMinor=1;}
+    static int id;c->renderer.contextId=++id;c->renderer.apiMajor=2;c->renderer.apiMinor=1;c->renderer.apiProfile=2;
     GLClientState_init(&c->renderer.clientState,shared?&shared->renderer.clientState:NULL);
     GLVertexArrayObject_setBound(&c->renderer.clientState,0);
     c->next=contexts;contexts=c;goto out;
@@ -383,12 +302,11 @@ out:
 }
 static void collect_shared_locked(GDContext* c);
 static void dispose(GDContext* c) {
-    ThreadPool_destroy(c->decodePool);
     if(c->initialized){ShaderConverter_useProgram(0);GLRenderer_destroy(&c->renderer);}
     sweep_views(c,true);target_unref(c->draw);target_unref(c->read);
     c->renderer.clientState.usingSharedState=--c->share->refs!=0;
     GLClientState_destroy(&c->renderer.clientState);
-    if(!c->share->refs){for(int i=0;i<c->share->retiredTextures.size;i++){GLTexture* t=c->share->retiredTextures.elements[i];glDeleteTextures(1,&t->id);gd_bc_clear(t);free(t);}ArrayList_free(&c->share->retiredTextures,false);}
+    if(!c->share->refs){for(int i=0;i<c->share->retiredTextures.size;i++){GLTexture* t=c->share->retiredTextures.elements[i];glDeleteTextures(1,&t->id);free(t);}ArrayList_free(&c->share->retiredTextures,false);}
     GDContext** slot=&contexts;while(*slot!=c)slot=&(*slot)->next;*slot=c->next;
     if(c->share->refs)collect_shared_locked(c);else free(c->share);
     host_MakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
@@ -396,15 +314,6 @@ static void dispose(GDContext* c) {
 }
 unsigned gd_context_id(GDContext* c){pthread_mutex_lock(&runtime_mutex);unsigned id=lookup(c)?c->renderer.contextId:0;pthread_mutex_unlock(&runtime_mutex);return id;}
 GDContext* gd_context_current(void) { pthread_once(&key_once,make_key);return pthread_getspecific(current_key); }
-struct ThreadPool* gd_decode_pool(void){
-    GDContext* c=gd_context_current();
-    if(!c)return NULL;
-    if(!c->decodePool){
-        long cpus=sysconf(_SC_NPROCESSORS_ONLN);
-        if(cpus>1)c->decodePool=ThreadPool_init(cpus>4?4:cpus);
-    }
-    return c->decodePool;
-}
 unsigned gd_default_framebuffer(unsigned target) {
     GDContext* c=gd_context_current();return !c?0:target==GL_READ_FRAMEBUFFER?c->default_read:c->default_draw;
 }
@@ -415,9 +324,8 @@ int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
     if((draw&&!target_valid(draw))||(read&&!target_valid(read)))goto fail;
     if(!display){pthread_mutex_unlock(&runtime_mutex);return c==NULL;}
     if(old&&old!=c&&old->initialized){GLRenderer_drawImmediate(&old->renderer);glFlush();}
-    bool same_surfaces=c&&old==c&&surface(c,draw)==surface(c,c->draw)&&surface(c,read)==surface(c,c->read);
-    if(!same_surfaces&&(!host_BindAPI(EGL_OPENGL_ES_API)||!host_MakeCurrent(display,c?surface(c,draw):EGL_NO_SURFACE,
-            c?surface(c,read):EGL_NO_SURFACE,c?c->egl:EGL_NO_CONTEXT)))goto fail;
+    if(!host_BindAPI(EGL_OPENGL_ES_API)||!host_MakeCurrent(display,c?surface(c,draw):EGL_NO_SURFACE,
+            c?surface(c,read):EGL_NO_SURFACE,c?c->egl:EGL_NO_CONTEXT))goto fail;
     pthread_setspecific(current_key,NULL);currentRenderer=NULL;
     if(old&&old!=c){old->owned=false;if(old->deleted){
         if(host_MakeCurrent(display,old->surface,old->surface,old->egl)){
@@ -430,7 +338,7 @@ int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
         GDView *dv=view(c,draw),*rv=draw==read?dv:view(c,read);
         if((draw&&draw->image&&!dv)||(read&&read->image&&!rv))goto failed_current;
         GLuint df=dv?dv->fbo:0,rf=rv?rv->fbo:0;
-        if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);c->renderer.hostAnisotropy=gd_host_has_extension("GL_EXT_texture_filter_anisotropic");c->renderer.hostS3TC=host_s3tc_mask();c->initialized=true;for(int k=0;k<MAX_GENERIC_VERTEX_ATTRIBS;k++)c->renderer.genericValues[k][3]=1;
+        if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);c->initialized=true;for(int k=0;k<MAX_GENERIC_VERTEX_ATTRIBS;k++)c->renderer.genericValues[k][3]=1;
             if(draw)glViewport(0,0,draw->width,draw->height);}
         if(draw)++draw->refs;if(read)++read->refs;
         target_unref(c->draw);target_unref(c->read);c->draw=draw;c->read=read;
@@ -439,7 +347,7 @@ int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
         if(s->framebuffer[2]==c->default_read){glBindFramebuffer(GL_READ_FRAMEBUFFER,rf);s->framebuffer[2]=rf;}
         c->default_draw=df;c->default_read=rf;c->renderer.displayBuffer=df;
         if(draw){c->renderer.displaySize[0]=draw->width;c->renderer.displaySize[1]=draw->height;}
-        sweep_views(c,false);if(!same_surfaces)collect_shared_locked(c);c->owned=true;c->owner=pthread_self();
+        sweep_views(c,false);collect_shared_locked(c);c->owned=true;c->owner=pthread_self();
     }
     pthread_setspecific(current_key,c);currentRenderer=c?&c->renderer:NULL;
     pthread_mutex_unlock(&runtime_mutex);return 1;
@@ -491,7 +399,7 @@ static void collect_shared_locked(GDContext* c){
     for(int i=buffers->size-1;i>=0;i--){GLBuffer* b=buffers->entries[i].value;
         if(b->deletePending&&!buffer_referenced(c->share,b)){glDeleteBuffers(1,&b->id);free(b->mappedData);free(b);SparseArray_removeAt(buffers,i);}}
     for(int i=c->share->retiredTextures.size-1;i>=0;i--){GLTexture* t=c->share->retiredTextures.elements[i];
-        if(!texture_referenced(c->share,t)){glDeleteTextures(1,&t->id);gd_bc_clear(t);free(t);ArrayList_removeAt(&c->share->retiredTextures,i);}}
+        if(!texture_referenced(c->share,t)){glDeleteTextures(1,&t->id);free(t);ArrayList_removeAt(&c->share->retiredTextures,i);}}
     GLX_CONTEXT_UNLOCK();
 }
 void gd_collect_shared(void){pthread_mutex_lock(&runtime_mutex);GDContext* c=gd_context_current();if(c)collect_shared_locked(c);pthread_mutex_unlock(&runtime_mutex);}
@@ -541,16 +449,9 @@ out:pthread_mutex_unlock(&runtime_mutex);return ok;
 
 /* X pixmaps are top-left oriented; GLES attachment storage is bottom-left.
    Keep logical back/front contents unflipped and export a separate AHB image. */
-static void log_presentation(GDContext* c,bool direct){
-    unsigned bit=direct?1:2;
-    if(c->renderer.loggedPresentation&bit)return;
-    c->renderer.loggedPresentation|=bit;
-    println("Gladio: Presentation - %s (context %u, %dx%d)",direct?"Direct RGBA (no blit)":"RGBA + Y-flip blit",(unsigned)c->renderer.contextId,c->draw->width,c->draw->height);
-}
 int gd_context_prepare_present(void){
     pthread_mutex_lock(&runtime_mutex);GDContext* c=gd_context_current();int ok=0;
     if(!c||!c->draw)goto out;
-    if(c->draw->direct){log_presentation(c,true);ok=1;goto out;}
     if(!c->draw->image){ok=1;goto out;} /* Host wire test has no AHB import. */
     GDView* v=view(c,c->draw);if(!v)goto out;
     GLint draw,read;glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
@@ -559,7 +460,7 @@ int gd_context_prepare_present(void){
     int w=c->draw->width,h=c->draw->height;
     glBlitFramebuffer(0,0,w,h,0,h,w,0,GL_COLOR_BUFFER_BIT,GL_NEAREST);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
-    if(scissor)glEnable(GL_SCISSOR_TEST);log_presentation(c,false);ok=1;
+    if(scissor)glEnable(GL_SCISSOR_TEST);ok=1;
 out:pthread_mutex_unlock(&runtime_mutex);return ok;
 }
 

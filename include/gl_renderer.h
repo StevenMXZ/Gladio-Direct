@@ -134,17 +134,11 @@ typedef struct GLRenderer {
     int contextId;
     GLenum apiError;
     int apiMajor,apiMinor,apiProfile,apiFlags;
-    bool hostAnisotropy;
-    uint8_t hostS3TC;
-    uint8_t loggedBCNative, loggedBCEmulated, loggedPresentation;
     char versionString[64],glslString[16];
     GLfloat genericValues[MAX_GENERIC_VERTEX_ATTRIBS][4];
     GLuint genericIntegers[MAX_GENERIC_VERTEX_ATTRIBS][4];
     uint8_t genericKind[MAX_GENERIC_VERTEX_ATTRIBS];
     GLuint streamBuffers[MAX_GENERIC_VERTEX_ATTRIBS];
-    GLuint streamIndexBuffer;
-    GLuint legacyFastVAO;
-    uint32_t legacyFastEnabled;
     bool drawFront,doubleBuffered;
     short displaySize[2];
     GLuint displayBuffer;
@@ -179,7 +173,6 @@ typedef struct GLRenderer {
 extern void GLRenderer_initOnEGLContext(GLRenderer* renderer);
 extern bool GLRenderer_useARBProgram(GLRenderer* renderer, bool fullUpdate);
 extern void GLRenderer_drawImmediate(GLRenderer* renderer);
-extern bool GLRenderer_drawLegacyFast(GLRenderer* renderer, GLenum mode, GLint first, GLsizei count, GLenum type, const void* indices);
 extern void GLRenderer_beginImmediate(GLRenderer* renderer, GLenum mode);
 extern void GLRenderer_endImmediate(GLRenderer* renderer);
 extern float* GLRenderer_getMatrixFromStack(GLRenderer* renderer, int index);

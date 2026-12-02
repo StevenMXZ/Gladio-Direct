@@ -161,13 +161,3 @@ python3 native/gladio/tools/generate_dispatch.py
 The dispatch loader publishes no partial table on failure. Every GLES symbol
 needed by the core/frontend must resolve before context creation. Unsupported
 commands are explicit ABI stubs, not dynamically forwarded host entry points.
-
-### Runtime performance controls
-
-The Android default framebuffer uses one exported RGBA AHB when the host supports GL_MESA_framebuffer_flip_y. Otherwise a lazily allocated render image and GPU Y-flip blit remain necessary. Set GLADIO_DIRECT_RGBA=0 to force the fallback. Host X11 tests retain their two-image fixture. The producer completion wait remains mandatory until the Xserver transport supports acquire fences end to end. GLX defaults to experimental desktop 3.3; GLADIO_LEGACY_VERSION=1 restores the former default 2.1. This is not a conformance claim. Native BCn upload, persistent program binaries, full legacy display lists, and unimplemented modern extension families remain follow-up work.
-
-Native BC1/DXT1, BC2/DXT3 and BC3/DXT5 uploads are selected independently from the host GLES compressed-format list. Missing formats use the existing parallel decoder. `GLADIO_EMULATE_BCN=1` forces the software path for comparison. Native uploads keep a compressed block shadow for desktop readback (GPU-side for PBO uploads); decompression occurs only if the application requests uncompressed readback. BC4–BC7 remain native-only where already supported; this change does not add their software emulation.
-
-The game log reports each BC1–BC3 upload path (Native or Emulated) once per format and context when texture data is first uploaded, and each presentation mode once per context. A driver may use both paths for the same format. These messages do not imply that all textures or all frames use that path.
-
-Fixed-function vertex arrays use a private GLES VAO when compatible: original indices and VBOs are preserved, client arrays are streamed without expanding each indexed vertex. `GLADIO_LEGACY_ARRAYS=1` forces the old path. `GLADIO_SWAP_INTERVAL=0` overrides the application's swap interval for diagnostic uncapped presentation; GPU completion and pixmap idle synchronization remain enabled. Unset it to honor the application's request.

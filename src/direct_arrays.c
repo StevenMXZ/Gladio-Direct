@@ -160,7 +160,7 @@ static void draw(GLenum mode,int first,int count,GLenum type,const void* indices
     if(first<0||count<0||instances<0||mode>GL_POLYGON){gd_api_error(GL_INVALID_VALUE);return;}
     if(!count||!instances)return;
     if(type&&type!=GL_UNSIGNED_BYTE&&type!=GL_UNSIGNED_SHORT&&type!=GL_UNSIGNED_INT){gd_api_error(GL_INVALID_ENUM);return;}
-    if(attribute(POSITION_ARRAY_INDEX)->state){if(instances==1&&!basevertex&&GLRenderer_drawLegacyFast(currentRenderer,mode,first,count,type,indices))return;for(int i=0;i<instances;i++)if(!legacy_draw(mode,first,count,type,indices,basevertex)){gd_api_error(GL_INVALID_OPERATION);return;}return;}
+    if(attribute(POSITION_ARRAY_INDEX)->state){for(int i=0;i<instances;i++)if(!legacy_draw(mode,first,count,type,indices,basevertex)){gd_api_error(GL_INVALID_OPERATION);return;}return;}
     if(!currentRenderer->clientState.program&&!ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB))return;
     bool client_generic=false;
     for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++){GLVertexAttrib* a=attribute(GENERIC_VERTEX_ARRAY_INDEX+i);if(a->state&&!a->boundArrayBuffer)client_generic=true;}
@@ -181,10 +181,10 @@ static void draw(GLenum mode,int first,int count,GLenum type,const void* indices
     native_attributes(limit,instances);
     if(mapped){GLint old;glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&old);glBindBuffer(GL_COPY_READ_BUFFER,ebo->id);glUnmapBuffer(GL_COPY_READ_BUFFER);glBindBuffer(GL_COPY_READ_BUFFER,old);}
     GLuint temporary=0;
-    if(type&&!ebo){if(!currentRenderer->streamIndexBuffer)glGenBuffers(1,&currentRenderer->streamIndexBuffer);temporary=currentRenderer->streamIndexBuffer;glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,temporary);glBufferData(GL_ELEMENT_ARRAY_BUFFER,(GLsizeiptr)count*type_size(type),indices,GL_STREAM_DRAW);indices=0;}
-    if(type){if(basevertex)glDrawElementsInstancedBaseVertex(mode,count,type,indices,instances,basevertex);else if(instances==1)glDrawElements(mode,count,type,indices);else glDrawElementsInstanced(mode,count,type,indices,instances);}
-    else if(instances==1)glDrawArrays(mode,first,count);else glDrawArraysInstanced(mode,first,count,instances);
-    if(temporary)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+    if(type&&!ebo){glGenBuffers(1,&temporary);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,temporary);glBufferData(GL_ELEMENT_ARRAY_BUFFER,(GLsizeiptr)count*type_size(type),indices,GL_STREAM_DRAW);indices=0;}
+    if(type){if(basevertex)glDrawElementsInstancedBaseVertex(mode,count,type,indices,instances,basevertex);else glDrawElementsInstanced(mode,count,type,indices,instances);}
+    else glDrawArraysInstanced(mode,first,count,instances);
+    if(temporary){glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glDeleteBuffers(1,&temporary);}
 }
 API(void,glDrawArrays,(GLenum mode,GLint first,GLsizei count)){draw(mode,first,count,0,NULL,1,0);}
 API(void,glDrawElements,(GLenum mode,GLsizei count,GLenum type,const void* indices)){draw(mode,0,count,type,indices,1,0);}
