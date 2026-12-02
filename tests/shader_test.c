@@ -140,6 +140,30 @@ int main(int argc, char** argv) {
         use(0);delete_program(p);
     }
     delete_shader(numeric_vs);delete_shader(numeric_fs);
+    /* Pure programmable shaders must retain attribute zero after legacy use. */
+    const char* attribute_vertex="#version 330\nlayout(location=0) in vec2 pos;\n"
+        "void main(){gl_Position=vec4(pos,0,1);}\n";
+    const char* attribute_fragment="#version 330\nout vec4 color;\n"
+        "void main(){color=vec4(0,1,0,1);}\n";
+    LOAD(PFNGLGENBUFFERSPROC,gen_buffers,"glGenBuffers");
+    LOAD(PFNGLBINDBUFFERPROC,bind_buffer,"glBindBuffer");
+    LOAD(PFNGLBUFFERDATAPROC,buffer_data,"glBufferData");
+    LOAD(PFNGLVERTEXATTRIBPOINTERPROC,attrib_pointer,"glVertexAttribPointer");
+    LOAD(PFNGLENABLEVERTEXATTRIBARRAYPROC,enable_attrib,"glEnableVertexAttribArray");
+    LOAD(PFNGLCLEARCOLORPROC,clear_color,"glClearColor");
+    LOAD(PFNGLCLEARPROC,clear,"glClear");
+    GLuint av=create_shader(GL_VERTEX_SHADER),af=create_shader(GL_FRAGMENT_SHADER);
+    source(av,1,&attribute_vertex,NULL);compile(av);check_shader(av,get_shader,shader_log);
+    source(af,1,&attribute_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
+    GLuint ap=create_program();attach(ap,av);attach(ap,af);link(ap);
+    get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
+    GLfloat positions[]={-1,-1,3,-1,-1,3}; GLuint ab;gen_buffers(1,&ab);
+    bind_buffer(GL_ARRAY_BUFFER,ab);buffer_data(GL_ARRAY_BUFFER,sizeof(positions),positions,GL_STATIC_DRAW);
+    attrib_pointer(0,2,GL_FLOAT,GL_FALSE,0,0);enable_attrib(0);
+    clear_color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);draw_instanced(GL_TRIANGLES,0,3,1);
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+    assert(pixel[1]>240&&pixel[0]<10&&pixel[2]<10);
+    use(0);delete_program(ap);delete_shader(av);delete_shader(af);
     gd_context_destroy(ctx); assert(gd_context_release());
     assert(gd_runtime_shutdown());
     return 0;

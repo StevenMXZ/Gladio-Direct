@@ -2288,7 +2288,7 @@ static void linkShaderProgram(ShaderProgram* program) {
     bool hasBuiltinUniforms = false;
     for (int i = 0; i < program->attachedShaders.size; i++) {
         ShaderObject* shader = program->attachedShaders.elements[i];
-        if ((shader->code.flags & (FLAG_BUILTIN_VERTEX | FLAG_BUILTIN_COLOR | FLAG_BUILTIN_NORMAL | FLAG_BUILTIN_MULTITEXCOORD))) {
+        if ((shader->code.flags & (FLAG_BUILTIN_VERTEX | FLAG_BUILTIN_COLOR | FLAG_BUILTIN_NORMAL | FLAG_BUILTIN_MULTITEXCOORD | FLAG_BUILTIN_SECONDARY_COLOR | FLAG_BUILTIN_FOGCOORD))) {
             hasBuiltinAttributes = true;
             if (shader->code.flags & FLAG_BUILTIN_COLOR) program->hasBuiltinColor = true;
         }
@@ -2305,6 +2305,8 @@ static void linkShaderProgram(ShaderProgram* program) {
         program->location.attributes[POSITION_ARRAY_INDEX] = glGetAttribLocation(program->id, "gd_Vertex");
         program->location.attributes[COLOR_ARRAY_INDEX] = glGetAttribLocation(program->id, "gd_Color");
         program->location.attributes[NORMAL_ARRAY_INDEX] = glGetAttribLocation(program->id, "gd_Normal");
+        program->location.attributes[SECONDARY_COLOR_ARRAY_INDEX] = glGetAttribLocation(program->id, "gd_SecondaryColor");
+        program->location.attributes[FOG_COORD_ARRAY_INDEX] = glGetAttribLocation(program->id, "gd_FogCoord");
 
         for (int i = 0, j = TEXCOORD_ARRAY_INDEX; i < MAX_TEXTURES; i++, j++) {
             char attribName[32];
@@ -2490,6 +2492,16 @@ void ShaderConverter_updateBoundProgram() {
     if (clientState->program) {
         ShaderProgram* program = clientState->program;
 
+        GLint secondary=program->location.attributes[SECONDARY_COLOR_ARRAY_INDEX];
+        GLint fog=program->location.attributes[FOG_COORD_ARRAY_INDEX];
+        if(secondary>=0 && !clientState->vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].state){
+            GLRenderer_disableVertexAttribute(currentRenderer,secondary);
+            glVertexAttrib4fv(secondary,currentRenderer->state.secondaryColor);
+        }
+        if(fog>=0 && !clientState->vao->attribs[FOG_COORD_ARRAY_INDEX].state){
+            GLRenderer_disableVertexAttribute(currentRenderer,fog);
+            glVertexAttrib4f(fog,currentRenderer->state.fogCoord,0,0,1);
+        }
         if (program->hasBuiltinColor && program->location.attributes[COLOR_ARRAY_INDEX] != -1) {
             GLVertexAttrib* colorAttrib = &clientState->vao->attribs[COLOR_ARRAY_INDEX];
             if (!colorAttrib->state && !colorAttrib->boundArrayBuffer) {

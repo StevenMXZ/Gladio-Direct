@@ -171,3 +171,45 @@ API(void, glGetInteger64v, (GLenum pname, GLint64* params)) {
         glGetInteger64v(pname, params);
     }
 }
+
+/* GLES exposes occlusion query results but no conditional rendering entry
+ * point. Resolve the predicate once, conservatively rendering in NO_WAIT
+ * modes when the result is not ready. Region modes may use the whole result. */
+API(void, glBeginConditionalRender, (GLuint id, GLenum mode)) {
+    if (!gd_api_state_change()) return;
+    GLRenderer* r = currentRenderer;
+    bool wait = mode == GL_QUERY_WAIT || mode == GL_QUERY_BY_REGION_WAIT;
+    if (!wait && mode != GL_QUERY_NO_WAIT && mode != GL_QUERY_BY_REGION_NO_WAIT) {
+        gd_api_error(GL_INVALID_ENUM); return;
+    }
+    if (r->conditionalActive || !glIsQuery(id)) {
+        gd_api_error(GL_INVALID_OPERATION); return;
+    }
+    GLenum previous = glGetError();
+    if (previous) gd_api_error(previous);
+    GLuint available = GL_TRUE, result = GL_TRUE;
+    if (!wait) glGetQueryObjectuiv(id, GL_QUERY_RESULT_AVAILABLE, &available);
+    if (available) glGetQueryObjectuiv(id, GL_QUERY_RESULT, &result);
+    GLenum error = glGetError();
+    if (error) { gd_api_error(error); return; }
+    r->conditionalActive = true;
+    r->conditionalPass = result != 0;
+    r->conditionalQuery = id;
+}
+API(void, glEndConditionalRender, (void)) {
+    if (!gd_api_state_change()) return;
+    GLRenderer* r = currentRenderer;
+    if (!r->conditionalActive) { gd_api_error(GL_INVALID_OPERATION); return; }
+    r->conditionalActive = false;
+    r->conditionalQuery = 0;
+}
+
+/* The desktop core clamp target controls pixel readback, not GLES shaders. */
+API(void, glClampColor, (GLenum target, GLenum clamp)) {
+    if (!gd_api_state_change()) return;
+    if (target != GL_CLAMP_READ_COLOR) { gd_api_error(GL_INVALID_ENUM); return; }
+    if (clamp != GL_TRUE && clamp != GL_FALSE && clamp != GL_FIXED_ONLY) {
+        gd_api_error(GL_INVALID_ENUM); return;
+    }
+    currentRenderer->state.clampReadColor = clamp;
+}

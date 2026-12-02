@@ -175,6 +175,8 @@ extern PFNGLFLUSHMAPPEDBUFFERRANGEPROC gd_glFlushMappedBufferRange;
 #define glFlushMappedBufferRange gd_glFlushMappedBufferRange
 extern PFNGLFRAMEBUFFERRENDERBUFFERPROC gd_glFramebufferRenderbuffer;
 #define glFramebufferRenderbuffer gd_glFramebufferRenderbuffer
+extern PFNGLFRAMEBUFFERTEXTUREPROC gd_glFramebufferTexture;
+#define glFramebufferTexture gd_glFramebufferTexture
 extern PFNGLFRAMEBUFFERTEXTURE2DPROC gd_glFramebufferTexture2D;
 #define glFramebufferTexture2D gd_glFramebufferTexture2D
 extern PFNGLFRAMEBUFFERTEXTURELAYERPROC gd_glFramebufferTextureLayer;
@@ -213,6 +215,8 @@ extern PFNGLGETATTACHEDSHADERSPROC gd_glGetAttachedShaders;
 #define glGetAttachedShaders gd_glGetAttachedShaders
 extern PFNGLGETATTRIBLOCATIONPROC gd_glGetAttribLocation;
 #define glGetAttribLocation gd_glGetAttribLocation
+extern PFNGLGETBOOLEANI_VPROC gd_glGetBooleani_v;
+#define glGetBooleani_v gd_glGetBooleani_v
 extern PFNGLGETBOOLEANVPROC gd_glGetBooleanv;
 #define glGetBooleanv gd_glGetBooleanv
 extern PFNGLGETBUFFERPARAMETERI64VPROC gd_glGetBufferParameteri64v;

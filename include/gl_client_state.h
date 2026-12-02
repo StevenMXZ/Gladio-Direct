@@ -121,6 +121,10 @@ static inline int GLClientState_getArrayIndex(GLenum array) {
             return COLOR_ARRAY_INDEX;
         case GL_NORMAL_ARRAY:
             return NORMAL_ARRAY_INDEX;
+        case GL_SECONDARY_COLOR_ARRAY:
+            return SECONDARY_COLOR_ARRAY_INDEX;
+        case GL_FOG_COORDINATE_ARRAY:
+            return FOG_COORD_ARRAY_INDEX;
         case GL_TEXTURE_COORD_ARRAY:
             return TEXCOORD_ARRAY_INDEX;
         case GL_GENERIC_VERTEX_ARRAY:

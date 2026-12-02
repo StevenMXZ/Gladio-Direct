@@ -640,6 +640,7 @@ API(void,glBindBufferRange,(GLenum target,GLuint index,GLuint id,GLintptr offset
 API(void,glBlitFramebuffer,(GLint srcX0,GLint srcY0,GLint srcX1,GLint srcY1,
     GLint dstX0,GLint dstY0,GLint dstX1,GLint dstY1,GLbitfield mask,GLenum filter)){
     if(!gd_api_state_change())return;
+    if(!GLRenderer_shouldDraw(currentRenderer))return;
     glBlitFramebuffer(srcX0,srcY0,srcX1,srcY1,dstX0,dstY0,dstX1,dstY1,mask,filter);
     GLuint target=gd_default_framebuffer(GL_DRAW_FRAMEBUFFER);
     if(target&&(mask&GL_COLOR_BUFFER_BIT)&&currentRenderer->clientState.framebuffer[1]==target)

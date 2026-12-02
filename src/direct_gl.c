@@ -37,7 +37,7 @@ API(const GLubyte*, glGetString, (GLenum name)) {
 API(void, glClearColor, (GLfloat r, GLfloat g, GLfloat b, GLfloat a)) {
     if (state_change()) glClearColor(r,g,b,a);
 }
-API(void, glClear, (GLbitfield mask)) { if (state_change()) glClear(mask); }
+API(void, glClear, (GLbitfield mask)) { if (state_change() && GLRenderer_shouldDraw(currentRenderer)) glClear(mask); }
 API(void, glViewport, (GLint x, GLint y, GLsizei w, GLsizei h)) { if (state_change()) glViewport(x,y,w,h); }
 API(void, glScissor, (GLint x, GLint y, GLsizei w, GLsizei h)) { if (state_change()) glScissor(x,y,w,h); }
 API(void, glColorMask, (GLboolean r, GLboolean g, GLboolean b, GLboolean a)) { if (state_change()) glColorMask(r,g,b,a); }
@@ -209,6 +209,21 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
         case GL_LIGHTING:*params=currentRenderer->state.lighting;return;
         case GL_FOG:*params=currentRenderer->state.fog.enabled;return;
         case GL_MATRIX_MODE: *params = GL_MODELVIEW + currentRenderer->matrixIndex; return;
+        case GL_CLAMP_READ_COLOR:*params=currentRenderer->state.clampReadColor;return;
+        case GL_COLOR_SUM:*params=currentRenderer->state.colorSum;return;
+        case GL_SECONDARY_COLOR_ARRAY:*params=currentRenderer->clientState.vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].state!=0;return;
+        case GL_FOG_COORDINATE_ARRAY:*params=currentRenderer->clientState.vao->attribs[FOG_COORD_ARRAY_INDEX].state!=0;return;
+        case GL_SECONDARY_COLOR_ARRAY_SIZE:*params=currentRenderer->clientState.vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].size?currentRenderer->clientState.vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].size:3;return;
+        case GL_SECONDARY_COLOR_ARRAY_TYPE:*params=currentRenderer->clientState.vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].type?currentRenderer->clientState.vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].type:GL_FLOAT;return;
+        case GL_FOG_COORDINATE_ARRAY_TYPE:*params=currentRenderer->clientState.vao->attribs[FOG_COORD_ARRAY_INDEX].type?currentRenderer->clientState.vao->attribs[FOG_COORD_ARRAY_INDEX].type:GL_FLOAT;return;
+        case GL_SECONDARY_COLOR_ARRAY_STRIDE:*params=currentRenderer->clientState.vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].stride;return;
+        case GL_FOG_COORDINATE_ARRAY_STRIDE:*params=currentRenderer->clientState.vao->attribs[FOG_COORD_ARRAY_INDEX].stride;return;
+        case GL_SECONDARY_COLOR_ARRAY_BUFFER_BINDING:*params=currentRenderer->clientState.vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].boundArrayBuffer;return;
+        case GL_FOG_COORDINATE_ARRAY_BUFFER_BINDING:*params=currentRenderer->clientState.vao->attribs[FOG_COORD_ARRAY_INDEX].boundArrayBuffer;return;
+        case GL_FOG_COORDINATE_SOURCE:*params=currentRenderer->state.fogCoordSource;return;
+        case GL_PRIMITIVE_RESTART:*params=currentRenderer->state.primitiveRestart;return;
+        case GL_PRIMITIVE_RESTART_FIXED_INDEX:*params=currentRenderer->state.primitiveRestartFixed;return;
+        case GL_PRIMITIVE_RESTART_INDEX:*params=(GLint)currentRenderer->state.restartIndex;return;
         case GL_CURRENT_PROGRAM: *params = currentRenderer->clientState.program ? currentRenderer->clientState.program->id : 0; return;
         case GL_MAJOR_VERSION:*params=currentRenderer->apiMajor;return;
         case GL_MINOR_VERSION:*params=currentRenderer->apiMinor;return;
@@ -236,16 +251,25 @@ API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
     case GL_LIGHTING:*params=currentRenderer->state.lighting;return;
     case GL_FOG:*params=currentRenderer->state.fog.enabled;return;
     case GL_DOUBLEBUFFER:*params=currentRenderer->doubleBuffered;return;
+    case GL_CLAMP_READ_COLOR:*params=currentRenderer->state.clampReadColor!=GL_FALSE;return;
+    case GL_COLOR_SUM:*params=currentRenderer->state.colorSum;return;
+    case GL_FOG_COORDINATE_ARRAY:*params=currentRenderer->clientState.vao->attribs[FOG_COORD_ARRAY_INDEX].state!=0;return;
+    case GL_SECONDARY_COLOR_ARRAY:*params=currentRenderer->clientState.vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].state!=0;return;
+    case GL_PRIMITIVE_RESTART:*params=currentRenderer->state.primitiveRestart;return;
+    case GL_PRIMITIVE_RESTART_FIXED_INDEX:*params=currentRenderer->state.primitiveRestartFixed;return;
     default:glGetBooleanv(pname,params);return;}
 }
 API(void, glGetFloatv, (GLenum pname, GLfloat* params)) {
     if (!state_change()) return;
     switch (pname) {
+        case GL_CLAMP_READ_COLOR:*params=(GLfloat)currentRenderer->state.clampReadColor;return;
+        case GL_FOG_COORDINATE_SOURCE:*params=(GLfloat)currentRenderer->state.fogCoordSource;return;
         case GL_SHADER_COMPILER:*params=GL_TRUE;return;
         case GL_NUM_SHADER_BINARY_FORMATS:*params=0;return;
         case GL_SHADER_BINARY_FORMATS:return;
         case GL_ALPHA_TEST_REF:*params=currentRenderer->state.alphaTest.ref;return;
         case GL_MODELVIEW_MATRIX: case GL_PROJECTION_MATRIX: case GL_TEXTURE_MATRIX:
+        case GL_CURRENT_SECONDARY_COLOR: case GL_CURRENT_FOG_COORDINATE:
         case GL_CURRENT_COLOR: case GL_CURRENT_NORMAL: case GL_CURRENT_TEXTURE_COORDS:
             GLRenderer_getParamsv(currentRenderer,pname,GL_FLOAT,params); return;
         default: glGetFloatv(pname,params); return;

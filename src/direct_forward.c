@@ -50,19 +50,19 @@ API(GLenum,glCheckFramebufferStatus,(GLenum target)){
 }
 API(void,glClearBufferfi,(GLenum buffer,GLint drawbuffer,GLfloat depth,GLint stencil)){
     if(!gd_api_state_change()){return;}
-    glClearBufferfi(buffer,drawbuffer,depth,stencil);
+    if(GLRenderer_shouldDraw(currentRenderer)) glClearBufferfi(buffer,drawbuffer,depth,stencil);
 }
 API(void,glClearBufferfv,(GLenum buffer,GLint drawbuffer,const GLfloat *value)){
     if(!gd_api_state_change()){return;}
-    glClearBufferfv(buffer,drawbuffer,value);
+    if(GLRenderer_shouldDraw(currentRenderer)) glClearBufferfv(buffer,drawbuffer,value);
 }
 API(void,glClearBufferiv,(GLenum buffer,GLint drawbuffer,const GLint *value)){
     if(!gd_api_state_change()){return;}
-    glClearBufferiv(buffer,drawbuffer,value);
+    if(GLRenderer_shouldDraw(currentRenderer)) glClearBufferiv(buffer,drawbuffer,value);
 }
 API(void,glClearBufferuiv,(GLenum buffer,GLint drawbuffer,const GLuint *value)){
     if(!gd_api_state_change()){return;}
-    glClearBufferuiv(buffer,drawbuffer,value);
+    if(GLRenderer_shouldDraw(currentRenderer)) glClearBufferuiv(buffer,drawbuffer,value);
 }
 API(void,glClearDepthf,(GLfloat d)){
     if(!gd_api_state_change()){return;}
@@ -152,6 +152,10 @@ API(void,glFramebufferRenderbuffer,(GLenum target,GLenum attachment,GLenum rende
     if(!gd_api_state_change()){return;}
     glFramebufferRenderbuffer(target,attachment,renderbuffertarget,renderbuffer);
 }
+API(void,glFramebufferTexture,(GLenum target,GLenum attachment,GLuint texture,GLint level)){
+    if(!gd_api_state_change()){return;}
+    glFramebufferTexture(target,attachment,texture,level);
+}
 API(void,glGenQueries,(GLsizei n,GLuint *ids)){
     if(!gd_api_state_change()){return;}
     glGenQueries(n,ids);
@@ -191,6 +195,10 @@ API(void,glGetActiveUniformsiv,(GLuint program,GLsizei uniformCount,const GLuint
 API(GLint,glGetAttribLocation,(GLuint program,const GLchar *name)){
     if(!gd_api_state_change()){return 0;}
     return glGetAttribLocation(program,name);
+}
+API(void,glGetBooleani_v,(GLenum target,GLuint index,GLboolean *data)){
+    if(!gd_api_state_change()){return;}
+    glGetBooleani_v(target,index,data);
 }
 API(void,glGetBufferParameteri64v,(GLenum target,GLenum pname,GLint64 *params)){
     if(!gd_api_state_change()){return;}

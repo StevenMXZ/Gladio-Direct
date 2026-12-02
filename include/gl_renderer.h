@@ -47,6 +47,7 @@ typedef struct Geometry {
     ArrayBuffer vertices;
     ArrayBuffer colors;
     ArrayBuffer normals;
+    ArrayBuffer secondaryColors, fogCoords;
     ArrayBuffer texCoords[MAX_TEXTURES];
     ArrayBuffer indices;
 } Geometry;
@@ -119,6 +120,9 @@ typedef struct GLState {
 
     float color[4];
     float normal[3];
+    float secondaryColor[4], fogCoord;
+    GLenum fogCoordSource;
+    bool colorSum;
     float lightModelAmbient[4];
     bool lightModelTwoSide;
     float texCoords[MAX_TEXTURES][4];
@@ -127,7 +131,9 @@ typedef struct GLState {
     bool enabledARBPrograms[2];
 
     GLenum shadeModel;
-    bool clampReadColor;
+    bool primitiveRestart, primitiveRestartFixed;
+    GLuint restartIndex;
+    GLenum clampReadColor;
 } GLState;
 
 typedef struct GDHostExtensions {
@@ -166,6 +172,8 @@ typedef struct GLRenderer {
     GLuint legacyFastVAO;
     uint32_t legacyFastEnabled;
     GLuint bufferIds[VERTEX_ATTRIB_COUNT+1];
+    bool conditionalActive, conditionalPass;
+    GLuint conditionalQuery;
 
     GLState state;
     GLClientState clientState;
@@ -192,6 +200,10 @@ typedef struct GLRenderer {
 
     PixelReadCache* pixelReadCache;
 } GLRenderer;
+
+static inline bool GLRenderer_shouldDraw(const GLRenderer* r) {
+    return !r->conditionalActive || r->conditionalPass;
+}
 
 extern void GLRenderer_initOnEGLContext(GLRenderer* renderer);
 extern bool GLRenderer_useARBProgram(GLRenderer* renderer, bool fullUpdate);
