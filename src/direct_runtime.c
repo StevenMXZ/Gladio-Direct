@@ -88,6 +88,19 @@ bool gd_host_has_extension(const char* name) {
     }
     return false;
 }
+/* Query native compressed formats once per GLES context; Vulkan support is
+ * not evidence that the corresponding GLES driver supports the format. */
+static uint8_t host_s3tc_mask(void){
+    const char* force=getenv("GLADIO_EMULATE_BCN");
+    if(force&&!strcmp(force,"1"))return 0;
+    GLint count=0;glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS,&count);
+    if(count<=0||count>4096)return 0;
+    GLint* formats=malloc((size_t)count*sizeof(*formats));if(!formats)return 0;
+    glGetIntegerv(GL_COMPRESSED_TEXTURE_FORMATS,formats);
+    uint8_t mask=0;
+    for(int i=0;i<count;i++)if(formats[i]>=0x83f0&&formats[i]<=0x83f3)mask|=1u<<(formats[i]-0x83f0);
+    free(formats);return mask;
+}
 static int initialize(void) {
     if (display) return 1;
 #ifdef __ANDROID__
@@ -373,7 +386,7 @@ static void dispose(GDContext* c) {
     sweep_views(c,true);target_unref(c->draw);target_unref(c->read);
     c->renderer.clientState.usingSharedState=--c->share->refs!=0;
     GLClientState_destroy(&c->renderer.clientState);
-    if(!c->share->refs){for(int i=0;i<c->share->retiredTextures.size;i++){GLTexture* t=c->share->retiredTextures.elements[i];glDeleteTextures(1,&t->id);free(t);}ArrayList_free(&c->share->retiredTextures,false);}
+    if(!c->share->refs){for(int i=0;i<c->share->retiredTextures.size;i++){GLTexture* t=c->share->retiredTextures.elements[i];glDeleteTextures(1,&t->id);gd_bc_clear(t);free(t);}ArrayList_free(&c->share->retiredTextures,false);}
     GDContext** slot=&contexts;while(*slot!=c)slot=&(*slot)->next;*slot=c->next;
     if(c->share->refs)collect_shared_locked(c);else free(c->share);
     host_MakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
@@ -415,7 +428,7 @@ int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
         GDView *dv=view(c,draw),*rv=draw==read?dv:view(c,read);
         if((draw&&draw->image&&!dv)||(read&&read->image&&!rv))goto failed_current;
         GLuint df=dv?dv->fbo:0,rf=rv?rv->fbo:0;
-        if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);c->renderer.hostAnisotropy=gd_host_has_extension("GL_EXT_texture_filter_anisotropic");c->initialized=true;for(int k=0;k<MAX_GENERIC_VERTEX_ATTRIBS;k++)c->renderer.genericValues[k][3]=1;
+        if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);c->renderer.hostAnisotropy=gd_host_has_extension("GL_EXT_texture_filter_anisotropic");c->renderer.hostS3TC=host_s3tc_mask();c->initialized=true;for(int k=0;k<MAX_GENERIC_VERTEX_ATTRIBS;k++)c->renderer.genericValues[k][3]=1;
             if(draw)glViewport(0,0,draw->width,draw->height);}
         if(draw)++draw->refs;if(read)++read->refs;
         target_unref(c->draw);target_unref(c->read);c->draw=draw;c->read=read;
@@ -476,7 +489,7 @@ static void collect_shared_locked(GDContext* c){
     for(int i=buffers->size-1;i>=0;i--){GLBuffer* b=buffers->entries[i].value;
         if(b->deletePending&&!buffer_referenced(c->share,b)){glDeleteBuffers(1,&b->id);free(b->mappedData);free(b);SparseArray_removeAt(buffers,i);}}
     for(int i=c->share->retiredTextures.size-1;i>=0;i--){GLTexture* t=c->share->retiredTextures.elements[i];
-        if(!texture_referenced(c->share,t)){glDeleteTextures(1,&t->id);free(t);ArrayList_removeAt(&c->share->retiredTextures,i);}}
+        if(!texture_referenced(c->share,t)){glDeleteTextures(1,&t->id);gd_bc_clear(t);free(t);ArrayList_removeAt(&c->share->retiredTextures,i);}}
     GLX_CONTEXT_UNLOCK();
 }
 void gd_collect_shared(void){pthread_mutex_lock(&runtime_mutex);GDContext* c=gd_context_current();if(c)collect_shared_locked(c);pthread_mutex_unlock(&runtime_mutex);}

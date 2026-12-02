@@ -79,6 +79,7 @@ API(void,glCopyBufferSubData,(GLenum readTarget,GLenum writeTarget,GLintptr read
 API(void,glCopyTexImage2D,(GLenum target,GLint level,GLenum internalformat,GLint x,GLint y,GLsizei width,GLsizei height,GLint border)){
     if(!gd_api_state_change()){return;}
     glCopyTexImage2D(target,level,internalformat,x,y,width,height,border);
+    gd_bc_forget(GLTexture_getBound(target),parseTexTarget(target),level);
 }
 API(void,glCopyTexSubImage2D,(GLenum target,GLint level,GLint xoffset,GLint yoffset,GLint x,GLint y,GLsizei width,GLsizei height)){
     if(!gd_api_state_change()){return;}
@@ -399,10 +400,6 @@ API(void,glTexParameterIiv,(GLenum target,GLenum pname,const GLint *params)){
 API(void,glTexParameterIuiv,(GLenum target,GLenum pname,const GLuint *params)){
     if(!gd_api_state_change()){return;}
     glTexParameterIuiv(target,pname,params);
-}
-API(void,glTexStorage2D,(GLenum target,GLsizei levels,GLenum internalformat,GLsizei width,GLsizei height)){
-    if(!gd_api_state_change()){return;}
-    glTexStorage2D(target,levels,internalformat,width,height);
 }
 API(void,glTexStorage2DMultisample,(GLenum target,GLsizei samples,GLenum internalformat,GLsizei width,GLsizei height,GLboolean fixedsamplelocations)){
     if(!gd_api_state_change()){return;}

@@ -1337,7 +1337,16 @@ void GLRenderer_getTexParameter(GLRenderer* renderer, GLenum target, GLint level
     GLTexture* texture = GLTexture_getBound(target);
     *params = 0;
     if (!texture) return;
-
+    GDBCLevel* bc=gd_bc_level(texture,target,level);
+    if(bc){
+        switch(pname){
+        case GL_TEXTURE_WIDTH:*params=bc->width;return;
+        case GL_TEXTURE_HEIGHT:*params=bc->height;return;
+        case GL_TEXTURE_INTERNAL_FORMAT:*params=bc->format;return;
+        case GL_TEXTURE_COMPRESSED:*params=1;return;
+        case GL_TEXTURE_COMPRESSED_IMAGE_SIZE:*params=getCompressedImageSize(bc->format,bc->width,bc->height,0);return;
+        }
+    }
     switch (pname) {
         case GL_TEXTURE_WIDTH:
             *params = TEXLEVEL(texture->width, level);
@@ -1422,6 +1431,12 @@ void* GLRenderer_getTexImage(GLRenderer* renderer, GLenum target, GLint level, G
     if(*imageSize<=0)return NULL;
     GLuint framebuffer;GLint old;
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&old);
+    GLenum bindingTarget=(target>=GL_TEXTURE_CUBE_MAP_POSITIVE_X&&target<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)?GL_TEXTURE_CUBE_MAP:target;
+    GLint base,max;
+    glGetTexParameteriv(bindingTarget,GL_TEXTURE_BASE_LEVEL,&base);
+    glGetTexParameteriv(bindingTarget,GL_TEXTURE_MAX_LEVEL,&max);
+    glTexParameteri(bindingTarget,GL_TEXTURE_BASE_LEVEL,level);
+    glTexParameteri(bindingTarget,GL_TEXTURE_MAX_LEVEL,level);
     glGenFramebuffers(1,&framebuffer);glBindFramebuffer(GL_READ_FRAMEBUFFER,framebuffer);
     glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,target,texture->id,level);
     void* pixels=NULL;
@@ -1436,6 +1451,8 @@ void* GLRenderer_getTexImage(GLRenderer* renderer, GLenum target, GLint level, G
         glPixelStorei(GL_PACK_SKIP_ROWS,rows);glPixelStorei(GL_PACK_SKIP_PIXELS,cols);
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER,old);glDeleteFramebuffers(1,&framebuffer);
+    glTexParameteri(bindingTarget,GL_TEXTURE_BASE_LEVEL,base);
+    glTexParameteri(bindingTarget,GL_TEXTURE_MAX_LEVEL,max);
     return pixels;
 }
 
