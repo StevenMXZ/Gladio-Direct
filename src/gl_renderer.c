@@ -72,6 +72,8 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
 
     memcpy(renderer->state.color, color, sizeof(color));
     memcpy(renderer->state.normal, normal, sizeof(normal));
+    renderer->state.secondaryColor[3] = 1.0f;
+    renderer->state.fogCoordSource = GL_FRAGMENT_DEPTH;
     memcpy(renderer->state.lightModelAmbient, lightModelAmbient, sizeof(lightModelAmbient));
 
     for (int i = 0; i < MAX_TEXTURES; i++) {
@@ -207,6 +209,27 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
         }
     }
 
+    GLint secondary = attribLocations[SECONDARY_COLOR_ARRAY_INDEX];
+    GLint fog = attribLocations[FOG_COORD_ARRAY_INDEX];
+    if (secondary != -1) {
+        if (geometry->secondaryColors.size)
+            bindVertexBuffer(renderer, renderer->bufferIds[SECONDARY_COLOR_ARRAY_INDEX+1], secondary, 4,
+                             geometry->secondaryColors.size, geometry->secondaryColors.buffer);
+        else {
+            GLRenderer_disableVertexAttribute(renderer, secondary);
+            glVertexAttrib4fv(secondary, renderer->state.secondaryColor);
+        }
+    }
+    if (fog != -1) {
+        if (geometry->fogCoords.size)
+            bindVertexBuffer(renderer, renderer->bufferIds[FOG_COORD_ARRAY_INDEX+1], fog, 1,
+                             geometry->fogCoords.size, geometry->fogCoords.buffer);
+        else {
+            GLRenderer_disableVertexAttribute(renderer, fog);
+            glVertexAttrib4f(fog, renderer->state.fogCoord, 0, 0, 1);
+        }
+    }
+    geometry->secondaryColors.size = geometry->fogCoords.size = 0;
     for (int i = 0, j = TEXCOORD_ARRAY_INDEX, k, count; i < MAX_TEXTURES; i++, j++) {
         if (attribLocations[j] != -1 && geometry->texCoords[i].size > 0) {
             GLTexture* texture = renderer->clientState.texture[i][indexOfGLTarget(GL_TEXTURE_2D)];
@@ -450,7 +473,8 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
         if (r->state.enabledTextures[i])
             numTextures = i + 1;
     MaterialOptions options = {
-        false, r->state.alphaTest.enabled, r->state.fog.enabled, false, true, numTextures, NULL, NULL};
+        false, r->state.alphaTest.enabled, r->state.fog.enabled, false, true, numTextures, NULL, NULL,
+        r->state.colorSum, r->state.fogCoordSource == GL_FOG_COORDINATE};
     ShaderMaterial* material = setCurrentMaterial(r, &options);
     if (!material)
         return false;
@@ -490,6 +514,10 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
                 glVertexAttrib4fv(loc, r->state.color);
             else if (i == NORMAL_ARRAY_INDEX)
                 glVertexAttrib3fv(loc, r->state.normal);
+            else if (i == SECONDARY_COLOR_ARRAY_INDEX)
+                glVertexAttrib4fv(loc, r->state.secondaryColor);
+            else if (i == FOG_COORD_ARRAY_INDEX)
+                glVertexAttrib4f(loc, r->state.fogCoord, 0, 0, 1);
             else if (i >= TEXCOORD_ARRAY_INDEX)
                 glVertexAttrib4fv(loc, r->state.texCoords[i - TEXCOORD_ARRAY_INDEX]);
         }
@@ -531,7 +559,8 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
         for (int i = 0; i < MAX_TEXTURES; i++) if (renderer->state.enabledTextures[i]) numTextures = i+1;
 
         bool pointSprite = renderer->state.point.sprite || renderer->state.point.smooth;
-        MaterialOptions options = {renderer->state.lighting, renderer->state.alphaTest.enabled, renderer->state.fog.enabled, pointSprite, true, numTextures, NULL, NULL};
+        MaterialOptions options = {renderer->state.lighting, renderer->state.alphaTest.enabled, renderer->state.fog.enabled, pointSprite, true, numTextures, NULL, NULL,
+            renderer->state.colorSum, renderer->state.fogCoordSource == GL_FOG_COORDINATE};
         material = setCurrentMaterial(renderer, &options);
         if(!material){
             while(!ArrayDeque_isEmpty(&renderer->meshes)){Mesh* failed=ArrayDeque_removeFirst(&renderer->meshes);MEMFREE(failed);}
@@ -625,6 +654,7 @@ void GLRenderer_endImmediate(GLRenderer* renderer) {
 
         renderer->geometry.colors.position = 0;
         renderer->geometry.normals.position = 0;
+        renderer->geometry.secondaryColors.position = renderer->geometry.fogCoords.position = 0;
 
         for (int i = 0; i < MAX_TEXTURES; i++) renderer->geometry.texCoords[i].position = 0;
     }
@@ -677,6 +707,14 @@ static ArrayBuffer* getBatchAttrib(GLRenderer* renderer, int arrayIdx, int* outC
         *outComps = 3;
         *outValue = renderer->state.normal;
         return &renderer->geometry.normals;
+    }
+    if (arrayIdx == SECONDARY_COLOR_ARRAY_INDEX) {
+        *outComps = 4; *outValue = renderer->state.secondaryColor;
+        return &renderer->geometry.secondaryColors;
+    }
+    if (arrayIdx == FOG_COORD_ARRAY_INDEX) {
+        *outComps = 1; *outValue = &renderer->state.fogCoord;
+        return &renderer->geometry.fogCoords;
     }
     int unit = arrayIdx - TEXCOORD_ARRAY_INDEX;
     *outComps = 4;
@@ -835,6 +873,9 @@ void GLRenderer_setCapabilityState(GLRenderer* renderer, GLenum cap, bool state,
             else BITMASK_UNSET(renderer->state.enabledTextures[activeTexture], getTexTargetFlag(cap));
             break;
         }
+        case GL_COLOR_SUM:
+            renderer->state.colorSum = state;
+            break;
         case GL_FOG:
             renderer->state.fog.enabled = state;
             break;
@@ -1060,6 +1101,11 @@ void GLRenderer_setTexEnvParams(GLRenderer* renderer, GLenum target, GLenum pnam
 
 void GLRenderer_setFogParams(GLRenderer* renderer, GLenum pname, GLfloat* params) {
     switch (pname) {
+        case GL_FOG_COORDINATE_SOURCE:
+            if (params[0] == GL_FOG_COORDINATE || params[0] == GL_FRAGMENT_DEPTH)
+                renderer->state.fogCoordSource = (GLenum)params[0];
+            else if (!renderer->apiError) renderer->apiError = GL_INVALID_ENUM;
+            break;
         case GL_FOG_MODE:
             renderer->state.fog.mode = (GLenum)params[0];
             break;
@@ -1132,6 +1178,8 @@ void GLRenderer_destroy(GLRenderer* renderer) {
     ArrayBuffer_free(&renderer->geometry.vertices);
     ArrayBuffer_free(&renderer->geometry.colors);
     ArrayBuffer_free(&renderer->geometry.normals);
+    ArrayBuffer_free(&renderer->geometry.secondaryColors);
+    ArrayBuffer_free(&renderer->geometry.fogCoords);
 
     for (int i = 0; i < MAX_TEXTURES; i++) {
         ArrayBuffer_free(&renderer->geometry.texCoords[i]);
@@ -1273,6 +1321,13 @@ int GLRenderer_getParamsv(GLRenderer* renderer, GLenum pname, GLenum type, void*
         case GL_CURRENT_COLOR:
             if (params) memcpy(params, renderer->state.color, sizeof(renderer->state.color));
             paramSize = sizeof(renderer->state.color);
+            break;
+        case GL_CURRENT_SECONDARY_COLOR:
+            if (params) memcpy(params, renderer->state.secondaryColor, sizeof(renderer->state.secondaryColor));
+            paramSize = sizeof(renderer->state.secondaryColor);
+            break;
+        case GL_CURRENT_FOG_COORDINATE:
+            if (params) *(GLfloat*)params = renderer->state.fogCoord;
             break;
         case GL_CURRENT_NORMAL:
             if (params) memcpy(params, renderer->state.normal, sizeof(renderer->state.normal));

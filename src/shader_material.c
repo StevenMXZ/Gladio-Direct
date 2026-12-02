@@ -12,7 +12,7 @@
 static void setupMaterial(ShaderMaterial* material, MaterialOptions* options) {
     for (int i = 0; i < VERTEX_ATTRIB_COUNT; i++) material->location.attributes[i] = -1;
 
-    const char* attribNames[] = {"gd_Vertex", "gd_Color", "gd_Normal"};
+    const char* attribNames[] = {"gd_Vertex", "gd_Color", "gd_Normal", "gd_SecondaryColor", "gd_FogCoord"};
     for (int i = 0; i < ARRAY_SIZE(attribNames); i++) {
         material->location.attributes[i] = glGetAttribLocation(material->program, attribNames[i]);
     }
@@ -97,6 +97,8 @@ static const char* getVertexShaderHead() {
         "#define GD_MAX_LIGHTS 0\n"
         "#define GD_USE_TEXTURE 0\n"
         "#define GD_FOG 0\n"
+        "#define GD_FOG_COORD 0\n"
+        "#define GD_COLOR_SUM 0\n"
         "#define GD_TRANSFORM_VERTEX 0\n"
 
     "#if GD_TRANSFORM_VERTEX\n"
@@ -165,6 +167,10 @@ static const char* getVertexShaderHead() {
         "in vec4 gd_MultiTexCoord;\n"
 
         "out vec4 gd_FrontColor;\n"
+    "#if GD_COLOR_SUM\n"
+        "in vec4 gd_SecondaryColor;\n"
+        "out vec3 gd_SecondaryVarying;\n"
+    "#endif\n"
 
     "#if GD_USE_TEXTURE\n"
         "uniform mat4 gd_TextureMatrix;\n"
@@ -172,6 +178,9 @@ static const char* getVertexShaderHead() {
     "#endif\n"
 
     "#if GD_FOG\n"
+        "#if GD_FOG_COORD\n"
+            "in float gd_FogCoord;\n"
+        "#endif\n"
         "out float gd_FogFragCoord;\n"
     "#endif\n"
     ;
@@ -227,8 +236,15 @@ static const char* getVertexShaderBody() {
             "gd_BackColor = gd_TwoSide > 0.5 ? computeLighting(-mvNormal, 1, position.xyz) : gd_FrontColor;\n"
         "#endif\n"
 
+        "#if GD_COLOR_SUM\n"
+            "gd_SecondaryVarying = clamp(gd_SecondaryColor.rgb, 0.0, 1.0);\n"
+        "#endif\n"
         "#if GD_FOG\n"
-            "gd_FogFragCoord = -position.z;\n"
+            "#if GD_FOG_COORD\n"
+                "gd_FogFragCoord = abs(gd_FogCoord);\n"
+            "#else\n"
+                "gd_FogFragCoord = abs(position.z);\n"
+            "#endif\n"
         "#endif\n"
 
         "#if GD_TRANSFORM_VERTEX\n"
@@ -252,11 +268,16 @@ static const char* getFragmentShaderHead() {
         "#define GD_USE_TEXTURE 0\n"
         "#define GD_ALPHA_TEST 0\n"
         "#define GD_FOG 0\n"
+        "#define GD_FOG_COORD 0\n"
+        "#define GD_COLOR_SUM 0\n"
         "#define GD_POINT_SPRITE 0\n"
 
     SHADER_CHUNK_ALPHA_TEST
 
         "in vec4 gd_FrontColor;\n"
+    "#if GD_COLOR_SUM\n"
+        "in vec3 gd_SecondaryVarying;\n"
+    "#endif\n"
     "#if GD_MAX_LIGHTS > 0\n"
         "in vec4 gd_BackColor;\n"
     "#endif\n"
@@ -364,7 +385,7 @@ static const char* getFragmentShaderHead() {
             "int fogMode = int(fog.scale);\n"
 
             "if (fogMode == " FOG_MODE_LINEAR ") {\n"
-                "fogFactor = smoothstep(fog.start, fog.end, fogFragCoord);\n"
+                "fogFactor = fog.start == fog.end ? step(fog.end, fogFragCoord) : clamp((fogFragCoord - fog.start) / (fog.end - fog.start), 0.0, 1.0);\n"
             "}\n"
             "else if (fogMode == " FOG_MODE_EXP ") {\n"
                 "fogFactor = 1.0 - clamp(exp(-fog.density * fogFragCoord), 0.0, 1.0);\n"
@@ -409,6 +430,9 @@ static const char* getFragmentShaderBody() {
             "finalColor = applyTexEnv(gd_Texture, gd_TexCoord, gd_TexEnv, finalColor);\n"
         "#endif\n"
 
+        "#if GD_COLOR_SUM\n"
+            "finalColor.rgb = clamp(finalColor.rgb + gd_SecondaryVarying, 0.0, 1.0);\n"
+        "#endif\n"
         "#if GD_FOG\n"
             "finalColor.rgb = applyFog(gd_Fog, finalColor.rgb, gd_FogFragCoord);\n"
         "#endif\n"
@@ -498,6 +522,12 @@ static char* defineShaderOptions(GLenum type, char* source, MaterialOptions* opt
          }
          else if (cstartswith("#define GD_ALPHA_TEST", line)) {
              line[lineLen-1] = INT2CHR(options->alphaTest);
+         }
+         else if (cstartswith("#define GD_FOG_COORD", line)) {
+             line[lineLen-1] = INT2CHR(options->explicitFogCoord);
+         }
+         else if (cstartswith("#define GD_COLOR_SUM", line)) {
+             line[lineLen-1] = INT2CHR(options->colorSum);
          }
          else if (cstartswith("#define GD_FOG", line)) {
              line[lineLen-1] = INT2CHR(options->fog);

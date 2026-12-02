@@ -19,6 +19,8 @@ void AttribStack_push(GLbitfield mask) {
     }
 
     if (mask & GL_CURRENT_BIT) {
+        memcpy(stack->secondaryColor,currentRenderer->state.secondaryColor,sizeof(stack->secondaryColor));
+        stack->fogCoord=currentRenderer->state.fogCoord;
         stack->activeTexCoord = currentRenderer->clientState.activeTexCoord;
         GLRenderer_getParamsv(currentRenderer, GL_CURRENT_COLOR, GL_FLOAT, &stack->color);
         GLRenderer_getParamsv(currentRenderer, GL_CURRENT_NORMAL, GL_FLOAT, &stack->normal);
@@ -33,6 +35,7 @@ void AttribStack_push(GLbitfield mask) {
     }
 
     if (mask & GL_ENABLE_BIT) {
+        stack->colorSum=currentRenderer->state.colorSum;
         stack->primitiveRestart=currentRenderer->state.primitiveRestart;
         stack->primitiveRestartFixed=currentRenderer->state.primitiveRestartFixed;
         GLRenderer_getParamsv(currentRenderer, GL_ALPHA_TEST, GL_BOOL, &stack->alphaTest);
@@ -45,6 +48,7 @@ void AttribStack_push(GLbitfield mask) {
     }
 
     if (mask & GL_FOG_BIT) {
+        stack->fogCoordSource=currentRenderer->state.fogCoordSource;
         GLRenderer_getParamsv(currentRenderer, GL_FOG, GL_BOOL, &stack->fog);
         GLRenderer_getParamsv(currentRenderer, GL_FOG_COLOR, GL_FLOAT, &stack->fogColor);
         GLRenderer_getParamsv(currentRenderer, GL_FOG_DENSITY, GL_FLOAT, &stack->fogDensity);
@@ -103,6 +107,8 @@ void AttribStack_pop() {
     }
 
     if (stack->mask & GL_CURRENT_BIT) {
+        memcpy(currentRenderer->state.secondaryColor,stack->secondaryColor,sizeof(stack->secondaryColor));
+        currentRenderer->state.fogCoord=stack->fogCoord;
         memcpy(currentRenderer->state.color, stack->color, sizeof(stack->color));
         memcpy(currentRenderer->state.normal, stack->normal, sizeof(stack->normal));
         memcpy(&currentRenderer->state.texCoords[stack->activeTexCoord], stack->texCoord, sizeof(stack->texCoord));
@@ -116,6 +122,7 @@ void AttribStack_pop() {
     }
 
     if (stack->mask & GL_ENABLE_BIT) {
+        currentRenderer->state.colorSum=stack->colorSum;
         currentRenderer->state.primitiveRestart=stack->primitiveRestart;
         currentRenderer->state.primitiveRestartFixed=stack->primitiveRestartFixed;
         GLRenderer_setCapabilityState(currentRenderer, GL_ALPHA_TEST, stack->alphaTest, -1);
@@ -128,6 +135,7 @@ void AttribStack_pop() {
     }
 
     if (stack->mask & GL_FOG_BIT) {
+        currentRenderer->state.fogCoordSource=stack->fogCoordSource;
         GLRenderer_setCapabilityState(currentRenderer, GL_FOG, stack->fog, -1);
         GLRenderer_setFogParams(currentRenderer, GL_FOG_COLOR, stack->fogColor);
         GLRenderer_setFogParams(currentRenderer, GL_FOG_DENSITY, &stack->fogDensity);

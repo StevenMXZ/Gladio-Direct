@@ -16,7 +16,9 @@ typedef struct AttribStack {
     GLfloat clearColor[4];
     GLboolean colorMask[4];
 
-    GLfloat color[4];
+    GLfloat color[4], secondaryColor[4], fogCoord;
+    GLenum fogCoordSource;
+    GLboolean colorSum;
     GLfloat normal[3];
     GLfloat texCoord[4];
 

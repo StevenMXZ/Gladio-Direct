@@ -47,6 +47,7 @@ typedef struct Geometry {
     ArrayBuffer vertices;
     ArrayBuffer colors;
     ArrayBuffer normals;
+    ArrayBuffer secondaryColors, fogCoords;
     ArrayBuffer texCoords[MAX_TEXTURES];
     ArrayBuffer indices;
 } Geometry;
@@ -119,6 +120,9 @@ typedef struct GLState {
 
     float color[4];
     float normal[3];
+    float secondaryColor[4], fogCoord;
+    GLenum fogCoordSource;
+    bool colorSum;
     float lightModelAmbient[4];
     bool lightModelTwoSide;
     float texCoords[MAX_TEXTURES][4];

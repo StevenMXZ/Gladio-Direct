@@ -45,6 +45,7 @@ typedef struct MaterialOptions {
     uint8_t numTextures;
     ARBProgram* vertexProgram;
     ARBProgram* fragmentProgram;
+    bool colorSum, explicitFogCoord;
 } MaterialOptions;
 
 typedef struct ShaderMaterial {
@@ -82,7 +83,7 @@ extern void ShaderMaterial_updatePointUniforms(ShaderMaterial* material, GLRende
 extern void ShaderMaterial_updateUniforms(ShaderMaterial* material, GLRenderer* renderer, MaterialOptions* options);
 
 static inline uint32_t generateMaterialHash(MaterialOptions* options) {
-    char key[] = {0, 0, 0, 0, '-', 0, 0, 0, 0, '-', INT2CHR(options->lighting), '-', INT2CHR(options->alphaTest), '-', INT2CHR(options->fog), '-', INT2CHR(options->pointSprite), '-', INT2CHR(options->transformVertex), '-', INT2CHR(options->numTextures)};
+    char key[] = {0, 0, 0, 0, '-', 0, 0, 0, 0, '-', INT2CHR(options->lighting), '-', INT2CHR(options->alphaTest), '-', INT2CHR(options->fog), '-', INT2CHR(options->pointSprite), '-', INT2CHR(options->transformVertex), '-', INT2CHR(options->numTextures), '-', INT2CHR(options->colorSum), '-', INT2CHR(options->explicitFogCoord)};
     int vertex = options->vertexProgram ? options->vertexProgram->id : 0;
     int fragment = options->fragmentProgram ? options->fragmentProgram->id : 0;
     memcpy(key, &vertex, sizeof(vertex));

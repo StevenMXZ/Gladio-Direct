@@ -209,6 +209,8 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
         case GL_LIGHTING:*params=currentRenderer->state.lighting;return;
         case GL_FOG:*params=currentRenderer->state.fog.enabled;return;
         case GL_MATRIX_MODE: *params = GL_MODELVIEW + currentRenderer->matrixIndex; return;
+        case GL_COLOR_SUM:*params=currentRenderer->state.colorSum;return;
+        case GL_FOG_COORDINATE_SOURCE:*params=currentRenderer->state.fogCoordSource;return;
         case GL_PRIMITIVE_RESTART:*params=currentRenderer->state.primitiveRestart;return;
         case GL_PRIMITIVE_RESTART_FIXED_INDEX:*params=currentRenderer->state.primitiveRestartFixed;return;
         case GL_PRIMITIVE_RESTART_INDEX:*params=(GLint)currentRenderer->state.restartIndex;return;
@@ -239,6 +241,9 @@ API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
     case GL_LIGHTING:*params=currentRenderer->state.lighting;return;
     case GL_FOG:*params=currentRenderer->state.fog.enabled;return;
     case GL_DOUBLEBUFFER:*params=currentRenderer->doubleBuffered;return;
+    case GL_COLOR_SUM:*params=currentRenderer->state.colorSum;return;
+    case GL_FOG_COORDINATE_ARRAY:*params=currentRenderer->clientState.vao->attribs[FOG_COORD_ARRAY_INDEX].state!=0;return;
+    case GL_SECONDARY_COLOR_ARRAY:*params=currentRenderer->clientState.vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].state!=0;return;
     case GL_PRIMITIVE_RESTART:*params=currentRenderer->state.primitiveRestart;return;
     case GL_PRIMITIVE_RESTART_FIXED_INDEX:*params=currentRenderer->state.primitiveRestartFixed;return;
     default:glGetBooleanv(pname,params);return;}
@@ -251,6 +256,7 @@ API(void, glGetFloatv, (GLenum pname, GLfloat* params)) {
         case GL_SHADER_BINARY_FORMATS:return;
         case GL_ALPHA_TEST_REF:*params=currentRenderer->state.alphaTest.ref;return;
         case GL_MODELVIEW_MATRIX: case GL_PROJECTION_MATRIX: case GL_TEXTURE_MATRIX:
+        case GL_CURRENT_SECONDARY_COLOR: case GL_CURRENT_FOG_COORDINATE:
         case GL_CURRENT_COLOR: case GL_CURRENT_NORMAL: case GL_CURRENT_TEXTURE_COORDS:
             GLRenderer_getParamsv(currentRenderer,pname,GL_FLOAT,params); return;
         default: glGetFloatv(pname,params); return;

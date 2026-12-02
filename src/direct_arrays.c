@@ -12,6 +12,18 @@ API(void,glVertexPointer,(GLint size,GLenum type,GLsizei stride,const void* ptr)
 API(void,glColorPointer,(GLint size,GLenum type,GLsizei stride,const void* ptr)){pointer(COLOR_ARRAY_INDEX,size,type,1,stride,ptr);}
 API(void,glNormalPointer,(GLenum type,GLsizei stride,const void* ptr)){pointer(NORMAL_ARRAY_INDEX,3,type,1,stride,ptr);}
 API(void,glTexCoordPointer,(GLint size,GLenum type,GLsizei stride,const void* ptr)){if(gd_api_ready())pointer(TEXCOORD_ARRAY_INDEX+currentRenderer->clientState.activeTexCoord,size,type,0,stride,ptr);}
+API(void,glSecondaryColorPointer,(GLint size,GLenum type,GLsizei stride,const void* ptr)){
+    if(size!=3){gd_api_error(GL_INVALID_VALUE);return;}
+    if(type!=GL_BYTE&&type!=GL_UNSIGNED_BYTE&&type!=GL_SHORT&&type!=GL_UNSIGNED_SHORT&&
+       type!=GL_INT&&type!=GL_UNSIGNED_INT&&type!=GL_FLOAT&&type!=GL_DOUBLE){gd_api_error(GL_INVALID_ENUM);return;}
+    pointer(SECONDARY_COLOR_ARRAY_INDEX,size,type,1,stride,ptr);
+}
+API(void,glFogCoordPointer,(GLenum type,GLsizei stride,const void* ptr)){
+    if(type!=GL_FLOAT&&type!=GL_DOUBLE){gd_api_error(GL_INVALID_ENUM);return;}
+    pointer(FOG_COORD_ARRAY_INDEX,1,type,0,stride,ptr);
+}
+API(void,glSecondaryColorPointerEXT,(GLint size,GLenum type,GLsizei stride,const void* ptr)){api_glSecondaryColorPointer(size,type,stride,ptr);}
+API(void,glFogCoordPointerEXT,(GLenum type,GLsizei stride,const void* ptr)){api_glFogCoordPointer(type,stride,ptr);}
 API(void,glEnableClientState,(GLenum array)){
     if(!gd_api_state_change())return;int index=GLClientState_getArrayIndex(array);
     if(index<0){gd_api_error(GL_INVALID_ENUM);return;}if(index==TEXCOORD_ARRAY_INDEX)index+=currentRenderer->clientState.activeTexCoord;
@@ -274,7 +286,9 @@ static int legacy_draw(GLenum mode,int first,int count,GLenum type,const void* i
         if(offset>(uint64_t)ebo->size||bytes>(uint64_t)ebo->size-offset)goto out;index_data=element.data+offset;}
     unsigned first_index=0,previous[2]={0};unsigned batch=0;
     GLenum primitive=mode==GL_LINE_LOOP?GL_LINE_STRIP:mode;
-    float saved_color[4],saved_normal[3],saved_tex[MAX_TEXTURES][4];
+    float saved_color[4],saved_normal[3],saved_tex[MAX_TEXTURES][4],saved_secondary[4];
+    float saved_fog=currentRenderer->state.fogCoord;
+    memcpy(saved_secondary,currentRenderer->state.secondaryColor,sizeof(saved_secondary));
     memcpy(saved_color,currentRenderer->state.color,sizeof(saved_color));memcpy(saved_normal,currentRenderer->state.normal,sizeof(saved_normal));memcpy(saved_tex,currentRenderer->state.texCoords,sizeof(saved_tex));
     GLRenderer_reserveBatchVertices(currentRenderer,count<60000?count:60000);
     GLRenderer_beginImmediate(currentRenderer,primitive);
@@ -291,6 +305,8 @@ static int legacy_draw(GLenum mode,int first,int count,GLenum type,const void* i
     ok=1;
 restore:
     GLRenderer_endImmediate(currentRenderer);GLRenderer_drawImmediate(currentRenderer);
+    memcpy(currentRenderer->state.secondaryColor,saved_secondary,sizeof(saved_secondary));
+    currentRenderer->state.fogCoord=saved_fog;
     memcpy(currentRenderer->state.color,saved_color,sizeof(saved_color));memcpy(currentRenderer->state.normal,saved_normal,sizeof(saved_normal));memcpy(currentRenderer->state.texCoords,saved_tex,sizeof(saved_tex));
 out:
     for(unsigned i=0;i<GENERIC_VERTEX_ARRAY_INDEX;i++)release(&sources[i]);release(&element);return ok;
