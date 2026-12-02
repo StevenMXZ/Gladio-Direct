@@ -161,3 +161,7 @@ python3 native/gladio/tools/generate_dispatch.py
 The dispatch loader publishes no partial table on failure. Every GLES symbol
 needed by the core/frontend must resolve before context creation. Unsupported
 commands are explicit ABI stubs, not dynamically forwarded host entry points.
+
+### Runtime performance controls
+
+The Android default framebuffer uses one exported RGBA AHB when the host supports GL_MESA_framebuffer_flip_y. Otherwise a lazily allocated render image and GPU Y-flip blit remain necessary. Set GLADIO_DIRECT_RGBA=0 to force the fallback. Host X11 tests retain their two-image fixture. The producer completion wait remains mandatory until the Xserver transport supports acquire fences end to end. GLX defaults to experimental desktop 3.3; GLADIO_LEGACY_VERSION=1 restores the former default 2.1. This is not a conformance claim. Native BCn upload, persistent program binaries, full legacy display lists, and unimplemented modern extension families remain follow-up work.

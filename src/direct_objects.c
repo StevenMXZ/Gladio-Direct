@@ -108,8 +108,9 @@ static void* decode_blocks(GLenum format,int w,int h,int size,const void* data) 
         mapped=glMapBufferRange(GL_PIXEL_UNPACK_BUFFER,(GLintptr)data,size,GL_MAP_READ_BIT);input=mapped;
     }
     if(!input)return NULL;
-    void* aligned=malloc(size);if(!aligned){if(mapped)glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);return NULL;}
-    memcpy(aligned,input,size);void* rgba=decompressTexImage2D(format,w,h,aligned,NULL);free(aligned);
+    void* aligned=NULL;
+    if((uintptr_t)input%8){aligned=malloc(size);if(!aligned){if(mapped)glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);return NULL;}memcpy(aligned,input,size);input=aligned;}
+    void* rgba=decompressTexImage2D(format,w,h,(void*)input,h>=128?gd_decode_pool():NULL);free(aligned);
     if(mapped)glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);
     if(rgba)swapPixelsRedBlue(rgba,4,w*h*4);return rgba;
 }

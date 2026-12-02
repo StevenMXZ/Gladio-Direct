@@ -1510,6 +1510,7 @@ static void destroyShaderObject(GLClientState* clientState, ShaderObject* shader
     clearShaderCode(shader);
     free(shader->source);
     free(shader->compiledSource);
+    free(shader->nativeSource);
     free(shader);
 }
 
@@ -1726,11 +1727,16 @@ static void compileShaderObject(ShaderProgram* program, ShaderObject* shader) {
     printShaderLines(shader->type, shader->id, program->id, shaderSource.buffer, strlen(shaderSource.buffer));
 #endif
 
+    if(shader->nativeSource&&shader->compileStatus==COMPILE_STATUS_SUCCESS&&!strcmp(shader->nativeSource,shaderSource.buffer)){
+        ArrayBuffer_free(&shaderSource);return;
+    }
+    free(shader->nativeSource);shader->nativeSource=NULL;
     glShaderSource(shader->id, 1, (const GLchar* const*)&shaderSource.buffer, NULL);
     glCompileShader(shader->id);
     GLint compileStatus;
     glGetShaderiv(shader->id, GL_COMPILE_STATUS, &compileStatus);
     shader->compileStatus = compileStatus ? COMPILE_STATUS_SUCCESS : COMPILE_STATUS_ERROR;
+    if(compileStatus)shader->nativeSource=strdup(shaderSource.buffer);
     if (!compileStatus) {
         char log[2048] = {0};
         glGetShaderInfoLog(shader->id, sizeof(log), NULL, log);

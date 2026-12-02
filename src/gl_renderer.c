@@ -863,6 +863,7 @@ void GLRenderer_destroy(GLRenderer* renderer) {
     if (!renderer) return;
     glDeleteBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
     glDeleteBuffers(MAX_GENERIC_VERTEX_ATTRIBS,renderer->streamBuffers);
+    if(renderer->streamIndexBuffer)glDeleteBuffers(1,&renderer->streamIndexBuffer);
 
     GLVertexArrayObject_delete(&renderer->clientState, 0);
     GLRenderer_resetFrameCount(renderer);

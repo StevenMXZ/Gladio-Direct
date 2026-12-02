@@ -84,6 +84,8 @@ int main(int argc,char** argv){
     compressed(GL_TEXTURE_2D,1,0x83f1,4,4,0,8,dxt);
     void (*get_compressed)(GLenum,GLint,void*)=dlsym(gl,"glGetCompressedTexImage");assert(get_compressed);
     unsigned char mip_blocks[8];get_compressed(GL_TEXTURE_2D,1,mip_blocks);assert(!error());
+    unsigned char blocks[128*128/2];for(size_t i=0;i<sizeof(blocks);i+=8)memcpy(blocks+i,dxt,8);
+    compressed(GL_TEXTURE_2D,0,0x83f1,128,128,0,sizeof(blocks),blocks);assert(!error());
     assert(!error());delete_fb(1,&fb);delete_textures(1,&texture);delete_buffers(1,&vbo);delete_buffers(1,&ebo);delete_buffers(1,&pbo);
     gd_context_destroy(ctx);assert(gd_context_release());assert(gd_runtime_shutdown());return 0;
 }

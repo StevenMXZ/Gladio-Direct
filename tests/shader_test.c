@@ -37,6 +37,7 @@ int main(int argc, char** argv) {
     GLuint vs = create_shader(GL_VERTEX_SHADER), fs = create_shader(GL_FRAGMENT_SHADER);
     const char* vparts[] = {"#version 120\nvoid main(){gl_", "Position=gl_Vertex;}\n"};
     source(vs,2,vparts,NULL); compile(vs); check_shader(vs,get_shader,shader_log);
+    compile(vs);check_shader(vs,get_shader,shader_log);
     const char* good = "#version 120\nvoid main(){gl_FragColor=vec4(0.0,1.0,0.0,1.0);}\n";
     GLint length = strlen(good);
     char with_garbage[256]; snprintf(with_garbage,sizeof(with_garbage),"%sINVALID_GARBAGE",good);

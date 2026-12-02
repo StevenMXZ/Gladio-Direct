@@ -12,6 +12,7 @@ typedef struct GDDrawable {
     bool pbuffer,hudPublished;int interval;GDWire* wire;GDTarget* offscreen;
     GDFrame* frames[3];GDFrame* retired;unsigned back;uint32_t serial,complete;
     uint64_t msc,ust;unsigned long events;
+    unsigned pendingWidth,pendingHeight,geometryAge;
     struct GDDrawable* next;
 } GDDrawable;
 struct __GLXFBConfigRec {GDDisplay* display;GDVisual visual;int id;bool doubleBuffered;};
@@ -116,7 +117,8 @@ int glXGetConfig(Display* dpy,XVisualInfo* v,int a,int* out){
 }
 GLXContext glXCreateContextAttribsARB(Display* dpy,GLXFBConfig config,GLXContext shared,Bool direct,const int* attrs){
     (void)direct;pthread_mutex_lock(&mutex);reap_contexts();GDDisplay* d=get_display(dpy);GLXContext c=NULL;
-    int major=2,minor=1,profile=GLX_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB,flags=0;
+    int major=3,minor=3,profile=GLX_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB,flags=0;
+    const char* legacy=getenv("GLADIO_LEGACY_VERSION");if(legacy&&!strcmp(legacy,"1")){major=2;minor=1;}
     if(!d||!valid_config(d,config)||(shared&&(!valid_context(shared)||shared->deleted||shared->display!=d)))goto out;
     if(attrs)for(int i=0;i<128&&attrs[i];i+=2)switch(attrs[i]){
         case GLX_CONTEXT_MAJOR_VERSION_ARB:major=attrs[i+1];break;case GLX_CONTEXT_MINOR_VERSION_ARB:minor=attrs[i+1];break;
@@ -138,6 +140,7 @@ GLXContext glXCreateContext(Display* dpy,XVisualInfo* visual,GLXContext shared,B
 static void frame_free(GDDrawable* p,GDFrame* f){if(!f)return;gd_wire_free_pixmap(p->wire,f->pixmap);gd_target_destroy(f->target);free(f);}
 static int events(GDDrawable* p,int wait){
     GDWireEvent e;int result=gd_wire_event(p->wire,&e,wait);if(result<=0)return result;
+    if(e.type==0&&e.width&&e.height){p->pendingWidth=e.width;p->pendingHeight=e.height;}
     if(e.type==1){p->complete=e.serial;p->msc=e.msc;p->ust=e.ust;}
     if(e.type==2){for(unsigned i=0;i<3;i++)if(p->frames[i]&&p->frames[i]->pixmap==e.pixmap&&p->frames[i]->serial==e.serial)p->frames[i]->busy=false;
         for(GDFrame* f=p->retired;f;f=f->next)if(f->pixmap==e.pixmap&&f->serial==e.serial)f->busy=false;}
@@ -220,7 +223,9 @@ void glXSwapBuffers(Display* dpy,GLXDrawable id){
     if(!gd_context_prepare_present()){println("gladio: AHB presentation preparation failed");goto out;}glFinish();
     if(currentRenderer->drawFront){preserve=back(p);gd_target_acquire(preserve);}
     while(events(p,0)>0){}
-    unsigned width,height,depth;if(!gd_wire_geometry(p->wire,p->window,&width,&height,&depth))goto out;
+    unsigned width=p->pendingWidth?p->pendingWidth:p->width,height=p->pendingHeight?p->pendingHeight:p->height,depth=p->depth;
+    p->pendingWidth=p->pendingHeight=0;
+    if(++p->geometryAge>=16){p->geometryAge=0;if(!gd_wire_geometry(p->wire,p->window,&width,&height,&depth))goto out;}
     if(width!=p->width||height!=p->height){
         /* Present the completed old-size frame; the next back buffer uses the new size. */
         GDFrame* old=p->frames[p->back];old->serial=++p->serial;old->busy=true;
@@ -269,7 +274,7 @@ int glXSwapIntervalSGI(int interval){return interval<1?GLX_BAD_VALUE:glXSwapInte
 void glXSelectEvent(Display* dpy,GLXDrawable id,unsigned long mask){pthread_mutex_lock(&mutex);GDDisplay* d=get_display(dpy);GDDrawable* p=d?find_drawable(d,id):NULL;if(p)p->events=mask;pthread_mutex_unlock(&mutex);}
 void glXGetSelectedEvent(Display* dpy,GLXDrawable id,unsigned long* mask){unsigned value;glXQueryDrawable(dpy,id,GLX_EVENT_MASK,&value);*mask=value;}
 void glXWaitGL(void){if(currentRenderer){GLRenderer_drawImmediate(currentRenderer);glFinish();}}
-void glXWaitX(void){Display* dpy=glXGetCurrentDisplay();if(dpy&&xsync)xsync(dpy,0);}
+void glXWaitX(void){Display* dpy=glXGetCurrentDisplay();if(dpy&&xsync)xsync(dpy,0);pthread_mutex_lock(&mutex);GLXContext c=current();GDDrawable* p=c?find_drawable(c->display,c->draw):NULL;if(p)p->geometryAge=16;pthread_mutex_unlock(&mutex);}
 GLXPixmap glXCreatePixmap(Display* dpy,GLXFBConfig c,Pixmap p,const int* attrs){(void)dpy;(void)c;(void)p;(void)attrs;return 0;}
 GLXPixmap glXCreateGLXPixmap(Display* dpy,XVisualInfo* v,Pixmap p){(void)dpy;(void)v;(void)p;return 0;}
 void glXDestroyPixmap(Display* dpy,GLXPixmap p){destroy_drawable(dpy,p);}
