@@ -23,6 +23,25 @@ int main(int argc,char** argv){
     GDContext* ctx=gd_context_create(32,32,NULL);assert(ctx&&gd_context_make_current(ctx));viewport(0,0,32,32);
     GLfloat vertices[]={-1,-1,1,-1,0,1};
     enable_client(0x8074);vertex_pointer(2,GL_FLOAT,0,vertices);color3(1,0,0);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);
+    GLfloat offset_vertices[]={99,99,99,99,-1,-1,1,-1,0,1};
+    vertex_pointer(2,GL_FLOAT,0,offset_vertices);color3(0,1,0);draw_arrays(GL_TRIANGLES,2,3);pixel(read,0,255,0);
+    /* Exercise non-zero streaming offsets, then wrap the initial 64 KiB store. */
+    vertex_pointer(2,GL_FLOAT,0,vertices);
+    for (int i=0; i<2800; ++i) draw_arrays(GL_TRIANGLES,0,3);
+    pixel(read,0,255,0);assert(!error());
+    void (*matrix_mode)(GLenum)=dlsym(gl,"glMatrixMode");
+    void (*load_identity)(void)=dlsym(gl,"glLoadIdentity");
+    void (*translate)(GLfloat,GLfloat,GLfloat)=dlsym(gl,"glTranslatef");
+    assert(matrix_mode&&load_identity&&translate);
+    matrix_mode(0x1700);load_identity();translate(4,0,0);color(0,0,0,1);clear(GL_COLOR_BUFFER_BIT);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,0,0);
+    load_identity();draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0);assert(!error());
+    void (*load_transpose)(const GLfloat*)=dlsym(gl,"glLoadTransposeMatrixf");
+    assert(load_transpose);
+    const GLfloat row_major[]={1,0,0,4,0,1,0,0,0,0,1,0,0,0,0,1};
+    load_transpose(row_major);color(0,0,0,1);clear(GL_COLOR_BUFFER_BIT);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,0,0);
+    load_identity();draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0);assert(!error());
     void (*begin)(GLenum)=dlsym(gl,"glBegin");
     void (*end)(void)=dlsym(gl,"glEnd");
     void (*array_element)(GLint)=dlsym(gl,"glArrayElementEXT");

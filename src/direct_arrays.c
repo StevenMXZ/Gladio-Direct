@@ -150,6 +150,22 @@ API(void,glVertexAttribI4uiv,(GLuint index,const GLuint* v)){
 }
 API(void,glVertexAttribI4i,(GLuint index,GLint x,GLint y,GLint z,GLint w)){GLint v[]={x,y,z,w};api_glVertexAttribI4iv(index,v);}
 API(void,glVertexAttribI4ui,(GLuint index,GLuint x,GLuint y,GLuint z,GLuint w)){GLuint v[]={x,y,z,w};api_glVertexAttribI4uiv(index,v);}
+API(void,glVertexAttribI1i,(GLuint index,GLint x)){api_glVertexAttribI4i(index,x,0,0,1);}
+API(void,glVertexAttribI1iv,(GLuint index,const GLint* v)){api_glVertexAttribI4i(index,v[0],0,0,1);}
+API(void,glVertexAttribI2i,(GLuint index,GLint x,GLint y)){api_glVertexAttribI4i(index,x,y,0,1);}
+API(void,glVertexAttribI2iv,(GLuint index,const GLint* v)){api_glVertexAttribI4i(index,v[0],v[1],0,1);}
+API(void,glVertexAttribI3i,(GLuint index,GLint x,GLint y,GLint z)){api_glVertexAttribI4i(index,x,y,z,1);}
+API(void,glVertexAttribI3iv,(GLuint index,const GLint* v)){api_glVertexAttribI4i(index,v[0],v[1],v[2],1);}
+API(void,glVertexAttribI1ui,(GLuint index,GLuint x)){api_glVertexAttribI4ui(index,x,0,0,1);}
+API(void,glVertexAttribI1uiv,(GLuint index,const GLuint* v)){api_glVertexAttribI4ui(index,v[0],0,0,1);}
+API(void,glVertexAttribI2ui,(GLuint index,GLuint x,GLuint y)){api_glVertexAttribI4ui(index,x,y,0,1);}
+API(void,glVertexAttribI2uiv,(GLuint index,const GLuint* v)){api_glVertexAttribI4ui(index,v[0],v[1],0,1);}
+API(void,glVertexAttribI3ui,(GLuint index,GLuint x,GLuint y,GLuint z)){api_glVertexAttribI4ui(index,x,y,z,1);}
+API(void,glVertexAttribI3uiv,(GLuint index,const GLuint* v)){api_glVertexAttribI4ui(index,v[0],v[1],v[2],1);}
+API(void,glVertexAttribI4bv,(GLuint index,const GLbyte* v)){api_glVertexAttribI4i(index,v[0],v[1],v[2],v[3]);}
+API(void,glVertexAttribI4sv,(GLuint index,const GLshort* v)){api_glVertexAttribI4i(index,v[0],v[1],v[2],v[3]);}
+API(void,glVertexAttribI4ubv,(GLuint index,const GLubyte* v)){api_glVertexAttribI4ui(index,v[0],v[1],v[2],v[3]);}
+API(void,glVertexAttribI4usv,(GLuint index,const GLushort* v)){api_glVertexAttribI4ui(index,v[0],v[1],v[2],v[3]);}
 API(void,glGenVertexArrays,(GLsizei n,GLuint* ids)){if(gd_api_state_change())glGenVertexArrays(n,ids);}
 API(void,glBindVertexArray,(GLuint id)){
     if(!gd_api_state_change())return;GLClientState* s=&currentRenderer->clientState;GLBuffer* bindings[MAX_BUFFER_TARGETS];memcpy(bindings,s->vao->buffer,sizeof(bindings));
