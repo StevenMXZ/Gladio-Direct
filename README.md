@@ -6,7 +6,8 @@ linked into that library without installing a separate `gladiorenderer.so`.
 It now also links into an experimental **single `libGL.so.1`** with private
 EGL/GLES dispatch, local pbuffer contexts and an initial desktop OpenGL frontend.
 There is no window presentation or GLX context/drawable implementation yet;
-this is not an installable game driver. The app's existing drivers are unchanged.
+this is not yet a usable game driver. The app now exposes Gladio as an optional
+OpenGL selection; the other driver options retain their behaviour.
 
 ## Sources and adaptations
 
@@ -98,6 +99,35 @@ not a substitute for GLX. Current limitations include deletion of a bound
 program (rejected until deferred deletion is implemented), incomplete GL error
 validation and no per-context capability negotiation.
 
+## App integration
+
+Gladio appears in the existing OpenGL selector for containers and shortcuts,
+with persisted identifier `gladio`. Default initialization preserves that choice.
+The launch path selects its library directory and does not apply Mesa/Zink loader
+settings to it. Vulkan selections still configure Vulkan applications separately.
+
+The app's native CMake build includes this project. On Android, it produces
+`libgladio.so` inside the APK with SONAME `libGL.so.1`; the standalone Linux build
+continues to produce `libGL.so.1`. `GladioDriverInstaller` validates the ARM64 ELF
+and installs it into `opengl-bundled-v1/gladio-<SHA256>/libGL.so.1`, with a relative
+`libGL.so` symlink. A changed APK binary selects a new directory, retaining the
+old one for existing processes. No ImageFS driver is overwritten, and a missing
+Gladio binary fails explicitly rather than falling back to Zink.
+
+The standalone driver has been cross-compiled with NDK 29 for Android ARM64.
+This confirms compilation and linkage, not execution on Android. The complete
+APK and the UI have not been built or exercised on a device in this workspace.
+
+Run installer/selection JVM tests with Java 17+:
+
+```sh
+bash .github/scripts/test-gladio-java.sh
+```
+
+The Gladio workflow runs host rendering/sanitizer tests, these JVM tests and an
+ARM64 Android cross-build. The app's native subdirectory excludes standalone
+test executables, so they do not enter the APK.
+
 ## Remaining integration
 
 1. Complete the desktop OpenGL frontend (arrays, textures/buffers, remaining
@@ -109,8 +139,8 @@ validation and no per-context capability negotiation.
    handle-socket handshake, Present events, buffer release and resize.
    Reuse `upstream2`'s existing server importer in `native_extensions.cpp`.
    Do not assume generic DRM DRI3 or equate Present completion with GPU release.
-4. Validate capabilities and shader behaviour on Android, then package a
-   single `libGL.so.1` and expose it as an optional driver in the app.
+4. Validate capabilities and shader behaviour on Android, complete the GLX/AHB
+   runtime, and verify the already wired APK installation/selection on device.
 
 Black screens observed with Lorica have not been diagnosed here; shader
 translation is a candidate, not an established cause. These host checks do
