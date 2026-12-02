@@ -1,6 +1,11 @@
 #include "direct_api.h"
 #include <limits.h>
 static GLVertexAttrib* attribute(unsigned index){return index<VERTEX_ATTRIB_COUNT?&currentRenderer->clientState.vao->attribs[index]:NULL;}
+/* Conventional array state is not an input of a pure generic GLSL program. */
+static bool uses_legacy_vertex(void){
+    ShaderProgram* program=currentRenderer->clientState.program;
+    return attribute(POSITION_ARRAY_INDEX)->state&&(!program||program->hasBuiltinAttributes);
+}
 static int type_size(GLenum t){switch(t){case GL_BYTE:case GL_UNSIGNED_BYTE:return 1;case GL_SHORT:case GL_UNSIGNED_SHORT:case GL_HALF_FLOAT:return 2;case GL_FIXED:case GL_INT:case GL_UNSIGNED_INT:case GL_FLOAT:return 4;case GL_DOUBLE:return 8;default:return 0;}}
 static void pointer(unsigned index,int size,GLenum type,GLboolean normalized,GLsizei stride,const void* ptr){
     if(!gd_api_state_change())return;int bytes=type_size(type);
@@ -345,7 +350,7 @@ static void draw_restart(GLenum mode,int count,GLenum type,const void* indices,i
     unsigned bytes=type_size(type);
     GLuint fixed=type==GL_UNSIGNED_BYTE?UINT8_MAX:type==GL_UNSIGNED_SHORT?UINT16_MAX:UINT32_MAX;
     GLuint marker=currentRenderer->state.primitiveRestartFixed?fixed:currentRenderer->state.restartIndex;
-    bool native=marker==fixed&&currentRenderer->clientState.program&&!attribute(POSITION_ARRAY_INDEX)->state;
+    bool native=marker==fixed&&currentRenderer->clientState.program&&!uses_legacy_vertex();
     for(unsigned i=0;native&&i<MAX_GENERIC_VERTEX_ATTRIBS;i++){
         GLVertexAttrib* a=attribute(GENERIC_VERTEX_ARRAY_INDEX+i);
         if(a->state&&!a->boundArrayBuffer)native=false;
@@ -402,7 +407,7 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
         draw_restart(mode,count,type,indices,instances,basevertex);return;
     }
     uint64_t profile=gd_profile_start(&currentRenderer->profile);
-    if(attribute(POSITION_ARRAY_INDEX)->state){
+    if(uses_legacy_vertex()){
         if(instances==1&&!basevertex&&GLRenderer_drawLegacyFast(currentRenderer,mode,first,count,type,indices)){
             gd_profile_end(&currentRenderer->profile,GD_FAST,profile,0);
             GLRenderer_profileError(currentRenderer,"legacy-fast");return;

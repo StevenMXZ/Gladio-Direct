@@ -2305,6 +2305,7 @@ static void linkShaderProgram(ShaderProgram* program) {
         }
     }
 
+    program->hasBuiltinAttributes=hasBuiltinAttributes;
     if (hasBuiltinAttributes) {
         program->location.attributes[POSITION_ARRAY_INDEX] = glGetAttribLocation(program->id, "gd_Vertex");
         program->location.attributes[COLOR_ARRAY_INDEX] = glGetAttribLocation(program->id, "gd_Color");

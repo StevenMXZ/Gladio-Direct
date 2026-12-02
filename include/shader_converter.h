@@ -68,6 +68,7 @@ typedef struct ShaderProgram {
     SparseArray fragDataLocations;
     ArrayList attachedShaders;
     bool hasBuiltinUniforms;
+    bool hasBuiltinAttributes;
     bool hasBuiltinColor;
 
     struct {

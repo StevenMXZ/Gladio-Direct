@@ -849,7 +849,8 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
 
     if (clientState->program) {
         for (int i = 0; i < VERTEX_ATTRIB_COUNT; i++) {
-            if (clientState->vao->attribs[i].boundArrayBuffer > 0) {
+            if (clientState->vao->attribs[i].state && clientState->vao->attribs[i].boundArrayBuffer > 0 &&
+                clientState->program->location.attributes[i] >= 0) {
                 GLVertexAttrib* vertexAttrib = &clientState->vao->attribs[i];
                 glBindBuffer(GL_ARRAY_BUFFER, clientState->vao->attribs[i].boundArrayBuffer);
                 int location = clientState->program->location.attributes[i];

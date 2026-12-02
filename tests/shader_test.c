@@ -164,6 +164,11 @@ int main(int argc, char** argv) {
     uniform_matrix(matrix_location,1,GL_FALSE,identity);
     GLfloat positions[]={-1,-1,3,-1,-1,3}; GLuint ab;gen_buffers(1,&ab);
     bind_buffer(GL_ARRAY_BUFFER,ab);buffer_data(GL_ARRAY_BUFFER,sizeof(positions),positions,GL_STATIC_DRAW);
+    void (*legacy_pointer)(GLint,GLenum,GLsizei,const void*)=dlsym(library,"glVertexPointer");
+    void (*legacy_enable)(GLenum)=dlsym(library,"glEnableClientState");
+    assert(legacy_pointer&&legacy_enable);
+    /* A stale conventional array is not an input of this GLSL program. */
+    legacy_pointer(2,GL_FLOAT,0,0);legacy_enable(0x8074);
     attrib_pointer(0,2,GL_FLOAT,GL_FALSE,0,0);enable_attrib(0);
     clear_color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);draw_instanced(GL_TRIANGLES,0,3,1);
     pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
@@ -185,6 +190,17 @@ int main(int argc, char** argv) {
     draw_restart(GL_TRIANGLES,7,GL_UNSIGNED_SHORT,0);
     pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);
     disable_restart(0x8f9d);assert(!get_error());
+    /* Relinking must update which array family supplies the shader inputs. */
+    const char* conventional_vertex="#version 120\nvoid main(){gl_Position=gl_Vertex;}\n";
+    source(av,1,&conventional_vertex,NULL);compile(av);check_shader(av,get_shader,shader_log);
+    link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
+    clear(GL_COLOR_BUFFER_BIT);draw_instanced(GL_TRIANGLES,0,3,1);
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);assert(!get_error());
+    source(av,1,&attribute_vertex,NULL);compile(av);check_shader(av,get_shader,shader_log);
+    link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
+    matrix_location=uniform_location(ap,"matrix");uniform_matrix(matrix_location,1,GL_FALSE,identity);
+    clear(GL_COLOR_BUFFER_BIT);draw_instanced(GL_TRIANGLES,0,3,1);
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);assert(!get_error());
     use(0);delete_program(ap);delete_shader(av);delete_shader(af);
     gd_context_destroy(ctx); assert(gd_context_release());
     assert(gd_runtime_shutdown());
