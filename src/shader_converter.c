@@ -1088,6 +1088,16 @@ static char* implicitConvertFunctionParams(ShaderCode* shaderCode, char* line) {
     return line;
 }
 
+/* Most builtins are complete identifiers, not prefixes. Only legacy
+   numbered texture coordinates and the literal gl_FragData[0] are special. */
+static bool matchesBuiltin(const char* builtin,const char* name,int len){
+    size_t n=strlen(builtin);
+    if((size_t)len==n&&!memcmp(builtin,name,n))return true;
+    if(!strcmp(builtin,"gl_MultiTexCoord")&&(size_t)len==n+1&&!memcmp(builtin,name,n))
+        return name[n]>='0'&&name[n]<'0'+MAX_TEXTURES;
+    if(!strcmp(builtin,"gl_FragData[0]")&&len==11&&!strncmp(name,builtin,n))return true;
+    return false;
+}
 static char* replaceReservedWords(ShaderObject* shader, char* line) {
     ArrayList subwords = {0};
     int i = 0;
@@ -1109,7 +1119,7 @@ static char* replaceReservedWords(ShaderObject* shader, char* line) {
 
             if (len > 3 && name[0] == 'g' && name[1] == 'l' && name[2] == '_') {
                 for (j = 0; j < ARRAY_SIZE(reservedBuiltinWords); j++) {
-                    if ((reservedBuiltinWords[j].shaderType == GL_NONE || reservedBuiltinWords[j].shaderType == shader->type) && cstartswith(reservedBuiltinWords[j].name, name)) {
+                    if ((reservedBuiltinWords[j].shaderType == GL_NONE || reservedBuiltinWords[j].shaderType == shader->type) && matchesBuiltin(reservedBuiltinWords[j].name,name,len)) {
                         if (len < strlen(reservedBuiltinWords[j].name)) i = nameStart + strlen(reservedBuiltinWords[j].name);
                         if (reservedBuiltinWords[j].replace) {
                             replace = strdup(reservedBuiltinWords[j].replace);

@@ -270,7 +270,9 @@ static bool choose_storage(GDTarget* t,bool allow_direct){
         t->direct=true;t->storageChosen=true;return true;
     }
     AHardwareBuffer_Desc desc;AHardwareBuffer_describe(t->presentBuffer,&desc);
-    desc.stride=0;desc.usage&=~AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+    /* The private render image is only used by GLES. CPU access and overlay
+       flags are required by neither the GPU blit nor desktop glReadPixels. */
+    desc.stride=0;desc.usage=AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT|AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
     PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC client_buffer=
         (PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC)host_GetProcAddress("eglGetNativeClientBufferANDROID");
     if(!client_buffer||AHardwareBuffer_allocate(&desc,&t->buffer))return false;
