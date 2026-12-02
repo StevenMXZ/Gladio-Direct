@@ -445,3 +445,4 @@ glSecondaryColor3usv
 glSecondaryColor3usvEXT
 glSecondaryColorPointer
 glSecondaryColorPointerEXT
+glClampColor

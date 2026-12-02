@@ -38,6 +38,13 @@ int main(int argc, char** argv) {
     LOAD(PFNGLGETSTRINGIPROC, string_indexed, "glGetStringi");
     LOAD(PFNGLGETERRORPROC, error, "glGetError");
     LOAD(PFNGLGETINTEGERVPROC, get_integer, "glGetIntegerv");
+    void (*clamp_color)(GLenum,GLenum)=dlsym(library,"glClampColor");
+    assert(clamp_color);
+    GLint clamp_value=-1;
+    get_integer(0x891c,&clamp_value);assert(clamp_value==0x891d);
+    clamp_color(0x891c,GL_TRUE);get_integer(0x891c,&clamp_value);assert(clamp_value==GL_TRUE);
+    clamp_color(0x891c,GL_FALSE);get_integer(0x891c,&clamp_value);assert(clamp_value==GL_FALSE);
+    clamp_color(0x891c,0x891d);assert(!error());
 
     /* Indexed enumeration and the string expose the same capability set. */
     const char* list = (const char*)string(GL_EXTENSIONS);

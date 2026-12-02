@@ -133,7 +133,7 @@ typedef struct GLState {
     GLenum shadeModel;
     bool primitiveRestart, primitiveRestartFixed;
     GLuint restartIndex;
-    bool clampReadColor;
+    GLenum clampReadColor;
 } GLState;
 
 typedef struct GDHostExtensions {

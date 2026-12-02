@@ -203,3 +203,13 @@ API(void, glEndConditionalRender, (void)) {
     r->conditionalActive = false;
     r->conditionalQuery = 0;
 }
+
+/* The desktop core clamp target controls pixel readback, not GLES shaders. */
+API(void, glClampColor, (GLenum target, GLenum clamp)) {
+    if (!gd_api_state_change()) return;
+    if (target != GL_CLAMP_READ_COLOR) { gd_api_error(GL_INVALID_ENUM); return; }
+    if (clamp != GL_TRUE && clamp != GL_FALSE && clamp != GL_FIXED_ONLY) {
+        gd_api_error(GL_INVALID_ENUM); return;
+    }
+    currentRenderer->state.clampReadColor = clamp;
+}

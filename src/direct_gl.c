@@ -201,6 +201,7 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
             for(unsigned i=0;i<4;i++)params[i]=GL_COMPRESSED_RGB_S3TC_DXT1_EXT+i;
             return;
         case GL_ALPHA_TEST_FUNC:*params=currentRenderer->state.alphaTest.func;return;
+        case GL_CLAMP_READ_COLOR:*params=(GLfloat)currentRenderer->state.clampReadColor;return;
         case GL_ALPHA_TEST_REF:*params=currentRenderer->state.alphaTest.ref;return;
         case GL_STEREO:case GL_AUX_BUFFERS:*params=0;return;
         case GL_DOUBLEBUFFER:*params=currentRenderer->doubleBuffered;return;
@@ -209,6 +210,7 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
         case GL_LIGHTING:*params=currentRenderer->state.lighting;return;
         case GL_FOG:*params=currentRenderer->state.fog.enabled;return;
         case GL_MATRIX_MODE: *params = GL_MODELVIEW + currentRenderer->matrixIndex; return;
+        case GL_CLAMP_READ_COLOR:*params=currentRenderer->state.clampReadColor;return;
         case GL_COLOR_SUM:*params=currentRenderer->state.colorSum;return;
         case GL_FOG_COORDINATE_SOURCE:*params=currentRenderer->state.fogCoordSource;return;
         case GL_PRIMITIVE_RESTART:*params=currentRenderer->state.primitiveRestart;return;
@@ -241,6 +243,7 @@ API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
     case GL_LIGHTING:*params=currentRenderer->state.lighting;return;
     case GL_FOG:*params=currentRenderer->state.fog.enabled;return;
     case GL_DOUBLEBUFFER:*params=currentRenderer->doubleBuffered;return;
+    case GL_CLAMP_READ_COLOR:*params=currentRenderer->state.clampReadColor!=GL_FALSE;return;
     case GL_COLOR_SUM:*params=currentRenderer->state.colorSum;return;
     case GL_FOG_COORDINATE_ARRAY:*params=currentRenderer->clientState.vao->attribs[FOG_COORD_ARRAY_INDEX].state!=0;return;
     case GL_SECONDARY_COLOR_ARRAY:*params=currentRenderer->clientState.vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].state!=0;return;

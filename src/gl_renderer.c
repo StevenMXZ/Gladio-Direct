@@ -109,7 +109,7 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
     renderer->state.colorMaterial.mode = GL_AMBIENT_AND_DIFFUSE;
 
     renderer->state.shadeModel = GL_SMOOTH;
-    renderer->state.clampReadColor = false;
+    renderer->state.clampReadColor = GL_FIXED_ONLY;
 
     for (int i = 0; i < MAX_LIGHTS; i++) initLight(&renderer->lights[i], i);
     // the default material applies even if the program never calls glMaterial
@@ -1341,7 +1341,7 @@ int GLRenderer_getParamsv(GLRenderer* renderer, GLenum pname, GLenum type, void*
             paramSize = sizeof(renderer->state.texCoords[0]);
             break;
         case GL_CLAMP_READ_COLOR:
-            if (params) *(GLint*)params = renderer->state.clampReadColor ? GL_TRUE : GL_FALSE;
+            if (params) *(GLint*)params = renderer->state.clampReadColor;
             break;
         case GL_PROGRAM_ERROR_POSITION_ARB:
             if (params) *(GLint*)params = -1;
