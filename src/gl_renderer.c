@@ -339,9 +339,23 @@ static unsigned legacy_component_size(GLenum type) {
 bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei count, GLenum type,
                                const void* indices) {
     GLClientState* s = &r->clientState;
+    bool quads = mode == GL_QUADS;
+    bool polygon = mode == GL_POLYGON;
+    /* Keep flat-shaded and indexed desktop quads in the established fallback.
+       A convex, smooth-shaded polygon maps directly to a triangle fan. */
+    if ((quads || polygon) && (type || r->state.shadeModel != GL_SMOOTH)) return false;
+    if (quads) {
+        count &= ~3;
+        if (!count) return true;
+        if (count > 262144) return false;
+    }
+    if (polygon) {
+        if (count < 3) return true;
+        mode = GL_TRIANGLE_FAN;
+    }
     if (s->program || ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
         ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB) || r->state.polygonMode != GL_FILL ||
-        r->state.point.smooth || r->state.point.sprite || r->state.lighting || mode > GL_TRIANGLE_FAN ||
+        r->state.point.smooth || r->state.point.sprite || r->state.lighting || (!quads && mode > GL_TRIANGLE_FAN) ||
         mode == GL_POINTS)
         return false;
     GLVertexAttrib* arrays = s->vao->attribs;
@@ -412,6 +426,22 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
                 return false;
         }
     }
+    size_t quadCount = 0;
+    if (quads) {
+        quadCount = (size_t)count / 4 * 6;
+        if (r->quadIndexCapacity < quadCount) {
+            uint32_t* next = realloc(r->quadIndices, quadCount * sizeof(uint32_t));
+            if (!next) return false;
+            r->quadIndices = next;
+            r->quadIndexCapacity = quadCount;
+        }
+        uint32_t start = (uint32_t)((uint64_t)first - startVertex);
+        for (size_t i=0, j=0; i<(size_t)count; i+=4, j+=6) {
+            uint32_t v = start + (uint32_t)i;
+            r->quadIndices[j]=v; r->quadIndices[j+1]=v+1; r->quadIndices[j+2]=v+2;
+            r->quadIndices[j+3]=v+3; r->quadIndices[j+4]=v; r->quadIndices[j+5]=v+2;
+        }
+    }
     uint8_t numTextures = 0;
     for (int i = 0; i < MAX_TEXTURES; i++)
         if (r->state.enabledTextures[i])
@@ -467,7 +497,11 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
             glDisableVertexAttribArray(i);
     r->legacyFastEnabled = enabled;
     if (material->location.point[0] >= 0) glUniform1f(material->location.point[0], 0.0f);
-    if (type) {
+    if (quads) {
+        size_t offset = legacy_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0,
+            quadCount*sizeof(uint32_t), r->quadIndices);
+        glDrawElements(GL_TRIANGLES, (GLsizei)quadCount, GL_UNSIGNED_INT, (const void*)(uintptr_t)offset);
+    } else if (type) {
         if (ebo)
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo->id);
         else {
@@ -1067,6 +1101,7 @@ void GLRenderer_destroy(GLRenderer* renderer) {
     if (!renderer) return;
     free(renderer->extensions);
     free(renderer->uploadScratch);
+    free(renderer->quadIndices);
     if(renderer->legacyFastVAO)glDeleteVertexArrays(1,&renderer->legacyFastVAO);
     glDeleteBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
     glDeleteBuffers(MAX_GENERIC_VERTEX_ATTRIBS,renderer->streamBuffers);

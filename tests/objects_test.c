@@ -29,6 +29,11 @@ int main(int argc,char** argv){
     vertex_pointer(2,GL_FLOAT,0,vertices);
     for (int i=0; i<2800; ++i) draw_arrays(GL_TRIANGLES,0,3);
     pixel(read,0,255,0);assert(!error());
+    GLfloat quad[]={-1,-1,1,-1,1,1,-1,1};
+    vertex_pointer(2,GL_FLOAT,0,quad);
+    color3(1,0,0);draw_arrays(0x0007,0,4);pixel(read,255,0,0);assert(!error());
+    color3(0,1,0);draw_arrays(0x0009,0,4);pixel(read,0,255,0);assert(!error());
+    vertex_pointer(2,GL_FLOAT,0,vertices);
     void (*matrix_mode)(GLenum)=dlsym(gl,"glMatrixMode");
     void (*load_identity)(void)=dlsym(gl,"glLoadIdentity");
     void (*translate)(GLfloat,GLfloat,GLfloat)=dlsym(gl,"glTranslatef");

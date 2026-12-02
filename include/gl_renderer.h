@@ -174,6 +174,8 @@ typedef struct GLRenderer {
     uint64_t fastDraws, slowDraws, immediateBatches, streamBytes, streamOrphans, uploadBytes;
     unsigned char* uploadScratch;
     size_t uploadScratchCapacity;
+    uint32_t* quadIndices;
+    size_t quadIndexCapacity;
 
     GLState state;
     GLClientState clientState;
