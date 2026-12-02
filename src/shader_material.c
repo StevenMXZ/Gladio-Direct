@@ -741,11 +741,17 @@ void ShaderMaterial_updateUniforms(ShaderMaterial* material, GLRenderer* rendere
     }
 
     if (options->fog) {
-        glUniform4fv(material->location.fog[0], 1, renderer->state.fog.color);
-        glUniform1f(material->location.fog[1], renderer->state.fog.density);
-        glUniform1f(material->location.fog[2], renderer->state.fog.start);
-        glUniform1f(material->location.fog[3], renderer->state.fog.end);
-        glUniform1f(material->location.fog[4], renderer->state.fog.mode);
+        GLfloat fog[8];
+        memcpy(fog, renderer->state.fog.color, 4 * sizeof(GLfloat));
+        fog[4] = renderer->state.fog.density;
+        fog[5] = renderer->state.fog.start;
+        fog[6] = renderer->state.fog.end;
+        fog[7] = renderer->state.fog.mode;
+        if (fixed_uniform_changed(material, 4 + MAX_TEXTURES, fog, sizeof(fog), cache)) {
+            glUniform4fv(material->location.fog[0], 1, fog);
+            for (int i = 1; i < 5; ++i)
+                glUniform1f(material->location.fog[i], fog[3+i]);
+        }
     }
 
     if (options->lighting) {

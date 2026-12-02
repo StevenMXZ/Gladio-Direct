@@ -114,6 +114,8 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
     initMaterials(renderer);
 
     glGenBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
+    const char* stream = getenv("GLADIO_LEGACY_STREAM");
+    renderer->legacyStreamDisabled = stream && strcmp(stream, "0") == 0;
 
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -124,11 +126,38 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
     renderer->queriesStartTime = nanoTime();
 }
 
+/* Append-only stream. Orphan on wrap to preserve in-flight draw ranges. */
+static size_t legacy_stream(GLRenderer* r, GLenum target, unsigned slot, size_t size, const void* data) {
+    glBindBuffer(target, r->bufferIds[slot]);
+    const size_t maximum = 4u * 1024u * 1024u;
+    if (r->legacyStreamDisabled || !size || size > maximum) {
+        glBufferData(target, size, data, GL_STREAM_DRAW);
+        r->legacyStreamCapacity[slot] = r->legacyStreamOffset[slot] = 0;
+        return 0;
+    }
+    size_t offset = (r->legacyStreamOffset[slot] + 15u) & ~(size_t)15u;
+    size_t capacity = r->legacyStreamCapacity[slot];
+    if (capacity < size || offset > capacity || size > capacity - offset) {
+        if (capacity < size) {
+            capacity = 64u * 1024u;
+            while (capacity < size) capacity *= 2;
+        }
+        glBufferData(target, capacity, NULL, GL_STREAM_DRAW);
+        offset = 0;
+        r->legacyStreamCapacity[slot] = capacity;
+    }
+    glBufferSubData(target, offset, size, data);
+    r->legacyStreamOffset[slot] = offset + size;
+    return offset;
+}
+
 static void bindVertexBuffer(GLRenderer* renderer, GLuint bufferId, GLint location, int itemSize, int size, const void* data) {
-    glBindBuffer(GL_ARRAY_BUFFER, bufferId);
-    glBufferData(GL_ARRAY_BUFFER, size, data, GL_DYNAMIC_DRAW);
+    unsigned slot = 0;
+    while (slot < ARRAY_SIZE(renderer->bufferIds) && renderer->bufferIds[slot] != bufferId) ++slot;
+    if (slot == ARRAY_SIZE(renderer->bufferIds)) return;
+    size_t offset = legacy_stream(renderer, GL_ARRAY_BUFFER, slot, size, data);
     GLRenderer_enableVertexAttribute(renderer, location);
-    glVertexAttribPointer(location, itemSize, GL_FLOAT, GL_FALSE, 0, (void*)0);
+    glVertexAttribPointer(location, itemSize, GL_FLOAT, GL_FALSE, 0, (void*)(uintptr_t)offset);
 }
 
 static void normalizeTexCoords(GLTexture* texture, ArrayBuffer* texCoords) {
@@ -143,8 +172,8 @@ static void normalizeTexCoords(GLTexture* texture, ArrayBuffer* texCoords) {
 
 static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
     Geometry* geometry = &renderer->geometry;
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, renderer->bufferIds[0]);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, geometry->indices.size, geometry->indices.buffer, GL_DYNAMIC_DRAW);
+    renderer->legacyIndexOffset = legacy_stream(renderer, GL_ELEMENT_ARRAY_BUFFER, 0,
+        geometry->indices.size, geometry->indices.buffer);
 
     if (attribLocations[POSITION_ARRAY_INDEX] != -1) {
         bindVertexBuffer(renderer, renderer->bufferIds[1], attribLocations[POSITION_ARRAY_INDEX], 4, geometry->vertices.size, geometry->vertices.buffer);
@@ -406,11 +435,9 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
             const void* ptr = (const void*)((uintptr_t)a->pointer + startVertex * (uint64_t)a->stride);
             if (!buffer) {
                 buffer = r->bufferIds[i + 1];
-                glBindBuffer(GL_ARRAY_BUFFER, buffer);
                 size_t size =
                     extent ? (extent - 1) * a->stride + (size_t)a->size * legacy_component_size(a->type) : 0;
-                glBufferData(GL_ARRAY_BUFFER, size, ptr, GL_STREAM_DRAW);
-                ptr = NULL;
+                ptr = (const void*)(uintptr_t)legacy_stream(r, GL_ARRAY_BUFFER, i + 1, size, ptr);
             } else
                 glBindBuffer(GL_ARRAY_BUFFER, buffer);
             uint32_t bit = 1u << loc;
@@ -435,14 +462,12 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
         if (stale & 1)
             glDisableVertexAttribArray(i);
     r->legacyFastEnabled = enabled;
-    glUniform1f(material->location.point[0], 0.0f);
+    if (material->location.point[0] >= 0) glUniform1f(material->location.point[0], 0.0f);
     if (type) {
         if (ebo)
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo->id);
         else {
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, r->bufferIds[0]);
-            glBufferData(GL_ELEMENT_ARRAY_BUFFER, indexBytes, indices, GL_STREAM_DRAW);
-            indices = NULL;
+            indices = (const void*)(uintptr_t)legacy_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, indexBytes, indices);
         }
         glDrawElements(mode, count, type, indices);
     } else
@@ -500,7 +525,8 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
         }
 
         int count = mesh->end - mesh->start;
-        glDrawElements(drawMode, count, GL_UNSIGNED_SHORT, (void*)(mesh->start * sizeof(short)));
+        glDrawElements(drawMode, count, GL_UNSIGNED_SHORT,
+            (void*)(uintptr_t)(renderer->legacyIndexOffset + (size_t)mesh->start * sizeof(short)));
         MEMFREE(mesh);
 
         if (drawMode == GL_POINTS && renderer->state.point.smooth && !renderer->state.point.sprite) {

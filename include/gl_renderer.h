@@ -166,6 +166,10 @@ typedef struct GLRenderer {
     GLuint legacyFastVAO;
     uint32_t legacyFastEnabled;
     GLuint bufferIds[VERTEX_ATTRIB_COUNT+1];
+    size_t legacyStreamCapacity[VERTEX_ATTRIB_COUNT+1];
+    size_t legacyStreamOffset[VERTEX_ATTRIB_COUNT+1];
+    size_t legacyIndexOffset;
+    bool legacyStreamDisabled;
 
     GLState state;
     GLClientState clientState;
