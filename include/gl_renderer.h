@@ -174,6 +174,8 @@ typedef struct GLRenderer {
     size_t legacyIndexOffset;
     bool legacyStreamDisabled;
     bool drawProfile;
+    bool conditionalActive, conditionalPass;
+    GLuint conditionalQuery;
     uint64_t fastDraws, slowDraws, immediateBatches, streamBytes, streamOrphans, uploadBytes;
     uint64_t shaderCacheHits, shaderCacheMisses;
     uint64_t fastDrawNs, slowDrawNs, streamNs, uploadNs;
@@ -207,6 +209,10 @@ typedef struct GLRenderer {
 
     PixelReadCache* pixelReadCache;
 } GLRenderer;
+
+static inline bool GLRenderer_shouldDraw(const GLRenderer* r) {
+    return !r->conditionalActive || r->conditionalPass;
+}
 
 static inline uint64_t GLRenderer_profileNow(void) {
     struct timespec t;

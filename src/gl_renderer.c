@@ -567,7 +567,7 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
         }
 
         int count = mesh->end - mesh->start;
-        glDrawElements(drawMode, count, GL_UNSIGNED_SHORT,
+        if (GLRenderer_shouldDraw(renderer)) glDrawElements(drawMode, count, GL_UNSIGNED_SHORT,
             (void*)(uintptr_t)(renderer->legacyIndexOffset + (size_t)mesh->start * sizeof(short)));
         MEMFREE(mesh);
 

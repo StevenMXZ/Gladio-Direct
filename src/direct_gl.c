@@ -37,7 +37,7 @@ API(const GLubyte*, glGetString, (GLenum name)) {
 API(void, glClearColor, (GLfloat r, GLfloat g, GLfloat b, GLfloat a)) {
     if (state_change()) glClearColor(r,g,b,a);
 }
-API(void, glClear, (GLbitfield mask)) { if (state_change()) glClear(mask); }
+API(void, glClear, (GLbitfield mask)) { if (state_change() && GLRenderer_shouldDraw(currentRenderer)) glClear(mask); }
 API(void, glViewport, (GLint x, GLint y, GLsizei w, GLsizei h)) { if (state_change()) glViewport(x,y,w,h); }
 API(void, glScissor, (GLint x, GLint y, GLsizei w, GLsizei h)) { if (state_change()) glScissor(x,y,w,h); }
 API(void, glColorMask, (GLboolean r, GLboolean g, GLboolean b, GLboolean a)) { if (state_change()) glColorMask(r,g,b,a); }

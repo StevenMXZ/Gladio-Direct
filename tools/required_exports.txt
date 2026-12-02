@@ -398,3 +398,5 @@ glVertexAttribI4bv
 glVertexAttribI4sv
 glVertexAttribI4ubv
 glVertexAttribI4usv
+glBeginConditionalRender
+glEndConditionalRender

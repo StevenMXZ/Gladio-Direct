@@ -81,7 +81,7 @@ API(void,glRasterPos4f,(GLfloat x,GLfloat y,GLfloat z,GLfloat w)){if(gd_api_stat
 API(void,glWindowPos3f,(GLfloat x,GLfloat y,GLfloat z)){if(gd_api_state_change())GLRenderer_setRasterPos(currentRenderer,false,x,y,z,1);}
 API(void,glPixelZoom,(GLfloat x,GLfloat y)){if(gd_api_state_change())GLRenderer_setPixelZoom(currentRenderer,x,y);}
 API(void,glDrawPixels,(GLsizei width,GLsizei height,GLenum format,GLenum type,const void* data)){
-    if(gd_api_state_change())GLRenderer_drawPixels(currentRenderer,width,height,format,type,(void*)data);
+    if(gd_api_state_change()&&GLRenderer_shouldDraw(currentRenderer))GLRenderer_drawPixels(currentRenderer,width,height,format,type,(void*)data);
 }
 API(void,glGetDoublev,(GLenum pname,GLdouble* params)){
     if(!gd_api_state_change())return;float values[16]={0};

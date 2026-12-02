@@ -20,6 +20,7 @@ for name in sorted(set(names)-existing):
  params=[ ''.join(p.itertext()).strip() for p in c.findall('param') ];args=[p.findtext('name') for p in c.findall('param')]
  fallback='return;' if ret=='void' else 'return 0;'
  call=f'{name}({",".join(args)});'
+ if name.startswith('glClearBuffer'):call='if(GLRenderer_shouldDraw(currentRenderer)) '+call
  lines += [f'API({ret},{name},({",".join(params) or "void"}))'+'{',f'    if(!gd_api_state_change()){{{fallback}}}',f'    {"" if ret=="void" else "return "}{call}','}']
 (root/'src/direct_forward.c').write_text('\n'.join(lines)+'\n')
 print(f'{len(set(names)-existing)} typed GLES forwards')
