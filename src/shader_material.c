@@ -1,6 +1,9 @@
 #include "shader_material.h"
 #include "shader_converter.h"
 #include "gl_renderer.h"
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <inttypes.h>
 
 #if DEBUG_MODE
 #include "debug_utils.h"
@@ -510,6 +513,109 @@ static char* defineShaderOptions(GLenum type, char* source, MaterialOptions* opt
     return source;
 }
 
+/* Cache only private generated fixed-function programs. A binary belongs to
+ * the exact shader source and GLES implementation, not merely a material ID. */
+#define GD_SHADER_BINARY_LIMIT (4u * 1024u * 1024u)
+static uint64_t shader_hash(uint64_t hash, const char* value) {
+    if (!value) return 0;
+    do {
+        hash ^= (unsigned char)*value;
+        hash *= UINT64_C(1099511628211);
+    } while (*value++);
+    return hash;
+}
+typedef struct ShaderBinaryHeader {
+    uint64_t key;
+    uint32_t format, size;
+} ShaderBinaryHeader;
+
+static bool shader_cache_path(char path[PATH_MAX], uint64_t* key,
+                              const char* vertex, const char* fragment) {
+    GDHostExtensions* host = &currentRenderer->host;
+    if (!host->getProgramBinary || !host->programBinary || !host->programParameteri) return false;
+    const char* enabled = getenv("GLADIO_SHADER_CACHE");
+    if (enabled && !strcmp(enabled,"0")) return false;
+    const char* root = getenv("GLADIO_SHADER_CACHE_DIR");
+    char directory[PATH_MAX], homeCache[PATH_MAX];
+    if (root && *root) {
+        if (root[0] != '/') return false;
+        if (snprintf(directory,sizeof(directory),"%s",root) >= (int)sizeof(directory)) return false;
+    } else {
+        root = getenv("XDG_CACHE_HOME");
+        if (!root || root[0] != '/') {
+            const char* home = getenv("HOME");
+            if (!home || home[0] != '/') return false;
+            if (snprintf(homeCache,sizeof(homeCache),"%s/.cache",home) >= (int)sizeof(homeCache)) return false;
+            root = homeCache;
+        }
+        mkdir(root,0700);
+        if (snprintf(directory,sizeof(directory),"%s/gladio-programs-v1",root) >= (int)sizeof(directory)) return false;
+    }
+    mkdir(directory,0700);
+    struct stat st;
+    if (stat(directory,&st) || !S_ISDIR(st.st_mode)) return false;
+    uint64_t hash=UINT64_C(14695981039346656037);
+    hash=shader_hash(hash,"gladio-program-cache-v1");
+    hash=shader_hash(hash,(const char*)glGetString(GL_VENDOR));
+    hash=shader_hash(hash,(const char*)glGetString(GL_RENDERER));
+    hash=shader_hash(hash,(const char*)glGetString(GL_VERSION));
+    hash=shader_hash(hash,vertex);
+    hash=shader_hash(hash,fragment);
+    *key=hash;
+    return snprintf(path,PATH_MAX,"%s/%016" PRIx64 ".bin",directory,hash) < PATH_MAX;
+}
+static GLuint shader_cache_load(const char* path, uint64_t key) {
+    int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    if (fd<0) return 0;
+    struct stat st;
+    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size<(off_t)sizeof(ShaderBinaryHeader) ||
+        st.st_size>(off_t)(sizeof(ShaderBinaryHeader)+GD_SHADER_BINARY_LIMIT)) {close(fd);return 0;}
+    FILE* f=fdopen(fd,"rb");
+    if(!f){close(fd);return 0;}
+    ShaderBinaryHeader header;
+    void* data=NULL;
+    GLuint program=0;
+    if (fread(&header,sizeof(header),1,f)!=1 || header.key!=key || !header.size ||
+        header.size>GD_SHADER_BINARY_LIMIT || st.st_size!=(off_t)(sizeof(header)+header.size)) goto out;
+    data=malloc(header.size);
+    if(!data || fread(data,1,header.size,f)!=header.size) goto out;
+    /* Preserve a pending application error rather than letting the cache consume it. */
+    GLenum error=glGetError();
+    if(error){if(!currentRenderer->apiError)currentRenderer->apiError=error;goto out;}
+    program=glCreateProgram();
+    if(program){
+        currentRenderer->host.programBinary(program,header.format,data,header.size);
+        GLint linked=0;glGetProgramiv(program,GL_LINK_STATUS,&linked);
+        error=glGetError();
+        if(!linked || error){glDeleteProgram(program);program=0;unlink(path);}
+    }
+out:
+    free(data);fclose(f);return program;
+}
+static void shader_cache_store(const char* path, uint64_t key, GLuint program) {
+    GLint size=0;
+    glGetProgramiv(program,GL_PROGRAM_BINARY_LENGTH,&size);
+    if(size<=0 || (unsigned)size>GD_SHADER_BINARY_LIMIT) return;
+    void* binary=malloc(size);
+    if(!binary)return;
+    GLsizei actual=0;
+    GLenum format=0;
+    currentRenderer->host.getProgramBinary(program,size,&actual,&format,binary);
+    if(actual<=0 || actual>size){free(binary);return;}
+    char temporary[PATH_MAX];
+    if(snprintf(temporary,sizeof(temporary),"%s.XXXXXX",path)>=(int)sizeof(temporary)){free(binary);return;}
+    int fd=mkstemp(temporary);
+    if(fd>=0){
+        FILE* f=fdopen(fd,"wb");
+        if(f){
+            ShaderBinaryHeader header={key,format,(uint32_t)actual};
+            bool written=fwrite(&header,sizeof(header),1,f)==1 && fwrite(binary,1,actual,f)==(size_t)actual;
+            if(fclose(f)==0 && written)rename(temporary,path);
+        }else close(fd);
+        unlink(temporary);
+    }
+    free(binary);
+}
 ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
     ShaderMaterial* material = calloc(1, sizeof(ShaderMaterial));
     if (!material) return NULL;
@@ -520,6 +626,19 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
 
     vertexShader = defineShaderOptions(GL_VERTEX_SHADER, vertexShader, options);
     fragmentShader = defineShaderOptions(GL_FRAGMENT_SHADER, fragmentShader, options);
+
+    char cachePath[PATH_MAX];
+    uint64_t cacheKey=0;
+    bool cache=!options->vertexProgram&&!options->fragmentProgram&&
+        shader_cache_path(cachePath,&cacheKey,vertexShader,fragmentShader);
+    if(cache){
+        program=shader_cache_load(cachePath,cacheKey);
+        if(program){
+            if(currentRenderer->drawProfile)++currentRenderer->shaderCacheHits;
+            goto ready;
+        }
+        if(currentRenderer->drawProfile)++currentRenderer->shaderCacheMisses;
+    }
 
     vertexShaderId = glCreateShader(GL_VERTEX_SHADER);
     glShaderSource(vertexShaderId, 1, (const GLchar* const*) &vertexShader, NULL);
@@ -557,6 +676,7 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
     }
 
     program = glCreateProgram();
+    if(cache && program)currentRenderer->host.programParameteri(program,GL_PROGRAM_BINARY_RETRIEVABLE_HINT,GL_TRUE);
     glAttachShader(program, vertexShaderId);
     glAttachShader(program, fragmentShaderId);
     glLinkProgram(program);
@@ -571,7 +691,8 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
 
     glDeleteShader(vertexShaderId);
     glDeleteShader(fragmentShaderId);
-
+    if(cache)shader_cache_store(cachePath,cacheKey,program);
+ready:
     free(vertexShader);
     free(fragmentShader);
 

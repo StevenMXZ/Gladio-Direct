@@ -131,6 +131,9 @@ typedef struct GLState {
 } GLState;
 
 typedef struct GDHostExtensions {
+    PFNGLGETPROGRAMBINARYPROC getProgramBinary;
+    PFNGLPROGRAMBINARYPROC programBinary;
+    PFNGLPROGRAMPARAMETERIPROC programParameteri;
     PFNGLBUFFERSTORAGEEXTPROC bufferStorage;
     PFNGLBEGINQUERYEXTPROC beginQuery;
     PFNGLENDQUERYEXTPROC endQuery;
@@ -172,6 +175,7 @@ typedef struct GLRenderer {
     bool legacyStreamDisabled;
     bool drawProfile;
     uint64_t fastDraws, slowDraws, immediateBatches, streamBytes, streamOrphans, uploadBytes;
+    uint64_t shaderCacheHits, shaderCacheMisses;
     unsigned char* uploadScratch;
     size_t uploadScratchCapacity;
     uint32_t* quadIndices;

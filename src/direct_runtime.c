@@ -338,6 +338,12 @@ static void detect_host_capabilities(GLRenderer* renderer) {
     GLint count = 0;
     bool disjointTimerQuery = false;
     GDHostExtensions* host = &renderer->host;
+    glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &count);
+    if (count > 0) {
+        host->getProgramBinary = (PFNGLGETPROGRAMBINARYPROC)resolve_gles("glGetProgramBinary", NULL);
+        host->programBinary = (PFNGLPROGRAMBINARYPROC)resolve_gles("glProgramBinary", NULL);
+        host->programParameteri = (PFNGLPROGRAMPARAMETERIPROC)resolve_gles("glProgramParameteri", NULL);
+    }
     glGetIntegerv(GL_NUM_EXTENSIONS, &count);
     for (GLint i = 0; i < count; i++) {
         const char* name = (const char*)glGetStringi(GL_EXTENSIONS, i);
