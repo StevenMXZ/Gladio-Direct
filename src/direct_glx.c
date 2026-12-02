@@ -297,7 +297,11 @@ static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint6
                 (unsigned long long)r->fastDraws, (unsigned long long)r->slowDraws,
                 (unsigned long long)r->immediateBatches, (unsigned long long)r->streamBytes,
                 (unsigned long long)r->streamOrphans, (unsigned long long)r->uploadBytes);
+        println("GladioDrawTime fast_ms=%.3f fallback_ms=%.3f stream_ms=%.3f upload_ms=%.3f shader_hits=%llu shader_misses=%llu",
+                r->fastDrawNs/1e6,r->slowDrawNs/1e6,r->streamNs/1e6,r->uploadNs/1e6,
+                (unsigned long long)r->shaderCacheHits,(unsigned long long)r->shaderCacheMisses);
         r->fastDraws=r->slowDraws=r->immediateBatches=r->streamBytes=r->streamOrphans=r->uploadBytes=0;
+        r->fastDrawNs=r->slowDrawNs=r->streamNs=r->uploadNs=r->shaderCacheHits=r->shaderCacheMisses=0;
     }
     window->profileFrames=0;
     window->profileSwapNs=window->profileReuseNs=window->profilePrepareNs=window->profileMaxSwapNs=0;

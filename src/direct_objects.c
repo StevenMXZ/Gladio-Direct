@@ -316,6 +316,7 @@ API(void, glTexImage2D,
         gd_api_error(GL_INVALID_VALUE);
         return;
     }
+    uint64_t start=currentRenderer->drawProfile?GLRenderer_profileNow():0;
     GLint original = internal, saved[5];
     GLenum native = parseTexTarget(target);
     void* staging = NULL;
@@ -329,6 +330,7 @@ API(void, glTexImage2D,
     }
     gd_bc_forget(GLTexture_getBound(target), native, level);
     texture_size(target, level, original, width, height);
+    if(start)currentRenderer->uploadNs+=GLRenderer_profileNow()-start;
 }
 API(void, glTexSubImage2D,
     (GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type,
@@ -339,6 +341,7 @@ API(void, glTexSubImage2D,
         gd_api_error(GL_INVALID_VALUE);
         return;
     }
+    uint64_t start=currentRenderer->drawProfile?GLRenderer_profileNow():0;
     GLint saved[5];
     void* staging = NULL;
     /* The image's storage may be RGBA, BGRA or sRGB. RGBA staging keeps
@@ -350,6 +353,7 @@ API(void, glTexSubImage2D,
         unpack_dense(saved, true);
         if (staging != currentRenderer->uploadScratch) free(staging);
     }
+    if(start)currentRenderer->uploadNs+=GLRenderer_profileNow()-start;
 }
 API(void,glTexImage1D,(GLenum target,GLint level,GLint internal,GLsizei width,GLint border,GLenum format,GLenum type,const void* pixels)){
     if(target!=GL_TEXTURE_1D){gd_api_error(GL_INVALID_ENUM);return;}api_glTexImage2D(target,level,internal,width,1,border,format,type,pixels);

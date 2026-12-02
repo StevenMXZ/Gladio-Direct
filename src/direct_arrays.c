@@ -319,17 +319,19 @@ static void draw(GLenum mode,int first,int count,GLenum type,const void* indices
     if(!count||!instances)return;
     if(type&&type!=GL_UNSIGNED_BYTE&&type!=GL_UNSIGNED_SHORT&&type!=GL_UNSIGNED_INT){gd_api_error(GL_INVALID_ENUM);return;}
     if(attribute(POSITION_ARRAY_INDEX)->state){
+        uint64_t start=currentRenderer->drawProfile?GLRenderer_profileNow():0;
         if(instances==1&&!basevertex&&GLRenderer_drawLegacyFast(currentRenderer,mode,first,count,type,indices)){
-            if(currentRenderer->drawProfile) ++currentRenderer->fastDraws;
+            if(start){++currentRenderer->fastDraws;currentRenderer->fastDrawNs+=GLRenderer_profileNow()-start;}
             return;
         }
-        if(currentRenderer->drawProfile) ++currentRenderer->slowDraws;
+        if(start) ++currentRenderer->slowDraws;
         for(int i=0;i<instances;i++){
             if(!legacy_draw(mode,first,count,type,indices,basevertex)){
                 gd_api_error(GL_INVALID_OPERATION);
                 break;
             }
         }
+        if(start) currentRenderer->slowDrawNs+=GLRenderer_profileNow()-start;
         return;
     }
     if(!currentRenderer->clientState.program&&!ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB))return;

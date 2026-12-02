@@ -130,12 +130,14 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
 
 /* Append-only stream. Orphan on wrap to preserve in-flight draw ranges. */
 static size_t legacy_stream(GLRenderer* r, GLenum target, unsigned slot, size_t size, const void* data) {
+    uint64_t start=r->drawProfile?GLRenderer_profileNow():0;
     glBindBuffer(target, r->bufferIds[slot]);
-    if (r->drawProfile) r->streamBytes += size;
+    if (start) r->streamBytes += size;
     const size_t maximum = 4u * 1024u * 1024u;
     if (r->legacyStreamDisabled || !size || size > maximum) {
         glBufferData(target, size, data, GL_STREAM_DRAW);
         r->legacyStreamCapacity[slot] = r->legacyStreamOffset[slot] = 0;
+        if(start)r->streamNs+=GLRenderer_profileNow()-start;
         return 0;
     }
     size_t offset = (r->legacyStreamOffset[slot] + 15u) & ~(size_t)15u;
@@ -152,6 +154,7 @@ static size_t legacy_stream(GLRenderer* r, GLenum target, unsigned slot, size_t 
     }
     glBufferSubData(target, offset, size, data);
     r->legacyStreamOffset[slot] = offset + size;
+    if(start)r->streamNs+=GLRenderer_profileNow()-start;
     return offset;
 }
 

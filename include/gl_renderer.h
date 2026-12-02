@@ -176,6 +176,7 @@ typedef struct GLRenderer {
     bool drawProfile;
     uint64_t fastDraws, slowDraws, immediateBatches, streamBytes, streamOrphans, uploadBytes;
     uint64_t shaderCacheHits, shaderCacheMisses;
+    uint64_t fastDrawNs, slowDrawNs, streamNs, uploadNs;
     unsigned char* uploadScratch;
     size_t uploadScratchCapacity;
     uint32_t* quadIndices;
@@ -206,6 +207,12 @@ typedef struct GLRenderer {
 
     PixelReadCache* pixelReadCache;
 } GLRenderer;
+
+static inline uint64_t GLRenderer_profileNow(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (uint64_t)t.tv_sec*1000000000ull+(uint64_t)t.tv_nsec;
+}
 
 extern void GLRenderer_initOnEGLContext(GLRenderer* renderer);
 extern bool GLRenderer_useARBProgram(GLRenderer* renderer, bool fullUpdate);
