@@ -1,5 +1,22 @@
 #include "direct_api.h"
 #include <limits.h>
+/* Logical payload bytes; row padding/skip state does not add texels. */
+static uint64_t upload_size(GLsizei width,GLsizei height,GLenum format,GLenum type){
+    unsigned channels=4,size=1;
+    switch(format){case GL_RED:case GL_RED_INTEGER:case GL_ALPHA:case GL_LUMINANCE:case GL_DEPTH_COMPONENT:channels=1;break;
+    case GL_RG:case GL_RG_INTEGER:case GL_LUMINANCE_ALPHA:channels=2;break;
+    case GL_RGB:case GL_BGR:case GL_RGB_INTEGER:channels=3;break;}
+    switch(type){case GL_BYTE:case GL_UNSIGNED_BYTE:break;
+    case GL_SHORT:case GL_UNSIGNED_SHORT:case GL_HALF_FLOAT:size=2;break;
+    case GL_INT:case GL_UNSIGNED_INT:case GL_FLOAT:size=4;break;
+    case GL_UNSIGNED_SHORT_5_6_5:case GL_UNSIGNED_SHORT_4_4_4_4:case GL_UNSIGNED_SHORT_5_5_5_1:
+        channels=1;size=2;break;
+    case GL_UNSIGNED_INT_8_8_8_8:case GL_UNSIGNED_INT_8_8_8_8_REV:case GL_UNSIGNED_INT_2_10_10_10_REV:
+    case GL_UNSIGNED_INT_24_8:channels=1;size=4;break;
+    default:return 0;}
+    uint64_t texels=(uint64_t)width*height;
+    return texels>UINT64_MAX/(channels*size)?0:texels*channels*size;
+}
 static bool buffer_target(GLenum target){
     switch(target){
     case GL_ARRAY_BUFFER: case GL_ELEMENT_ARRAY_BUFFER:
@@ -299,6 +316,7 @@ API(void, glTexImage2D,
         gd_api_error(GL_INVALID_VALUE);
         return;
     }
+    uint64_t profile=gd_profile_start(&currentRenderer->profile);
     GLint original = internal, saved[5];
     GLenum native = parseTexTarget(target);
     void* staging = NULL;
@@ -312,6 +330,7 @@ API(void, glTexImage2D,
     }
     gd_bc_forget(GLTexture_getBound(target), native, level);
     texture_size(target, level, original, width, height);
+    gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,upload_size(width,height,format,type));
 }
 API(void, glTexSubImage2D,
     (GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type,
@@ -322,6 +341,7 @@ API(void, glTexSubImage2D,
         gd_api_error(GL_INVALID_VALUE);
         return;
     }
+    uint64_t profile=gd_profile_start(&currentRenderer->profile);
     GLint saved[5];
     void* staging = NULL;
     /* The image's storage may be RGBA, BGRA or sRGB. RGBA staging keeps
@@ -329,6 +349,7 @@ API(void, glTexSubImage2D,
     if ((format == GL_BGR || format == GL_BGRA) && !convert_bgr(w, h, &format, &type, data, saved, &staging))
         return;
     glTexSubImage2D(parseTexTarget(target), level, x, y, w, h, format, type, staging ? staging : data);
+    gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,upload_size(w,h,format,type));
     if (staging) {
         unpack_dense(saved, true);
         free(staging);
@@ -593,6 +614,11 @@ API(void,glDeleteFramebuffers,(GLsizei n,const GLuint* ids)){
         if(currentRenderer->clientState.framebuffer[1]==ids[i])api_glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
         if(currentRenderer->clientState.framebuffer[2]==ids[i])api_glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
         glDeleteFramebuffers(1,&ids[i]);}
+}
+API(void,glFramebufferTexture,(GLenum target,GLenum attachment,GLuint id,GLint level)){
+    if(!gd_api_state_change())return;
+    GLTexture* t=id?GLTexture_get(id):NULL;
+    glFramebufferTexture(target,attachment,t?t->id:0,level);
 }
 API(void,glFramebufferTexture2D,(GLenum target,GLenum attachment,GLenum textarget,GLuint id,GLint level)){
     if(!gd_api_state_change())return;GLTexture* t=id?GLTexture_get(id):NULL;

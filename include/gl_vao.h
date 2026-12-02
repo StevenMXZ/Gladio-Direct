@@ -32,6 +32,7 @@ typedef struct GLVertexAttrib {
 } GLVertexAttrib;
 
 typedef struct GLVertexArrayObject {
+    GLuint name;
     uint8_t maxEnabledAttribs;
     GLVertexAttrib attribs[VERTEX_ATTRIB_COUNT];
     GLBuffer* buffer[MAX_BUFFER_TARGETS];

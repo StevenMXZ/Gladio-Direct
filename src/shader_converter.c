@@ -2111,7 +2111,7 @@ bool ShaderConverter_useProgram(GLuint id) {
     if (id&&!p) { GLX_CONTEXT_UNLOCK();return false; }
     if (id) { GLint linked;glGetProgramiv(id,GL_LINK_STATUS,&linked);if (!linked){GLX_CONTEXT_UNLOCK();return false;} }
     ShaderProgram* old=currentRenderer->clientState.program;
-    glUseProgram(id);currentRenderer->clientState.program=p;
+    GLRenderer_bindProgram(currentRenderer,id);currentRenderer->clientState.program=p;
     if (p!=old) {
         if (p)++p->users;
         if (old&&old->users&&!--old->users&&old->deleted)destroyProgramLocked(old);
@@ -2176,7 +2176,9 @@ static void compileShaderObject(ShaderProgram* program, ShaderObject* shader) {
     free(shader->nativeSource);
     shader->nativeSource=strdup(shaderSource.buffer);
     glShaderSource(shader->id, 1, (const GLchar* const*)&shaderSource.buffer, NULL);
+    uint64_t profile=gd_profile_start(&currentRenderer->profile);
     glCompileShader(shader->id);
+    gd_profile_end(&currentRenderer->profile,GD_COMPILE,profile,strlen(shaderSource.buffer));
     GLint compileStatus;
     glGetShaderiv(shader->id, GL_COMPILE_STATUS, &compileStatus);
     shader->compileStatus = compileStatus ? COMPILE_STATUS_SUCCESS : COMPILE_STATUS_ERROR;
@@ -2261,7 +2263,9 @@ static void mergeSeparateShaders(ShaderProgram* program, ShaderObject* mainShade
 }
 
 static void linkShaderProgram(ShaderProgram* program) {
+    uint64_t profile=gd_profile_start(&currentRenderer->profile);
     glLinkProgram(program->id);
+    gd_profile_end(&currentRenderer->profile,GD_LINK,profile,0);
     GLint linked;glGetProgramiv(program->id,GL_LINK_STATUS,&linked);
     if(!linked){char log[2048]={0};glGetProgramInfoLog(program->id,sizeof(log),NULL,log);println("gladio: program %u link failed: %s",program->id,log);return;}
     program->hasBuiltinUniforms=false;program->hasBuiltinColor=false;

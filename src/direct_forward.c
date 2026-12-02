@@ -152,10 +152,6 @@ API(void,glFramebufferRenderbuffer,(GLenum target,GLenum attachment,GLenum rende
     if(!gd_api_state_change()){return;}
     glFramebufferRenderbuffer(target,attachment,renderbuffertarget,renderbuffer);
 }
-API(void,glFramebufferTexture,(GLenum target,GLenum attachment,GLuint texture,GLint level)){
-    if(!gd_api_state_change()){return;}
-    glFramebufferTexture(target,attachment,texture,level);
-}
 API(void,glGenQueries,(GLsizei n,GLuint *ids)){
     if(!gd_api_state_change()){return;}
     glGenQueries(n,ids);
@@ -543,42 +539,6 @@ API(void,glUniform4uiv,(GLint location,GLsizei count,const GLuint *value)){
 API(void,glUniformBlockBinding,(GLuint program,GLuint uniformBlockIndex,GLuint uniformBlockBinding)){
     if(!gd_api_state_change()){return;}
     glUniformBlockBinding(program,uniformBlockIndex,uniformBlockBinding);
-}
-API(void,glUniformMatrix2fv,(GLint location,GLsizei count,GLboolean transpose,const GLfloat *value)){
-    if(!gd_api_state_change()){return;}
-    glUniformMatrix2fv(location,count,transpose,value);
-}
-API(void,glUniformMatrix2x3fv,(GLint location,GLsizei count,GLboolean transpose,const GLfloat *value)){
-    if(!gd_api_state_change()){return;}
-    glUniformMatrix2x3fv(location,count,transpose,value);
-}
-API(void,glUniformMatrix2x4fv,(GLint location,GLsizei count,GLboolean transpose,const GLfloat *value)){
-    if(!gd_api_state_change()){return;}
-    glUniformMatrix2x4fv(location,count,transpose,value);
-}
-API(void,glUniformMatrix3fv,(GLint location,GLsizei count,GLboolean transpose,const GLfloat *value)){
-    if(!gd_api_state_change()){return;}
-    glUniformMatrix3fv(location,count,transpose,value);
-}
-API(void,glUniformMatrix3x2fv,(GLint location,GLsizei count,GLboolean transpose,const GLfloat *value)){
-    if(!gd_api_state_change()){return;}
-    glUniformMatrix3x2fv(location,count,transpose,value);
-}
-API(void,glUniformMatrix3x4fv,(GLint location,GLsizei count,GLboolean transpose,const GLfloat *value)){
-    if(!gd_api_state_change()){return;}
-    glUniformMatrix3x4fv(location,count,transpose,value);
-}
-API(void,glUniformMatrix4fv,(GLint location,GLsizei count,GLboolean transpose,const GLfloat *value)){
-    if(!gd_api_state_change()){return;}
-    glUniformMatrix4fv(location,count,transpose,value);
-}
-API(void,glUniformMatrix4x2fv,(GLint location,GLsizei count,GLboolean transpose,const GLfloat *value)){
-    if(!gd_api_state_change()){return;}
-    glUniformMatrix4x2fv(location,count,transpose,value);
-}
-API(void,glUniformMatrix4x3fv,(GLint location,GLsizei count,GLboolean transpose,const GLfloat *value)){
-    if(!gd_api_state_change()){return;}
-    glUniformMatrix4x3fv(location,count,transpose,value);
 }
 API(GLboolean,glUnmapBuffer,(GLenum target)){
     if(!gd_api_state_change()){return 0;}

@@ -11,6 +11,8 @@ typedef struct GDDrawable {
     GLXDrawable id;uint32_t window,eid;unsigned width,height,depth;
     bool pbuffer,hudPublished,profile;int interval;
     uint64_t profileStart,profileSwapNs,profileReuseNs,profilePrepareNs;
+    uint64_t profileLastSwap,profileMaxGap,profileMaxSwap;
+    unsigned profileGaps[17],profileGapCount;
     unsigned profileFrames;GDWire* wire;GDTarget* render;
     GDFrame* frames[3];GDFrame* retired;unsigned nextSlot;uint32_t serial,complete;
     unsigned pendingWidth,pendingHeight;
@@ -281,6 +283,14 @@ static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint6
     if(!window->profileStart)window->profileStart=start;
     window->profileFrames++;
     window->profileSwapNs+=now-start;
+    if(now-start>window->profileMaxSwap)window->profileMaxSwap=now-start;
+    if(window->profileLastSwap){
+        uint64_t gap=start-window->profileLastSwap;
+        if(gap>window->profileMaxGap)window->profileMaxGap=gap;
+        unsigned bucket=0;while(bucket<16&&gap>((uint64_t)1<<bucket)*1000000ull)++bucket;
+        ++window->profileGaps[bucket];++window->profileGapCount;
+    }
+    window->profileLastSwap=start;
     window->profileReuseNs+=reuse;
     window->profilePrepareNs+=prepare;
     uint64_t elapsed=now-window->profileStart;
@@ -290,6 +300,17 @@ static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint6
             (unsigned long)window->window,window->profileFrames,n*1e9/elapsed,
             window->profileSwapNs/n/1e6,window->profileReuseNs/n/1e6,window->profilePrepareNs/n/1e6,
             async?"EGL/XSync":"glFinish");
+    unsigned p95=0,p99=0,cumulative=0;
+    for(unsigned i=0;i<17;i++){
+        cumulative+=window->profileGaps[i];
+        if(cumulative*100<window->profileGapCount*95)p95=i+1;
+        if(cumulative*100<window->profileGapCount*99)p99=i+1;
+    }
+    println("GladioFrameGap max_ms=%.3f p95_bucket_ms=%u p99_bucket_ms=%u max_swap_ms=%.3f",
+        window->profileMaxGap/1e6,1u<<p95,1u<<p99,window->profileMaxSwap/1e6);
+    if(currentRenderer)GLRenderer_profileReport(currentRenderer);
+    window->profileMaxGap=window->profileMaxSwap=window->profileGapCount=0;
+    memset(window->profileGaps,0,sizeof(window->profileGaps));
     window->profileFrames=0;
     window->profileSwapNs=window->profileReuseNs=window->profilePrepareNs=0;
     window->profileStart=now;
@@ -338,7 +359,7 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish) {
     if (!gd_wire_present(p->wire, p->window, frame->pixmap, serial, p->interval, p->msc, frame->waitFence,
                          gpu_fence))
         goto out;
-    profile_frame(p,swap_start,reuse_ns,prepare_ns,gpu_fence!=NULL);
+
     submitted = 1;
     currentRenderer->defaultBlitPending = false;
     frame->serial = serial;
@@ -349,6 +370,7 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish) {
             if (events(p, 5000) <= 0)
                 goto out;
     }
+    profile_frame(p,swap_start,reuse_ns,prepare_ns,gpu_fence!=NULL);
     if (width != p->width || height != p->height) {
         /* Present the rendered image first, then update the GL default target. */
         if (!resize(p, width, height, depth, c)) {

@@ -54,6 +54,7 @@ void GLVertexArrayObject_setBound(GLClientState* clientState, GLuint id) {
         GLVertexArrayObject* vao = SparseArray_get(&clientState->vertexArrays, id);
         if (!vao) {
             vao = calloc(1, sizeof(GLVertexArrayObject));
+            vao->name = id;
             SparseArray_put(&clientState->vertexArrays, id, vao);
         }
         clientState->vao = vao;

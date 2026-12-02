@@ -193,6 +193,13 @@ The HUD follows a tagged window that actually presents, replacing a tagged
 initialization/probe window with no frames or a source idle for at least one
 second; active sources and their children retain the same counter.
 
+Producer profiling now includes `GladioCost`, `GladioFallback`,
+`GladioFrameGap`, `GladioMissingProc` and observed driver errors. These separate
+submission, upload, shader compilation and explicit `glFinish` costs from swap
+CPU time. `GLADIO_LEGACY_STREAM=0` disables append streaming for comparison.
+See [game performance rework](docs/game-performance-rework.md) for the reviewed
+rollback, synthetic benchmarks, test coverage and outstanding device validation.
+
 ## Sources and generated code
 
 The renderer and Winlator helpers originate from

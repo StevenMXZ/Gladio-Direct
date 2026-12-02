@@ -12,6 +12,7 @@
 #include "gl_buffer.h"
 #include "gl_client_state.h"
 #include "gl_query.h"
+#include "render_profile.h"
 
 #define MODEL_VIEW_MATRIX_INDEX 0
 #define PROJECTION_MATRIX_INDEX 1
@@ -175,6 +176,19 @@ typedef struct GLRenderer {
     bool conditionalActive, conditionalPass;
     GLuint conditionalQuery;
 
+    GDRenderProfile profile;
+    size_t streamCapacity[VERTEX_ATTRIB_COUNT+1], streamOffset[VERTEX_ATTRIB_COUNT+1];
+    bool streamDisabled, programApplied;
+    GLuint appliedProgram;
+    GLVertexAttrib fastAttributes[32];
+    uint64_t fastGenerations[32];
+    GLfloat fastConstants[32][4];
+    uint32_t fastConstantMask;
+    unsigned char* indexScratch;
+    size_t indexScratchSize;
+    unsigned char* vertexScratch;
+    size_t vertexScratchSize;
+    size_t immediateIndexOffset;
     GLState state;
     GLClientState clientState;
 
@@ -205,6 +219,10 @@ static inline bool GLRenderer_shouldDraw(const GLRenderer* r) {
     return !r->conditionalActive || r->conditionalPass;
 }
 
+extern void GLRenderer_bindProgram(GLRenderer*, GLuint);
+extern size_t GLRenderer_stream(GLRenderer*, GLenum, unsigned, size_t, const void*);
+extern void GLRenderer_profileReport(GLRenderer*);
+extern void GLRenderer_profileError(GLRenderer*, const char*);
 extern void GLRenderer_initOnEGLContext(GLRenderer* renderer);
 extern bool GLRenderer_useARBProgram(GLRenderer* renderer, bool fullUpdate);
 extern bool GLRenderer_drawLegacyFast(GLRenderer*,GLenum,GLint,GLsizei,GLenum,const void*);

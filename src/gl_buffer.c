@@ -18,6 +18,8 @@ void GLBuffer_bind(GLenum target, GLuint id) {
     GLBuffer* buffer = SparseArray_get(clientState->buffers, id);
     if (!buffer) {
         buffer = calloc(1, sizeof(GLBuffer));
+        static uint64_t nextGeneration;
+        buffer->generation=++nextGeneration;
         buffer->id = id;
         SparseArray_put(clientState->buffers, id, buffer);
     }

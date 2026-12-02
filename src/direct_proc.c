@@ -1,4 +1,4 @@
-#include "direct.h"
+#include "direct_api.h"
 #include <dlfcn.h>
 #include <pthread.h>
 #include <string.h>
@@ -16,6 +16,19 @@ GLProc glXGetProcAddressARB(const unsigned char* name) {
     if (!name || strncmp((const char*)name,"gl",2)) return NULL;
     pthread_once(&once,find_self);
     /* Never return untranslated driver entry points for unsupported desktop GL. */
-    return self ? (GLProc)dlsym(self,(const char*)name) : NULL;
+    GLProc result=self ? (GLProc)dlsym(self,(const char*)name) : NULL;
+    const char* profile=getenv("GLADIO_PROFILE");
+    if(!result&&profile&&!strcmp(profile,"1")){
+        static pthread_mutex_t diagnosticLock=PTHREAD_MUTEX_INITIALIZER;
+        static char missing[64][128];static unsigned count;
+        pthread_mutex_lock(&diagnosticLock);
+        unsigned i;for(i=0;i<count;i++)if(!strcmp(missing[i],(const char*)name))break;
+        if(i==count&&count<64){
+            snprintf(missing[count++],128,"%s",name);
+            println("GladioMissingProc name=%s",name);
+        }
+        pthread_mutex_unlock(&diagnosticLock);
+    }
+    return result;
 }
 GLProc glXGetProcAddress(const unsigned char* name) { return glXGetProcAddressARB(name); }

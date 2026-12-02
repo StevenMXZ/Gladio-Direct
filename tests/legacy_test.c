@@ -1,0 +1,149 @@
+#include "direct.h"
+#include <GLES3/gl32.h>
+#include <assert.h>
+#include <dlfcn.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#define LOAD(type, var, name)                                                                                \
+    type var = (type)dlsym(lib, name);                                                                       \
+    assert(var)
+static void pixel(PFNGLREADPIXELSPROC read, int r, int g, int b, int a) {
+    unsigned char p[4];
+    read(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p);
+    if (abs(p[0] - r) > 2 || abs(p[1] - g) > 2 || abs(p[2] - b) > 2 || abs(p[3] - a) > 2) {
+        fprintf(stderr, "legacy pixel %u %u %u %u expected %d %d %d %d\n", p[0], p[1], p[2], p[3], r, g, b,
+                a);
+        abort();
+    }
+}
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+    assert(lib);
+    LOAD(PFNGLDRAWELEMENTSPROC, draw, "glDrawElements");
+    LOAD(PFNGLREADPIXELSPROC, read, "glReadPixels");
+    LOAD(PFNGLGENTEXTURESPROC, gen, "glGenTextures");
+    LOAD(PFNGLBINDTEXTUREPROC, bind, "glBindTexture");
+    LOAD(PFNGLTEXIMAGE2DPROC, image, "glTexImage2D");
+    LOAD(PFNGLTEXPARAMETERIPROC, param, "glTexParameteri");
+    LOAD(PFNGLACTIVETEXTUREPROC, active, "glActiveTexture");
+    LOAD(PFNGLENABLEPROC, enable, "glEnable");
+    LOAD(PFNGLDISABLEPROC, disable, "glDisable");
+    LOAD(PFNGLGETERRORPROC, error, "glGetError");
+    void (*client)(GLenum) = dlsym(lib, "glClientActiveTexture");
+    void (*vertex)(GLint, GLenum, GLsizei, const void *) = dlsym(lib, "glVertexPointer");
+    void (*color)(GLint, GLenum, GLsizei, const void *) = dlsym(lib, "glColorPointer");
+    void (*texcoord)(GLint, GLenum, GLsizei, const void *) = dlsym(lib, "glTexCoordPointer");
+    void (*enable_client)(GLenum) = dlsym(lib, "glEnableClientState");
+    void (*env)(GLenum, GLenum, GLint) = dlsym(lib, "glTexEnvi");
+    assert(client && vertex && color && texcoord && enable_client && env);
+    GDContext *ctx = gd_context_create(32, 32, NULL);
+    assert(ctx && gd_context_make_current(ctx));
+    struct Vertex {
+        float pos[2], uv[2];
+        unsigned char rgba[4];
+    };
+    struct Vertex *v = calloc(60003, sizeof(*v));
+    assert(v);
+    for (unsigned i = 60000; i < 60003; i++) {
+        v[i].pos[0] = i == 60001 ? 3 : -1;
+        v[i].pos[1] = i == 60002 ? 3 : -1;
+        v[i].uv[0] = v[i].uv[1] = .5f;
+        v[i].rgba[0] = 128;
+        v[i].rgba[1] = 64;
+        v[i].rgba[2] = 32;
+        v[i].rgba[3] = 128;
+    }
+    vertex(2, GL_FLOAT, sizeof(*v), v[0].pos);
+    enable_client(0x8074);
+    color(4, GL_UNSIGNED_BYTE, sizeof(*v), v[0].rgba);
+    enable_client(0x8076);
+    GLuint textures[2];
+    gen(2, textures);
+    const unsigned char tex0[] = {128, 255, 64, 128}, tex1[] = {255, 128, 128};
+    for (unsigned i = 0; i < 2; i++) {
+        active(GL_TEXTURE0 + i);
+        client(GL_TEXTURE0 + i);
+        bind(GL_TEXTURE_2D, textures[i]);
+        param(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        param(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        image(GL_TEXTURE_2D, 0, i ? GL_RGB8 : GL_RGBA8, 1, 1, 0, i ? GL_RGB : GL_RGBA, GL_UNSIGNED_BYTE,
+              i ? tex1 : tex0);
+        enable(GL_TEXTURE_2D);
+        texcoord(2, GL_FLOAT, sizeof(*v), v[0].uv);
+        enable_client(0x8078);
+        env(0x2300, 0x2200, 0x2100); // TEXTURE_ENV, TEXTURE_ENV_MODE, MODULATE.
+    }
+    // Particle states are irrelevant to triangles and must preserve the fast path.
+    enable(0x0b10);
+    enable(0x8861);
+    GLushort indices[] = {60000, 60001, 60002};
+    draw(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, indices);
+    pixel(read, 64, 32, 4, 64);
+    assert(!error());
+    env(0x2300, 0x2200, 0x8570); // COMBINE with the desktop default sources/operands.
+    draw(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, indices);
+    pixel(read, 64, 32, 4, 64);
+    env(0x2300, 0x8573, 2); // RGB_SCALE: exercise the generic combine variant too.
+    draw(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, indices);
+    pixel(read, 128, 64, 8, 64);
+    env(0x2300, 0x8573, 1);
+    env(0x2300, 0x2200, 0x1e01); // REPLACE of RGB preserves incoming alpha.
+    draw(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, indices);
+    pixel(read, 255, 128, 128, 64);
+    env(0x2300, 0x2200, 0x0104); // ADD clamps RGB at this stage.
+    draw(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, indices);
+    pixel(read, 255, 192, 136, 64);
+    env(0x2300, 0x2200, 0x2100);
+    active(GL_TEXTURE0);
+    env(0x2300, 0x2200, 0x1e01);
+    draw(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, indices);
+    pixel(read, 128, 128, 32, 128);
+    active(GL_TEXTURE0);
+    disable(GL_TEXTURE_2D);
+    draw(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, indices);
+    pixel(read, 128, 32, 16, 128); // Only the lightmap unit remains enabled.
+    enable(GL_TEXTURE_2D);
+    // Reusing a client pointer does not permit reusing its previous contents.
+    for (unsigned i = 60000; i < 60003; i++) {
+        v[i].rgba[0] = 0;
+        v[i].rgba[1] = 255;
+        v[i].rgba[2] = 0;
+        v[i].rgba[3] = 255;
+    }
+    active(GL_TEXTURE0);
+    disable(GL_TEXTURE_2D);
+    active(GL_TEXTURE1);
+    disable(GL_TEXTURE_2D);
+    for (unsigned i = 0; i < 2400; i++)
+        draw(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, indices);
+    pixel(read, 0, 255, 0, 255);
+    assert(!error());
+    // A sparse draw must gather vertices rather than upload the gaps between them.
+    v[0] = v[60000];
+    v[30000] = v[60001];
+    GLushort sparse[] = {0, 30000, 60002};
+    draw(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, sparse);
+    pixel(read, 0, 255, 0, 255);
+    assert(!error());
+    // Separate attribute blocks must survive a stream wrap in the same draw.
+    GLfloat positions[] = {-1, -1, 3, -1, -1, 3}, uv[] = {.5, .5, .5, .5, .5, .5};
+    unsigned char colors[] = {255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255};
+    vertex(2, GL_FLOAT, 0, positions);
+    color(4, GL_UNSIGNED_BYTE, 0, colors);
+    for (unsigned unit = 0; unit < 2; unit++) {
+        client(GL_TEXTURE0 + unit);
+        texcoord(2, GL_FLOAT, 0, uv);
+    }
+    GLushort simple[] = {0, 1, 2};
+    for (unsigned i = 0; i < 2000; i++)
+        draw(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, simple);
+    pixel(read, 255, 0, 0, 255);
+    assert(!error());
+    free(v);
+    gd_context_destroy(ctx);
+    assert(gd_context_release());
+    assert(gd_runtime_shutdown());
+    return 0;
+}

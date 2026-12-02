@@ -38,6 +38,14 @@ int main(int argc, char** argv) {
     LOAD(PFNGLGETSTRINGIPROC, string_indexed, "glGetStringi");
     LOAD(PFNGLGETERRORPROC, error, "glGetError");
     LOAD(PFNGLGETINTEGERVPROC, get_integer, "glGetIntegerv");
+    LOAD(PFNGLGETBOOLEANI_VPROC, get_boolean_indexed, "glGetBooleani_v");
+    LOAD(PFNGLCOLORMASKIPROC, color_mask_indexed, "glColorMaski");
+    GLboolean mask[4];
+    color_mask_indexed(0, GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
+    get_boolean_indexed(GL_COLOR_WRITEMASK, 0, mask);
+    assert(!mask[0] && mask[1] && !mask[2] && mask[3]);
+    color_mask_indexed(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    assert(error() == GL_NO_ERROR);
     void (*clamp_color)(GLenum,GLenum)=dlsym(library,"glClampColor");
     assert(clamp_color);
     GLint clamp_value=-1;

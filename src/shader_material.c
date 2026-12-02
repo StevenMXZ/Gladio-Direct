@@ -443,6 +443,21 @@ static const char* getFragmentShaderBody() {
     ;
 }
 
+static void specialize_texture_stage(ArrayBuffer* code,unsigned unit,uint8_t variant) {
+    if(!variant)return;
+    if(variant==1){
+        ArrayBuffer_putString(code,"finalColor = gd_TexEnv%d.mode != 0 ? applyTexEnv(gd_Texture%d, gd_TexCoord%d, gd_TexEnv%d, finalColor) : finalColor;\n",unit,unit,unit,unit);
+        return;
+    }
+    ArrayBuffer_putString(code,"{ vec4 texel=texture(gd_Texture%d,gd_TexCoord%d.xy/gd_TexCoord%d.w,gd_TexEnv%d.lodBias);\n",unit,unit,unit,unit);
+    const char* expressions[]={"","","finalColor.rgb*=texel.rgb;","finalColor*=texel;",
+        "finalColor.rgb=texel.rgb;","finalColor=texel;",
+        "finalColor.rgb=clamp(finalColor.rgb+texel.rgb,0.0,1.0);",
+        "finalColor=vec4(clamp(finalColor.rgb+texel.rgb,0.0,1.0),finalColor.a*texel.a);",
+        "finalColor.rgb=mix(finalColor.rgb,texel.rgb,texel.a);",
+        "finalColor.a*=texel.a;","finalColor.a=texel.a;"};
+    ArrayBuffer_putString(code,"%s }\n",expressions[variant]);
+}
 static char* defineShaderOptions(GLenum type, char* source, MaterialOptions* options) {
     int maxLights = options->lighting ? MAX_LIGHTS : 0;
 
@@ -491,7 +506,7 @@ static char* defineShaderOptions(GLenum type, char* source, MaterialOptions* opt
                 ArrayBuffer_putString(&replaces[1], "uniform gd_TexEnvParameters gd_TexEnv%d;\n", i);
                 ArrayBuffer_putString(&replaces[2], "in vec4 gd_TexCoord%d;\n", i);
 
-                ArrayBuffer_putString(&replaces[3], "finalColor = gd_TexEnv%d.mode != 0 ? applyTexEnv(gd_Texture%d, gd_TexCoord%d, gd_TexEnv%d, finalColor) : finalColor;\n", i, i, i, i);
+                specialize_texture_stage(&replaces[3],i,options->fragmentProgram?1:options->texEnvVariant[i]);
             }
 
             char* searches[] = {
@@ -553,7 +568,9 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
 
     vertexShaderId = glCreateShader(GL_VERTEX_SHADER);
     glShaderSource(vertexShaderId, 1, (const GLchar* const*) &vertexShader, NULL);
+    uint64_t profile=gd_profile_start(&currentRenderer->profile);
     glCompileShader(vertexShaderId);
+    gd_profile_end(&currentRenderer->profile,GD_COMPILE,profile,strlen(vertexShader));
     GLint success;
 
 #if IS_DEBUG_ENABLED(DEBUG_MODE_SHADER_INFO)
@@ -571,7 +588,9 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
 
     fragmentShaderId = glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(fragmentShaderId, 1, (const GLchar* const*)&fragmentShader, NULL);
+    profile=gd_profile_start(&currentRenderer->profile);
     glCompileShader(fragmentShaderId);
+    gd_profile_end(&currentRenderer->profile,GD_COMPILE,profile,strlen(fragmentShader));
 
 #if IS_DEBUG_ENABLED(DEBUG_MODE_SHADER_INFO)
     if (options->fragmentProgram) printASMSource(options->fragmentProgram->id, options->fragmentProgram->asmSource);
@@ -589,7 +608,9 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
     program = glCreateProgram();
     glAttachShader(program, vertexShaderId);
     glAttachShader(program, fragmentShaderId);
+    profile=gd_profile_start(&currentRenderer->profile);
     glLinkProgram(program);
+    gd_profile_end(&currentRenderer->profile,GD_LINK,profile,0);
 
     glGetProgramiv(program, GL_LINK_STATUS, &success);
     if (!success) {
@@ -606,6 +627,7 @@ ShaderMaterial* ShaderMaterial_create(MaterialOptions* options) {
     free(fragmentShader);
 
     material->program = program;
+    material->key=*options;
     setupMaterial(material, options);
 
     return material;
@@ -708,23 +730,41 @@ void ShaderMaterial_updatePointUniforms(ShaderMaterial* material, GLRenderer* re
     glUniform1f(material->location.point[6], renderer->state.point.distanceAttenuation[2]);
 }
 
+static bool fixed_uniform_changed(ShaderMaterial* m, unsigned slot, const void* data, size_t size, bool cache){
+    if(!cache||size>sizeof(m->fixedUniforms[slot].bytes))return true;
+    if(m->fixedUniforms[slot].size==size&&!memcmp(m->fixedUniforms[slot].bytes,data,size))return false;
+    memcpy(m->fixedUniforms[slot].bytes,data,size);
+    m->fixedUniforms[slot].size=(uint8_t)size;return true;
+}
 void ShaderMaterial_updateUniforms(ShaderMaterial* material, GLRenderer* renderer, MaterialOptions* options) {
+    bool cache=!options->vertexProgram&&!options->fragmentProgram;
     if (options->transformVertex) {
-        glUniformMatrix4fv(material->location.modelViewMatrix, 1, GL_FALSE, GLRenderer_getMatrixFromStack(renderer, MODEL_VIEW_MATRIX_INDEX));
-        glUniformMatrix4fv(material->location.projectionMatrix, 1, GL_FALSE, GLRenderer_getMatrixFromStack(renderer, PROJECTION_MATRIX_INDEX));
+        const float* mv=GLRenderer_getMatrixFromStack(renderer, MODEL_VIEW_MATRIX_INDEX);
+        const float* proj=GLRenderer_getMatrixFromStack(renderer, PROJECTION_MATRIX_INDEX);
+        if(fixed_uniform_changed(material,0,mv,16*sizeof(float),cache))
+            glUniformMatrix4fv(material->location.modelViewMatrix,1,GL_FALSE,mv);
+        if(fixed_uniform_changed(material,1,proj,16*sizeof(float),cache))
+            glUniformMatrix4fv(material->location.projectionMatrix,1,GL_FALSE,proj);
     }
 
     if (options->numTextures >= 1) {
         if (!options->vertexProgram) {
-            glUniformMatrix4fv(material->location.textureMatrix, 1, GL_FALSE, GLRenderer_getMatrixFromStack(renderer, TEXTURE_MATRIX_INDEX));
+            const float* tex=GLRenderer_getMatrixFromStack(renderer,TEXTURE_MATRIX_INDEX);
+            if(fixed_uniform_changed(material,2,tex,16*sizeof(float),cache))
+                glUniformMatrix4fv(material->location.textureMatrix,1,GL_FALSE,tex);
         }
 
         for (int i = 0; i < MAX_TEXTURES; i++) {
             if (material->location.texture[i] != -1) {
-                glUniform1i(material->location.texture[i], i);
-
                 GLTexture* texture = renderer->clientState.texture[i][indexOfGLTarget(GL_TEXTURE_2D)];
-                if (texture && texture->originFormat == GL_ALPHA) {
+                struct { TexEnv env; uint32_t enabled, alpha; } snapshot;
+                memset(&snapshot,0,sizeof(snapshot));
+                memcpy(&snapshot.env,&renderer->state.texEnv[i],sizeof(TexEnv));
+                snapshot.enabled=renderer->state.enabledTextures[i];
+                snapshot.alpha=texture&&texture->originFormat==GL_ALPHA;
+                if(!fixed_uniform_changed(material,3+i,&snapshot,sizeof(snapshot),cache))continue;
+                glUniform1i(material->location.texture[i], i);
+                if (snapshot.alpha) {
                     glUniform1i(material->location.texEnv[i][0], renderer->state.enabledTextures[i] ? GL_COMBINE : 0);
                     glUniform2i(material->location.texEnv[i][2], GL_REPLACE, renderer->state.texEnv[i].mode);
                     glUniform4i(material->location.texEnv[i][4], GL_PREVIOUS, GL_PREVIOUS, GL_TEXTURE, GL_PREVIOUS);
@@ -745,15 +785,23 @@ void ShaderMaterial_updateUniforms(ShaderMaterial* material, GLRenderer* rendere
     }
 
     if (options->alphaTest) {
-        glUniform2f(material->location.alphaTest, renderer->state.alphaTest.enabled ? renderer->state.alphaTest.func : GL_ALWAYS, renderer->state.alphaTest.ref);
+        GLfloat alpha[]={renderer->state.alphaTest.enabled ? renderer->state.alphaTest.func : GL_ALWAYS,renderer->state.alphaTest.ref};
+        if(fixed_uniform_changed(material,3+MAX_TEXTURES,alpha,sizeof(alpha),cache))
+            glUniform2f(material->location.alphaTest,alpha[0],alpha[1]);
     }
 
     if (options->fog) {
-        glUniform4fv(material->location.fog[0], 1, renderer->state.fog.color);
-        glUniform1f(material->location.fog[1], renderer->state.fog.density);
-        glUniform1f(material->location.fog[2], renderer->state.fog.start);
-        glUniform1f(material->location.fog[3], renderer->state.fog.end);
-        glUniform1f(material->location.fog[4], renderer->state.fog.mode);
+        GLfloat fog[8];
+        memcpy(fog, renderer->state.fog.color, 4 * sizeof(GLfloat));
+        fog[4] = renderer->state.fog.density;
+        fog[5] = renderer->state.fog.start;
+        fog[6] = renderer->state.fog.end;
+        fog[7] = renderer->state.fog.mode;
+        if (fixed_uniform_changed(material, 4 + MAX_TEXTURES, fog, sizeof(fog), cache)) {
+            glUniform4fv(material->location.fog[0], 1, fog);
+            for (int i = 1; i < 5; ++i)
+                glUniform1f(material->location.fog[i], fog[3+i]);
+        }
     }
 
     if (options->lighting) {

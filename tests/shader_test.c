@@ -141,8 +141,8 @@ int main(int argc, char** argv) {
     }
     delete_shader(numeric_vs);delete_shader(numeric_fs);
     /* Pure programmable shaders must retain attribute zero after legacy use. */
-    const char* attribute_vertex="#version 330\nlayout(location=0) in vec2 pos;\n"
-        "void main(){gl_Position=vec4(pos,0,1);}\n";
+    const char* attribute_vertex="#version 330\nlayout(location=0) in vec2 pos; uniform mat4 matrix;\n"
+        "void main(){gl_Position=matrix*vec4(pos,0,1);}\n";
     const char* attribute_fragment="#version 330\nout vec4 color;\n"
         "void main(){color=vec4(0,1,0,1);}\n";
     LOAD(PFNGLGENBUFFERSPROC,gen_buffers,"glGenBuffers");
@@ -157,12 +157,34 @@ int main(int argc, char** argv) {
     source(af,1,&attribute_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
     GLuint ap=create_program();attach(ap,av);attach(ap,af);link(ap);
     get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
+    LOAD(PFNGLGETUNIFORMLOCATIONPROC,uniform_location,"glGetUniformLocation");
+    LOAD(PFNGLUNIFORMMATRIX4FVPROC,uniform_matrix,"glUniformMatrix4fv");
+    GLint matrix_location=uniform_location(ap,"matrix");assert(matrix_location>=0);
+    const GLfloat identity[]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    uniform_matrix(matrix_location,1,GL_FALSE,identity);
     GLfloat positions[]={-1,-1,3,-1,-1,3}; GLuint ab;gen_buffers(1,&ab);
     bind_buffer(GL_ARRAY_BUFFER,ab);buffer_data(GL_ARRAY_BUFFER,sizeof(positions),positions,GL_STATIC_DRAW);
     attrib_pointer(0,2,GL_FLOAT,GL_FALSE,0,0);enable_attrib(0);
     clear_color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);draw_instanced(GL_TRIANGLES,0,3,1);
     pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
     assert(pixel[1]>240&&pixel[0]<10&&pixel[2]<10);
+    const GLfloat row_translation[]={1,0,0,4,0,1,0,0,0,0,1,0,0,0,0,1};
+    uniform_matrix(matrix_location,1,GL_TRUE,row_translation);
+    clear(GL_COLOR_BUFFER_BIT);draw_instanced(GL_TRIANGLES,0,3,1);
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[0]>240&&pixel[1]<10);
+    uniform_matrix(matrix_location,1,GL_TRUE,identity);draw_instanced(GL_TRIANGLES,0,3,1);
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);
+    LOAD(PFNGLENABLEPROC,enable_restart,"glEnable");
+    LOAD(PFNGLDISABLEPROC,disable_restart,"glDisable");
+    LOAD(PFNGLDRAWELEMENTSPROC,draw_restart,"glDrawElements");
+    LOAD(PFNGLGETERRORPROC,get_error,"glGetError");
+    void (*restart_index)(GLuint)=dlsym(library,"glPrimitiveRestartIndex");assert(restart_index);
+    const GLushort restart_indices[]={0,1,2,65535,0,1,2};GLuint ib;gen_buffers(1,&ib);
+    bind_buffer(GL_ELEMENT_ARRAY_BUFFER,ib);buffer_data(GL_ELEMENT_ARRAY_BUFFER,sizeof(restart_indices),restart_indices,GL_STATIC_DRAW);
+    restart_index(65535);enable_restart(0x8f9d);clear(GL_COLOR_BUFFER_BIT);
+    draw_restart(GL_TRIANGLES,7,GL_UNSIGNED_SHORT,0);
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);
+    disable_restart(0x8f9d);assert(!get_error());
     use(0);delete_program(ap);delete_shader(av);delete_shader(af);
     gd_context_destroy(ctx); assert(gd_context_release());
     assert(gd_runtime_shutdown());

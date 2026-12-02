@@ -13,6 +13,7 @@ int main(int argc,char** argv){
     LOAD(PFNGLGETERRORPROC,error,"glGetError");LOAD(PFNGLGENTEXTURESPROC,gen_texture,"glGenTextures");LOAD(PFNGLBINDTEXTUREPROC,bind_texture,"glBindTexture");
     LOAD(PFNGLTEXIMAGE2DPROC,image,"glTexImage2D");LOAD(PFNGLTEXPARAMETERIPROC,parameter,"glTexParameteri");LOAD(PFNGLDELETETEXTURESPROC,delete_textures,"glDeleteTextures");
     LOAD(PFNGLGENFRAMEBUFFERSPROC,gen_fb,"glGenFramebuffers");LOAD(PFNGLBINDFRAMEBUFFERPROC,bind_fb,"glBindFramebuffer");LOAD(PFNGLFRAMEBUFFERTEXTURE2DPROC,attach_texture,"glFramebufferTexture2D");LOAD(PFNGLCHECKFRAMEBUFFERSTATUSPROC,check_fb,"glCheckFramebufferStatus");LOAD(PFNGLDELETEFRAMEBUFFERSPROC,delete_fb,"glDeleteFramebuffers");
+    LOAD(PFNGLFRAMEBUFFERTEXTUREPROC,attach_whole,"glFramebufferTexture");
     LOAD(PFNGLDRAWARRAYSPROC,draw_arrays,"glDrawArrays");LOAD(PFNGLDRAWELEMENTSPROC,draw_elements,"glDrawElements");
     LOAD(PFNGLENABLEPROC,enable,"glEnable");LOAD(PFNGLDISABLEPROC,disable,"glDisable");LOAD(PFNGLVIEWPORTPROC,viewport,"glViewport");
     void (*vertex_pointer)(GLint,GLenum,GLsizei,const void*)=dlsym(gl,"glVertexPointer");
@@ -97,7 +98,7 @@ int main(int argc,char** argv){
     disable_client(0x8074);bind_buffer(GL_ARRAY_BUFFER,0);bind_buffer(GL_ELEMENT_ARRAY_BUFFER,0);
     GLuint texture;gen_texture(1,&texture);bind_texture(GL_TEXTURE_2D,texture);parameter(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);parameter(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
     image(GL_TEXTURE_2D,0,GL_RGBA8,32,32,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
-    GLuint fb;gen_fb(1,&fb);bind_fb(GL_FRAMEBUFFER,fb);attach_texture(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);assert(check_fb(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
+    GLuint fb;gen_fb(1,&fb);bind_fb(GL_FRAMEBUFFER,fb);attach_whole(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,texture,0);assert(check_fb(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
     color(0,0,1,1);clear(GL_COLOR_BUFFER_BIT);pixel(read,0,0,255);
     GLuint pbo;gen_buffer(1,&pbo);bind_buffer(GL_PIXEL_PACK_BUFFER,pbo);buffer_data(GL_PIXEL_PACK_BUFFER,4,NULL,GL_STREAM_READ);read(16,12,1,1,GL_RGBA,GL_UNSIGNED_BYTE,0);
     unsigned char packed[4];get_buffer(GL_PIXEL_PACK_BUFFER,0,4,packed);assert(packed[2]==255);bind_buffer(GL_PIXEL_PACK_BUFFER,0);

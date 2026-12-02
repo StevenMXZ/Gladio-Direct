@@ -78,7 +78,7 @@ API(void,glGetVertexAttribfv,(GLuint index,GLenum pname,GLfloat* params)){
 }
 API(void,glVertexAttrib4f,(GLuint index,GLfloat x,GLfloat y,GLfloat z,GLfloat w)){
     if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}
-    currentRenderer->genericKind[index]=0;float* v=currentRenderer->genericValues[index];v[0]=x;v[1]=y;v[2]=z;v[3]=w;glVertexAttrib4f(index,x,y,z,w);
+    currentRenderer->fastConstantMask=0;currentRenderer->genericKind[index]=0;float* v=currentRenderer->genericValues[index];v[0]=x;v[1]=y;v[2]=z;v[3]=w;glVertexAttrib4f(index,x,y,z,w);
 }
 API(void, glVertexAttrib1f, (GLuint index, GLfloat x)) {
     api_glVertexAttrib4f(index, x, 0, 0, 1);
@@ -154,11 +154,11 @@ API(void, glGetVertexAttribdv, (GLuint index, GLenum pname, GLdouble* params)) {
 API(void,glVertexAttrib4fv,(GLuint index,const GLfloat* v)){api_glVertexAttrib4f(index,v[0],v[1],v[2],v[3]);}
 API(void,glVertexAttribI4iv,(GLuint index,const GLint* v)){
     if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}
-    currentRenderer->genericKind[index]=1;memcpy(currentRenderer->genericIntegers[index],v,16);glVertexAttribI4iv(index,v);
+    currentRenderer->fastConstantMask=0;currentRenderer->genericKind[index]=1;memcpy(currentRenderer->genericIntegers[index],v,16);glVertexAttribI4iv(index,v);
 }
 API(void,glVertexAttribI4uiv,(GLuint index,const GLuint* v)){
     if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}
-    currentRenderer->genericKind[index]=2;memcpy(currentRenderer->genericIntegers[index],v,16);glVertexAttribI4uiv(index,v);
+    currentRenderer->fastConstantMask=0;currentRenderer->genericKind[index]=2;memcpy(currentRenderer->genericIntegers[index],v,16);glVertexAttribI4uiv(index,v);
 }
 API(void,glVertexAttribI4i,(GLuint index,GLint x,GLint y,GLint z,GLint w)){GLint v[]={x,y,z,w};api_glVertexAttribI4iv(index,v);}
 API(void,glVertexAttribI4ui,(GLuint index,GLuint x,GLuint y,GLuint z,GLuint w)){GLuint v[]={x,y,z,w};api_glVertexAttribI4uiv(index,v);}
@@ -312,13 +312,15 @@ out:
     for(unsigned i=0;i<GENERIC_VERTEX_ARRAY_INDEX;i++)release(&sources[i]);release(&element);return ok;
 }
 static void native_attributes(unsigned vertices,unsigned instances){
+    currentRenderer->fastConstantMask=0;
     GLClientState* s=&currentRenderer->clientState;GLBuffer* binding=GLBuffer_getBound(GL_ARRAY_BUFFER);
     for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++){
         GLVertexAttrib* a=attribute(GENERIC_VERTEX_ARRAY_INDEX+i);glVertexAttribDivisor(i,a->divisor);
         if(a->state){glEnableVertexAttribArray(i);GLuint buffer=a->boundArrayBuffer;const void* ptr=a->pointer;
             if(!buffer){size_t n=a->divisor?(instances+a->divisor-1)/a->divisor:vertices;size_t bytes=n?(n-1)*a->stride+type_size(a->type)*a->size:0;
-                if(!currentRenderer->streamBuffers[i])glGenBuffers(1,&currentRenderer->streamBuffers[i]);buffer=currentRenderer->streamBuffers[i];
-                glBindBuffer(GL_ARRAY_BUFFER,buffer);glBufferData(GL_ARRAY_BUFFER,bytes,ptr,GL_STREAM_DRAW);ptr=0;}
+                unsigned slot=GENERIC_VERTEX_ARRAY_INDEX+i+1;
+                size_t offset=GLRenderer_stream(currentRenderer,GL_ARRAY_BUFFER,slot,bytes,ptr);
+                buffer=currentRenderer->bufferIds[slot];ptr=(const void*)(uintptr_t)offset;}
             else glBindBuffer(GL_ARRAY_BUFFER,buffer);
             if(a->integer)glVertexAttribIPointer(i,a->size,a->type,a->stride,ptr);
             else glVertexAttribPointer(i,a->size,a->type,a->normalized,a->stride,ptr);
@@ -343,6 +345,18 @@ static void draw_restart(GLenum mode,int count,GLenum type,const void* indices,i
     unsigned bytes=type_size(type);
     GLuint fixed=type==GL_UNSIGNED_BYTE?UINT8_MAX:type==GL_UNSIGNED_SHORT?UINT16_MAX:UINT32_MAX;
     GLuint marker=currentRenderer->state.primitiveRestartFixed?fixed:currentRenderer->state.restartIndex;
+    bool native=marker==fixed&&currentRenderer->clientState.program&&!attribute(POSITION_ARRAY_INDEX)->state;
+    for(unsigned i=0;native&&i<MAX_GENERIC_VERTEX_ATTRIBS;i++){
+        GLVertexAttrib* a=attribute(GENERIC_VERTEX_ARRAY_INDEX+i);
+        if(a->state&&!a->boundArrayBuffer)native=false;
+    }
+    if(native){
+        // GLES can consume this exact fixed marker without mapping an EBO to CPU.
+        glEnable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+        draw_internal(mode,0,count,type,indices,instances,basevertex,false);
+        glDisable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+        return;
+    }
     if(marker>fixed){
         draw_internal(mode,0,count,type,indices,instances,basevertex,false);
         return;
@@ -387,15 +401,21 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
     if(processRestart&&type&&(currentRenderer->state.primitiveRestart||currentRenderer->state.primitiveRestartFixed)){
         draw_restart(mode,count,type,indices,instances,basevertex);return;
     }
+    uint64_t profile=gd_profile_start(&currentRenderer->profile);
     if(attribute(POSITION_ARRAY_INDEX)->state){
-        if(instances==1&&!basevertex&&GLRenderer_drawLegacyFast(currentRenderer,mode,first,count,type,indices))return;
+        if(instances==1&&!basevertex&&GLRenderer_drawLegacyFast(currentRenderer,mode,first,count,type,indices)){
+            gd_profile_end(&currentRenderer->profile,GD_FAST,profile,0);
+            GLRenderer_profileError(currentRenderer,"legacy-fast");return;
+        }
+        if(currentRenderer->profile.enabled&&(instances!=1||basevertex))++currentRenderer->profile.reject[GD_INSTANCE];
         for(int i=0;i<instances;i++){
             if(!legacy_draw(mode,first,count,type,indices,basevertex)){
                 gd_api_error(GL_INVALID_OPERATION);
                 break;
             }
         }
-        return;
+        gd_profile_end(&currentRenderer->profile,GD_FALLBACK,profile,0);
+        GLRenderer_profileError(currentRenderer,"legacy-fallback");return;
     }
     if(!currentRenderer->clientState.program&&!ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB))return;
     bool client_generic=false;
@@ -417,10 +437,15 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
     native_attributes(limit,instances);
     if(mapped){GLint old;glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&old);glBindBuffer(GL_COPY_READ_BUFFER,ebo->id);glUnmapBuffer(GL_COPY_READ_BUFFER);glBindBuffer(GL_COPY_READ_BUFFER,old);}
     GLuint temporary=0;
-    if(type&&!ebo){glGenBuffers(1,&temporary);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,temporary);glBufferData(GL_ELEMENT_ARRAY_BUFFER,(GLsizeiptr)count*type_size(type),indices,GL_STREAM_DRAW);indices=0;}
+    if(type&&!ebo){
+        indices=(const void*)(uintptr_t)GLRenderer_stream(currentRenderer,GL_ELEMENT_ARRAY_BUFFER,0,(size_t)count*type_size(type),indices);
+        temporary=1;
+    }
     if(type){if(basevertex)glDrawElementsInstancedBaseVertex(mode,count,type,indices,instances,basevertex);else glDrawElementsInstanced(mode,count,type,indices,instances);}
     else glDrawArraysInstanced(mode,first,count,instances);
-    if(temporary){glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glDeleteBuffers(1,&temporary);}
+    if(temporary)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+    gd_profile_end(&currentRenderer->profile,GD_MODERN,profile,0);
+    GLRenderer_profileError(currentRenderer,"modern-draw");
 }
 static void draw(GLenum mode,int first,int count,GLenum type,const void* indices,int instances,int basevertex){
     draw_internal(mode,first,count,type,indices,instances,basevertex,true);

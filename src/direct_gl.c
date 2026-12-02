@@ -51,7 +51,12 @@ API(void, glCullFace, (GLenum mode)) { if (state_change()) glCullFace(mode); }
 API(void, glFrontFace, (GLenum mode)) { if (state_change()) glFrontFace(mode); }
 API(void, glLineWidth, (GLfloat width)) { if (state_change()) glLineWidth(width); }
 API(void, glPixelStorei, (GLenum pname, GLint param)) { if (state_change()) glPixelStorei(pname,param); }
-API(void, glFinish, (void)) { if(state_change()&&!gd_glx_flush_front(true))glFinish(); }
+API(void, glFinish, (void)) {
+    if(!state_change())return;
+    uint64_t start=gd_profile_start(&currentRenderer->profile);
+    if(!gd_glx_flush_front(true))glFinish();
+    gd_profile_end(&currentRenderer->profile,GD_FINISH,start,0);
+}
 API(void, glFlush, (void)) { if(state_change()&&!gd_glx_flush_front(false))glFlush(); }
 API(void, glEnable, (GLenum cap)) {
     if (state_change()) GLRenderer_setCapabilityState(currentRenderer, cap, true, -1);
