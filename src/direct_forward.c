@@ -50,19 +50,19 @@ API(GLenum,glCheckFramebufferStatus,(GLenum target)){
 }
 API(void,glClearBufferfi,(GLenum buffer,GLint drawbuffer,GLfloat depth,GLint stencil)){
     if(!gd_api_state_change()){return;}
-    if(GLRenderer_shouldDraw(currentRenderer)) glClearBufferfi(buffer,drawbuffer,depth,stencil);
+    glClearBufferfi(buffer,drawbuffer,depth,stencil);
 }
 API(void,glClearBufferfv,(GLenum buffer,GLint drawbuffer,const GLfloat *value)){
     if(!gd_api_state_change()){return;}
-    if(GLRenderer_shouldDraw(currentRenderer)) glClearBufferfv(buffer,drawbuffer,value);
+    glClearBufferfv(buffer,drawbuffer,value);
 }
 API(void,glClearBufferiv,(GLenum buffer,GLint drawbuffer,const GLint *value)){
     if(!gd_api_state_change()){return;}
-    if(GLRenderer_shouldDraw(currentRenderer)) glClearBufferiv(buffer,drawbuffer,value);
+    glClearBufferiv(buffer,drawbuffer,value);
 }
 API(void,glClearBufferuiv,(GLenum buffer,GLint drawbuffer,const GLuint *value)){
     if(!gd_api_state_change()){return;}
-    if(GLRenderer_shouldDraw(currentRenderer)) glClearBufferuiv(buffer,drawbuffer,value);
+    glClearBufferuiv(buffer,drawbuffer,value);
 }
 API(void,glClearDepthf,(GLfloat d)){
     if(!gd_api_state_change()){return;}

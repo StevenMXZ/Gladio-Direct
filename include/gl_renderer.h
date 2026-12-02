@@ -47,7 +47,6 @@ typedef struct Geometry {
     ArrayBuffer vertices;
     ArrayBuffer colors;
     ArrayBuffer normals;
-    ArrayBuffer secondaryColors, fogCoords;
     ArrayBuffer texCoords[MAX_TEXTURES];
     ArrayBuffer indices;
 } Geometry;
@@ -120,9 +119,6 @@ typedef struct GLState {
 
     float color[4];
     float normal[3];
-    float secondaryColor[4], fogCoord;
-    GLenum fogCoordSource;
-    bool colorSum;
     float lightModelAmbient[4];
     bool lightModelTwoSide;
     float texCoords[MAX_TEXTURES][4];
@@ -131,15 +127,10 @@ typedef struct GLState {
     bool enabledARBPrograms[2];
 
     GLenum shadeModel;
-    bool primitiveRestart, primitiveRestartFixed;
-    GLuint restartIndex;
-    GLenum clampReadColor;
+    bool clampReadColor;
 } GLState;
 
 typedef struct GDHostExtensions {
-    PFNGLGETPROGRAMBINARYPROC getProgramBinary;
-    PFNGLPROGRAMBINARYPROC programBinary;
-    PFNGLPROGRAMPARAMETERIPROC programParameteri;
     PFNGLBUFFERSTORAGEEXTPROC bufferStorage;
     PFNGLBEGINQUERYEXTPROC beginQuery;
     PFNGLENDQUERYEXTPROC endQuery;
@@ -175,20 +166,6 @@ typedef struct GLRenderer {
     GLuint legacyFastVAO;
     uint32_t legacyFastEnabled;
     GLuint bufferIds[VERTEX_ATTRIB_COUNT+1];
-    size_t legacyStreamCapacity[VERTEX_ATTRIB_COUNT+1];
-    size_t legacyStreamOffset[VERTEX_ATTRIB_COUNT+1];
-    size_t legacyIndexOffset;
-    bool legacyStreamDisabled;
-    bool drawProfile;
-    bool conditionalActive, conditionalPass;
-    GLuint conditionalQuery;
-    uint64_t fastDraws, slowDraws, immediateBatches, streamBytes, streamOrphans, uploadBytes;
-    uint64_t shaderCacheHits, shaderCacheMisses;
-    uint64_t fastDrawNs, slowDrawNs, streamNs, uploadNs;
-    unsigned char* uploadScratch;
-    size_t uploadScratchCapacity;
-    uint32_t* quadIndices;
-    size_t quadIndexCapacity;
 
     GLState state;
     GLClientState clientState;
@@ -215,16 +192,6 @@ typedef struct GLRenderer {
 
     PixelReadCache* pixelReadCache;
 } GLRenderer;
-
-static inline bool GLRenderer_shouldDraw(const GLRenderer* r) {
-    return !r->conditionalActive || r->conditionalPass;
-}
-
-static inline uint64_t GLRenderer_profileNow(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC,&t);
-    return (uint64_t)t.tv_sec*1000000000ull+(uint64_t)t.tv_nsec;
-}
 
 extern void GLRenderer_initOnEGLContext(GLRenderer* renderer);
 extern bool GLRenderer_useARBProgram(GLRenderer* renderer, bool fullUpdate);

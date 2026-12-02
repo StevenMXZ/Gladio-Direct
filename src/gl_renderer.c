@@ -72,8 +72,6 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
 
     memcpy(renderer->state.color, color, sizeof(color));
     memcpy(renderer->state.normal, normal, sizeof(normal));
-    renderer->state.secondaryColor[3] = 1.0f;
-    renderer->state.fogCoordSource = GL_FRAGMENT_DEPTH;
     memcpy(renderer->state.lightModelAmbient, lightModelAmbient, sizeof(lightModelAmbient));
 
     for (int i = 0; i < MAX_TEXTURES; i++) {
@@ -109,17 +107,13 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
     renderer->state.colorMaterial.mode = GL_AMBIENT_AND_DIFFUSE;
 
     renderer->state.shadeModel = GL_SMOOTH;
-    renderer->state.clampReadColor = GL_FIXED_ONLY;
+    renderer->state.clampReadColor = false;
 
     for (int i = 0; i < MAX_LIGHTS; i++) initLight(&renderer->lights[i], i);
     // the default material applies even if the program never calls glMaterial
     initMaterials(renderer);
 
     glGenBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
-    const char* stream = getenv("GLADIO_LEGACY_STREAM");
-    renderer->legacyStreamDisabled = stream && strcmp(stream, "0") == 0;
-    const char* profile = getenv("GLADIO_PROFILE");
-    renderer->drawProfile = profile && strcmp(profile, "1") == 0;
 
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -130,43 +124,11 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
     renderer->queriesStartTime = nanoTime();
 }
 
-/* Append-only stream. Orphan on wrap to preserve in-flight draw ranges. */
-static size_t legacy_stream(GLRenderer* r, GLenum target, unsigned slot, size_t size, const void* data) {
-    uint64_t start=r->drawProfile?GLRenderer_profileNow():0;
-    glBindBuffer(target, r->bufferIds[slot]);
-    if (start) r->streamBytes += size;
-    const size_t maximum = 4u * 1024u * 1024u;
-    if (r->legacyStreamDisabled || !size || size > maximum) {
-        glBufferData(target, size, data, GL_STREAM_DRAW);
-        r->legacyStreamCapacity[slot] = r->legacyStreamOffset[slot] = 0;
-        if(start)r->streamNs+=GLRenderer_profileNow()-start;
-        return 0;
-    }
-    size_t offset = (r->legacyStreamOffset[slot] + 15u) & ~(size_t)15u;
-    size_t capacity = r->legacyStreamCapacity[slot];
-    if (capacity < size || offset > capacity || size > capacity - offset) {
-        if (capacity < size) {
-            capacity = 64u * 1024u;
-            while (capacity < size) capacity *= 2;
-        }
-        glBufferData(target, capacity, NULL, GL_STREAM_DRAW);
-        if (r->drawProfile) ++r->streamOrphans;
-        offset = 0;
-        r->legacyStreamCapacity[slot] = capacity;
-    }
-    glBufferSubData(target, offset, size, data);
-    r->legacyStreamOffset[slot] = offset + size;
-    if(start)r->streamNs+=GLRenderer_profileNow()-start;
-    return offset;
-}
-
 static void bindVertexBuffer(GLRenderer* renderer, GLuint bufferId, GLint location, int itemSize, int size, const void* data) {
-    unsigned slot = 0;
-    while (slot < ARRAY_SIZE(renderer->bufferIds) && renderer->bufferIds[slot] != bufferId) ++slot;
-    if (slot == ARRAY_SIZE(renderer->bufferIds)) return;
-    size_t offset = legacy_stream(renderer, GL_ARRAY_BUFFER, slot, size, data);
+    glBindBuffer(GL_ARRAY_BUFFER, bufferId);
+    glBufferData(GL_ARRAY_BUFFER, size, data, GL_DYNAMIC_DRAW);
     GLRenderer_enableVertexAttribute(renderer, location);
-    glVertexAttribPointer(location, itemSize, GL_FLOAT, GL_FALSE, 0, (void*)(uintptr_t)offset);
+    glVertexAttribPointer(location, itemSize, GL_FLOAT, GL_FALSE, 0, (void*)0);
 }
 
 static void normalizeTexCoords(GLTexture* texture, ArrayBuffer* texCoords) {
@@ -181,8 +143,8 @@ static void normalizeTexCoords(GLTexture* texture, ArrayBuffer* texCoords) {
 
 static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
     Geometry* geometry = &renderer->geometry;
-    renderer->legacyIndexOffset = legacy_stream(renderer, GL_ELEMENT_ARRAY_BUFFER, 0,
-        geometry->indices.size, geometry->indices.buffer);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, renderer->bufferIds[0]);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, geometry->indices.size, geometry->indices.buffer, GL_DYNAMIC_DRAW);
 
     if (attribLocations[POSITION_ARRAY_INDEX] != -1) {
         bindVertexBuffer(renderer, renderer->bufferIds[1], attribLocations[POSITION_ARRAY_INDEX], 4, geometry->vertices.size, geometry->vertices.buffer);
@@ -209,27 +171,6 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
         }
     }
 
-    GLint secondary = attribLocations[SECONDARY_COLOR_ARRAY_INDEX];
-    GLint fog = attribLocations[FOG_COORD_ARRAY_INDEX];
-    if (secondary != -1) {
-        if (geometry->secondaryColors.size)
-            bindVertexBuffer(renderer, renderer->bufferIds[SECONDARY_COLOR_ARRAY_INDEX+1], secondary, 4,
-                             geometry->secondaryColors.size, geometry->secondaryColors.buffer);
-        else {
-            GLRenderer_disableVertexAttribute(renderer, secondary);
-            glVertexAttrib4fv(secondary, renderer->state.secondaryColor);
-        }
-    }
-    if (fog != -1) {
-        if (geometry->fogCoords.size)
-            bindVertexBuffer(renderer, renderer->bufferIds[FOG_COORD_ARRAY_INDEX+1], fog, 1,
-                             geometry->fogCoords.size, geometry->fogCoords.buffer);
-        else {
-            GLRenderer_disableVertexAttribute(renderer, fog);
-            glVertexAttrib4f(fog, renderer->state.fogCoord, 0, 0, 1);
-        }
-    }
-    geometry->secondaryColors.size = geometry->fogCoords.size = 0;
     for (int i = 0, j = TEXCOORD_ARRAY_INDEX, k, count; i < MAX_TEXTURES; i++, j++) {
         if (attribLocations[j] != -1 && geometry->texCoords[i].size > 0) {
             GLTexture* texture = renderer->clientState.texture[i][indexOfGLTarget(GL_TEXTURE_2D)];
@@ -365,23 +306,9 @@ static unsigned legacy_component_size(GLenum type) {
 bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei count, GLenum type,
                                const void* indices) {
     GLClientState* s = &r->clientState;
-    bool quads = mode == GL_QUADS;
-    bool polygon = mode == GL_POLYGON;
-    /* Keep flat-shaded and indexed desktop quads in the established fallback.
-       A convex, smooth-shaded polygon maps directly to a triangle fan. */
-    if ((quads || polygon) && (type || r->state.shadeModel != GL_SMOOTH)) return false;
-    if (quads) {
-        count &= ~3;
-        if (!count) return true;
-        if (count > 262144) return false;
-    }
-    if (polygon) {
-        if (count < 3) return true;
-        mode = GL_TRIANGLE_FAN;
-    }
     if (s->program || ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
         ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB) || r->state.polygonMode != GL_FILL ||
-        r->state.point.smooth || r->state.point.sprite || r->state.lighting || (!quads && mode > GL_TRIANGLE_FAN) ||
+        r->state.point.smooth || r->state.point.sprite || r->state.lighting || mode > GL_TRIANGLE_FAN ||
         mode == GL_POINTS)
         return false;
     GLVertexAttrib* arrays = s->vao->attribs;
@@ -407,10 +334,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
     }
     GLBuffer* ebo = GLBuffer_getBound(GL_ELEMENT_ARRAY_BUFFER);
     uint64_t indexBytes = type ? (uint64_t)count * legacy_component_size(type) : 0;
-    /* Rebase only when client memory is streamed. The fixed-function shader
-       does not use gl_VertexID, so non-indexed draws need not upload [0, first). */
-    uint64_t startVertex = !type && client ? (uint64_t)first : 0;
-    uint64_t extent = (uint64_t)first + count - startVertex;
+    uint64_t extent = (uint64_t)first + count;
     if (type) {
         if (ebo) {
             if (client || (uintptr_t)indices > (uint64_t)ebo->size ||
@@ -442,30 +366,13 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
             continue;
         uint64_t bytes =
             extent ? (extent - 1) * a->stride + (uint64_t)a->size * legacy_component_size(a->type) : 0;
-        uint64_t offset = startVertex * (uint64_t)a->stride;
-        if (bytes > INT_MAX || offset > UINTPTR_MAX - (uintptr_t)a->pointer)
+        if (bytes > INT_MAX)
             return false;
         if (a->boundArrayBuffer) {
             GLBuffer* b = SparseArray_get(s->buffers, a->boundArrayBuffer);
-            uint64_t begin = (uintptr_t)a->pointer + offset;
-            if (!b || begin > (uint64_t)b->size || bytes > (uint64_t)b->size - begin)
+            if (!b || (uintptr_t)a->pointer > (uint64_t)b->size ||
+                bytes > (uint64_t)b->size - (uintptr_t)a->pointer)
                 return false;
-        }
-    }
-    size_t quadCount = 0;
-    if (quads) {
-        quadCount = (size_t)count / 4 * 6;
-        if (r->quadIndexCapacity < quadCount) {
-            uint32_t* next = realloc(r->quadIndices, quadCount * sizeof(uint32_t));
-            if (!next) return false;
-            r->quadIndices = next;
-            r->quadIndexCapacity = quadCount;
-        }
-        uint32_t start = (uint32_t)((uint64_t)first - startVertex);
-        for (size_t i=0, j=0; i<(size_t)count; i+=4, j+=6) {
-            uint32_t v = start + (uint32_t)i;
-            r->quadIndices[j]=v; r->quadIndices[j+1]=v+1; r->quadIndices[j+2]=v+2;
-            r->quadIndices[j+3]=v+3; r->quadIndices[j+4]=v; r->quadIndices[j+5]=v+2;
         }
     }
     uint8_t numTextures = 0;
@@ -473,8 +380,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
         if (r->state.enabledTextures[i])
             numTextures = i + 1;
     MaterialOptions options = {
-        false, r->state.alphaTest.enabled, r->state.fog.enabled, false, true, numTextures, NULL, NULL,
-        r->state.colorSum, r->state.fogCoordSource == GL_FOG_COORDINATE};
+        false, r->state.alphaTest.enabled, r->state.fog.enabled, false, true, numTextures, NULL, NULL};
     ShaderMaterial* material = setCurrentMaterial(r, &options);
     if (!material)
         return false;
@@ -493,12 +399,14 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
         GLVertexAttrib* a = &arrays[i];
         if (a->state) {
             GLuint buffer = a->boundArrayBuffer;
-            const void* ptr = (const void*)((uintptr_t)a->pointer + startVertex * (uint64_t)a->stride);
+            const void* ptr = a->pointer;
             if (!buffer) {
                 buffer = r->bufferIds[i + 1];
+                glBindBuffer(GL_ARRAY_BUFFER, buffer);
                 size_t size =
                     extent ? (extent - 1) * a->stride + (size_t)a->size * legacy_component_size(a->type) : 0;
-                ptr = (const void*)(uintptr_t)legacy_stream(r, GL_ARRAY_BUFFER, i + 1, size, ptr);
+                glBufferData(GL_ARRAY_BUFFER, size, ptr, GL_STREAM_DRAW);
+                ptr = NULL;
             } else
                 glBindBuffer(GL_ARRAY_BUFFER, buffer);
             uint32_t bit = 1u << loc;
@@ -514,10 +422,6 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
                 glVertexAttrib4fv(loc, r->state.color);
             else if (i == NORMAL_ARRAY_INDEX)
                 glVertexAttrib3fv(loc, r->state.normal);
-            else if (i == SECONDARY_COLOR_ARRAY_INDEX)
-                glVertexAttrib4fv(loc, r->state.secondaryColor);
-            else if (i == FOG_COORD_ARRAY_INDEX)
-                glVertexAttrib4f(loc, r->state.fogCoord, 0, 0, 1);
             else if (i >= TEXCOORD_ARRAY_INDEX)
                 glVertexAttrib4fv(loc, r->state.texCoords[i - TEXCOORD_ARRAY_INDEX]);
         }
@@ -527,20 +431,18 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
         if (stale & 1)
             glDisableVertexAttribArray(i);
     r->legacyFastEnabled = enabled;
-    if (material->location.point[0] >= 0) glUniform1f(material->location.point[0], 0.0f);
-    if (quads) {
-        size_t offset = legacy_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0,
-            quadCount*sizeof(uint32_t), r->quadIndices);
-        glDrawElements(GL_TRIANGLES, (GLsizei)quadCount, GL_UNSIGNED_INT, (const void*)(uintptr_t)offset);
-    } else if (type) {
+    glUniform1f(material->location.point[0], 0.0f);
+    if (type) {
         if (ebo)
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo->id);
         else {
-            indices = (const void*)(uintptr_t)legacy_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, indexBytes, indices);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, r->bufferIds[0]);
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, indexBytes, indices, GL_STREAM_DRAW);
+            indices = NULL;
         }
         glDrawElements(mode, count, type, indices);
     } else
-        glDrawArrays(mode, first - (GLint)startVertex, count);
+        glDrawArrays(mode, first, count);
     glBindVertexArray(oldVAO);
     GLBuffer* binding = GLBuffer_getBound(GL_ARRAY_BUFFER);
     glBindBuffer(GL_ARRAY_BUFFER, binding ? binding->id : 0);
@@ -549,7 +451,6 @@ bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei 
 
 void GLRenderer_drawImmediate(GLRenderer* renderer) {
     if (!renderer || ArrayDeque_isEmpty(&renderer->meshes)) return;
-    if (renderer->drawProfile) ++renderer->immediateBatches;
     GLClientState* clientState = &renderer->clientState;
     for (int i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++) glVertexAttribDivisor(i,0);
 
@@ -559,8 +460,7 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
         for (int i = 0; i < MAX_TEXTURES; i++) if (renderer->state.enabledTextures[i]) numTextures = i+1;
 
         bool pointSprite = renderer->state.point.sprite || renderer->state.point.smooth;
-        MaterialOptions options = {renderer->state.lighting, renderer->state.alphaTest.enabled, renderer->state.fog.enabled, pointSprite, true, numTextures, NULL, NULL,
-            renderer->state.colorSum, renderer->state.fogCoordSource == GL_FOG_COORDINATE};
+        MaterialOptions options = {renderer->state.lighting, renderer->state.alphaTest.enabled, renderer->state.fog.enabled, pointSprite, true, numTextures, NULL, NULL};
         material = setCurrentMaterial(renderer, &options);
         if(!material){
             while(!ArrayDeque_isEmpty(&renderer->meshes)){Mesh* failed=ArrayDeque_removeFirst(&renderer->meshes);MEMFREE(failed);}
@@ -596,8 +496,7 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
         }
 
         int count = mesh->end - mesh->start;
-        if (GLRenderer_shouldDraw(renderer)) glDrawElements(drawMode, count, GL_UNSIGNED_SHORT,
-            (void*)(uintptr_t)(renderer->legacyIndexOffset + (size_t)mesh->start * sizeof(short)));
+        glDrawElements(drawMode, count, GL_UNSIGNED_SHORT, (void*)(mesh->start * sizeof(short)));
         MEMFREE(mesh);
 
         if (drawMode == GL_POINTS && renderer->state.point.smooth && !renderer->state.point.sprite) {
@@ -654,7 +553,6 @@ void GLRenderer_endImmediate(GLRenderer* renderer) {
 
         renderer->geometry.colors.position = 0;
         renderer->geometry.normals.position = 0;
-        renderer->geometry.secondaryColors.position = renderer->geometry.fogCoords.position = 0;
 
         for (int i = 0; i < MAX_TEXTURES; i++) renderer->geometry.texCoords[i].position = 0;
     }
@@ -707,14 +605,6 @@ static ArrayBuffer* getBatchAttrib(GLRenderer* renderer, int arrayIdx, int* outC
         *outComps = 3;
         *outValue = renderer->state.normal;
         return &renderer->geometry.normals;
-    }
-    if (arrayIdx == SECONDARY_COLOR_ARRAY_INDEX) {
-        *outComps = 4; *outValue = renderer->state.secondaryColor;
-        return &renderer->geometry.secondaryColors;
-    }
-    if (arrayIdx == FOG_COORD_ARRAY_INDEX) {
-        *outComps = 1; *outValue = &renderer->state.fogCoord;
-        return &renderer->geometry.fogCoords;
     }
     int unit = arrayIdx - TEXCOORD_ARRAY_INDEX;
     *outComps = 4;
@@ -873,9 +763,6 @@ void GLRenderer_setCapabilityState(GLRenderer* renderer, GLenum cap, bool state,
             else BITMASK_UNSET(renderer->state.enabledTextures[activeTexture], getTexTargetFlag(cap));
             break;
         }
-        case GL_COLOR_SUM:
-            renderer->state.colorSum = state;
-            break;
         case GL_FOG:
             renderer->state.fog.enabled = state;
             break;
@@ -905,11 +792,7 @@ void GLRenderer_setCapabilityState(GLRenderer* renderer, GLenum cap, bool state,
             renderer->state.enabledARBPrograms[indexOfGLTarget(cap)] = state;
             break;
         case GL_PRIMITIVE_RESTART:
-            renderer->state.primitiveRestart = state;
-            break;
-        case GL_PRIMITIVE_RESTART_FIXED_INDEX:
-            renderer->state.primitiveRestartFixed = state;
-            break;
+            cap = GL_PRIMITIVE_RESTART_FIXED_INDEX;
         default:
             if (cap >= GL_LIGHT0 && cap <= GL_LIGHT7) {
                 GLRenderer_setLightParams(renderer, cap, GL_LIGHTING, &state);
@@ -1101,11 +984,6 @@ void GLRenderer_setTexEnvParams(GLRenderer* renderer, GLenum target, GLenum pnam
 
 void GLRenderer_setFogParams(GLRenderer* renderer, GLenum pname, GLfloat* params) {
     switch (pname) {
-        case GL_FOG_COORDINATE_SOURCE:
-            if (params[0] == GL_FOG_COORDINATE || params[0] == GL_FRAGMENT_DEPTH)
-                renderer->state.fogCoordSource = (GLenum)params[0];
-            else if (!renderer->apiError) renderer->apiError = GL_INVALID_ENUM;
-            break;
         case GL_FOG_MODE:
             renderer->state.fog.mode = (GLenum)params[0];
             break;
@@ -1153,8 +1031,6 @@ void GLRenderer_setPointParams(GLRenderer* renderer, GLenum pname, void* params)
 void GLRenderer_destroy(GLRenderer* renderer) {
     if (!renderer) return;
     free(renderer->extensions);
-    free(renderer->uploadScratch);
-    free(renderer->quadIndices);
     if(renderer->legacyFastVAO)glDeleteVertexArrays(1,&renderer->legacyFastVAO);
     glDeleteBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
     glDeleteBuffers(MAX_GENERIC_VERTEX_ATTRIBS,renderer->streamBuffers);
@@ -1178,8 +1054,6 @@ void GLRenderer_destroy(GLRenderer* renderer) {
     ArrayBuffer_free(&renderer->geometry.vertices);
     ArrayBuffer_free(&renderer->geometry.colors);
     ArrayBuffer_free(&renderer->geometry.normals);
-    ArrayBuffer_free(&renderer->geometry.secondaryColors);
-    ArrayBuffer_free(&renderer->geometry.fogCoords);
 
     for (int i = 0; i < MAX_TEXTURES; i++) {
         ArrayBuffer_free(&renderer->geometry.texCoords[i]);
@@ -1322,13 +1196,6 @@ int GLRenderer_getParamsv(GLRenderer* renderer, GLenum pname, GLenum type, void*
             if (params) memcpy(params, renderer->state.color, sizeof(renderer->state.color));
             paramSize = sizeof(renderer->state.color);
             break;
-        case GL_CURRENT_SECONDARY_COLOR:
-            if (params) memcpy(params, renderer->state.secondaryColor, sizeof(renderer->state.secondaryColor));
-            paramSize = sizeof(renderer->state.secondaryColor);
-            break;
-        case GL_CURRENT_FOG_COORDINATE:
-            if (params) *(GLfloat*)params = renderer->state.fogCoord;
-            break;
         case GL_CURRENT_NORMAL:
             if (params) memcpy(params, renderer->state.normal, sizeof(renderer->state.normal));
             paramSize = sizeof(renderer->state.normal);
@@ -1341,7 +1208,7 @@ int GLRenderer_getParamsv(GLRenderer* renderer, GLenum pname, GLenum type, void*
             paramSize = sizeof(renderer->state.texCoords[0]);
             break;
         case GL_CLAMP_READ_COLOR:
-            if (params) *(GLint*)params = renderer->state.clampReadColor;
+            if (params) *(GLint*)params = renderer->state.clampReadColor ? GL_TRUE : GL_FALSE;
             break;
         case GL_PROGRAM_ERROR_POSITION_ARB:
             if (params) *(GLint*)params = -1;

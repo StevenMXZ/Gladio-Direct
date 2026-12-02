@@ -19,50 +19,6 @@ API(void,glLightf,(GLenum light,GLenum pname,GLfloat p)){
 }
 API(void,glLightModelfv,(GLenum pname,const GLfloat* p)){if(gd_api_state_change())GLRenderer_setLightModelParams(currentRenderer,pname,(GLfloat*)p);}
 API(void,glLightModelf,(GLenum pname,GLfloat p)){if(pname==GL_LIGHT_MODEL_AMBIENT){gd_api_error(GL_INVALID_ENUM);return;}api_glLightModelfv(pname,&p);}
-API(void,glSecondaryColor3f,(GLfloat r,GLfloat g,GLfloat b)){
-    if(gd_api_ready()){const float v[]={r,g,b,1};GLRenderer_setCurrentAttrib(currentRenderer,SECONDARY_COLOR_ARRAY_INDEX,v);}
-}
-API(void,glFogCoordf,(GLfloat f)){
-    if(gd_api_ready())GLRenderer_setCurrentAttrib(currentRenderer,FOG_COORD_ARRAY_INDEX,&f);
-}
-API(void,glSecondaryColor3b,(GLbyte r,GLbyte g,GLbyte b)){api_glSecondaryColor3f((GLfloat)MAX((double)r/127.f,-1.0),(GLfloat)MAX((double)g/127.f,-1.0),(GLfloat)MAX((double)b/127.f,-1.0));}
-API(void,glSecondaryColor3bv,(const GLbyte* v)){api_glSecondaryColor3b(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3bEXT,(GLbyte r,GLbyte g,GLbyte b)){api_glSecondaryColor3b(r,g,b);}
-API(void,glSecondaryColor3bvEXT,(const GLbyte* v)){api_glSecondaryColor3b(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3ub,(GLubyte r,GLubyte g,GLubyte b)){api_glSecondaryColor3f((GLfloat)MAX((double)r/255.f,-1.0),(GLfloat)MAX((double)g/255.f,-1.0),(GLfloat)MAX((double)b/255.f,-1.0));}
-API(void,glSecondaryColor3ubv,(const GLubyte* v)){api_glSecondaryColor3ub(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3ubEXT,(GLubyte r,GLubyte g,GLubyte b)){api_glSecondaryColor3ub(r,g,b);}
-API(void,glSecondaryColor3ubvEXT,(const GLubyte* v)){api_glSecondaryColor3ub(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3s,(GLshort r,GLshort g,GLshort b)){api_glSecondaryColor3f((GLfloat)MAX((double)r/32767.f,-1.0),(GLfloat)MAX((double)g/32767.f,-1.0),(GLfloat)MAX((double)b/32767.f,-1.0));}
-API(void,glSecondaryColor3sv,(const GLshort* v)){api_glSecondaryColor3s(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3sEXT,(GLshort r,GLshort g,GLshort b)){api_glSecondaryColor3s(r,g,b);}
-API(void,glSecondaryColor3svEXT,(const GLshort* v)){api_glSecondaryColor3s(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3us,(GLushort r,GLushort g,GLushort b)){api_glSecondaryColor3f((GLfloat)MAX((double)r/65535.f,-1.0),(GLfloat)MAX((double)g/65535.f,-1.0),(GLfloat)MAX((double)b/65535.f,-1.0));}
-API(void,glSecondaryColor3usv,(const GLushort* v)){api_glSecondaryColor3us(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3usEXT,(GLushort r,GLushort g,GLushort b)){api_glSecondaryColor3us(r,g,b);}
-API(void,glSecondaryColor3usvEXT,(const GLushort* v)){api_glSecondaryColor3us(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3i,(GLint r,GLint g,GLint b)){api_glSecondaryColor3f((GLfloat)MAX((double)r/2147483647.0,-1.0),(GLfloat)MAX((double)g/2147483647.0,-1.0),(GLfloat)MAX((double)b/2147483647.0,-1.0));}
-API(void,glSecondaryColor3iv,(const GLint* v)){api_glSecondaryColor3i(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3iEXT,(GLint r,GLint g,GLint b)){api_glSecondaryColor3i(r,g,b);}
-API(void,glSecondaryColor3ivEXT,(const GLint* v)){api_glSecondaryColor3i(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3ui,(GLuint r,GLuint g,GLuint b)){api_glSecondaryColor3f((GLfloat)MAX((double)r/4294967295.0,-1.0),(GLfloat)MAX((double)g/4294967295.0,-1.0),(GLfloat)MAX((double)b/4294967295.0,-1.0));}
-API(void,glSecondaryColor3uiv,(const GLuint* v)){api_glSecondaryColor3ui(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3uiEXT,(GLuint r,GLuint g,GLuint b)){api_glSecondaryColor3ui(r,g,b);}
-API(void,glSecondaryColor3uivEXT,(const GLuint* v)){api_glSecondaryColor3ui(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3d,(GLdouble r,GLdouble g,GLdouble b)){api_glSecondaryColor3f((GLfloat)r,(GLfloat)g,(GLfloat)b);}
-API(void,glSecondaryColor3dv,(const GLdouble* v)){api_glSecondaryColor3d(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3dEXT,(GLdouble r,GLdouble g,GLdouble b)){api_glSecondaryColor3d(r,g,b);}
-API(void,glSecondaryColor3dvEXT,(const GLdouble* v)){api_glSecondaryColor3d(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3fv,(const GLfloat* v)){api_glSecondaryColor3f(v[0],v[1],v[2]);}
-API(void,glSecondaryColor3fEXT,(GLfloat r,GLfloat g,GLfloat b)){api_glSecondaryColor3f(r,g,b);}
-API(void,glSecondaryColor3fvEXT,(const GLfloat* v)){api_glSecondaryColor3f(v[0],v[1],v[2]);}
-API(void,glFogCoordfv,(const GLfloat* v)){api_glFogCoordf(*v);}
-API(void,glFogCoordfEXT,(GLfloat f)){api_glFogCoordf(f);}
-API(void,glFogCoordfvEXT,(const GLfloat* v)){api_glFogCoordf(*v);}
-API(void,glFogCoordd,(GLdouble f)){api_glFogCoordf((GLfloat)f);}
-API(void,glFogCoorddv,(const GLdouble* v)){api_glFogCoordd(*v);}
-API(void,glFogCoorddEXT,(GLdouble f)){api_glFogCoordd(f);}
-API(void,glFogCoorddvEXT,(const GLdouble* v)){api_glFogCoordd(*v);}
 API(void,glFogfv,(GLenum pname,const GLfloat* p)){if(gd_api_state_change())GLRenderer_setFogParams(currentRenderer,pname,(GLfloat*)p);}
 API(void,glFogf,(GLenum pname,GLfloat p)){if(pname==GL_FOG_COLOR){gd_api_error(GL_INVALID_ENUM);return;}api_glFogfv(pname,&p);}
 API(void,glFogi,(GLenum pname,GLint p)){api_glFogf(pname,p);}
@@ -81,40 +37,6 @@ API(void,glPointParameterfv,(GLenum pname,const GLfloat* p)){if(gd_api_state_cha
 API(void,glPointParameterf,(GLenum pname,GLfloat p)){if(pname==GL_POINT_DISTANCE_ATTENUATION){gd_api_error(GL_INVALID_ENUM);return;}api_glPointParameterfv(pname,&p);}
 API(void,glLoadMatrixd,(const GLdouble* p)){if(gd_api_state_change()){float* m=GLRenderer_getCurrentMatrix(currentRenderer);for(int i=0;i<16;i++)m[i]=p[i];}}
 API(void,glMultMatrixd,(const GLdouble* p)){if(gd_api_state_change()){float m[16];for(int i=0;i<16;i++)m[i]=p[i];float* current=GLRenderer_getCurrentMatrix(currentRenderer);mat4_multiply(current,current,m);}}
-/* Desktop transpose entry points use the same column-major matrix stack. */
-#define TRANSPOSE_MATRIX(NAME, TYPE, MULTIPLY) \
-API(void, NAME, (const TYPE* p)) { \
-    if (!gd_api_state_change()) return; \
-    float m[16]; \
-    for (int i=0;i<4;++i) for (int j=0;j<4;++j) m[4*i+j]=p[4*j+i]; \
-    float* current=GLRenderer_getCurrentMatrix(currentRenderer); \
-    if (MULTIPLY) mat4_multiply(current,current,m); else memcpy(current,m,sizeof(m)); \
-}
-TRANSPOSE_MATRIX(glLoadTransposeMatrixf, GLfloat, 0)
-TRANSPOSE_MATRIX(glLoadTransposeMatrixd, GLdouble, 0)
-TRANSPOSE_MATRIX(glMultTransposeMatrixf, GLfloat, 1)
-TRANSPOSE_MATRIX(glMultTransposeMatrixd, GLdouble, 1)
-#undef TRANSPOSE_MATRIX
-
-API(void,glPointParameteriv,(GLenum pname,const GLint* p)){
-    if(!gd_api_state_change())return;
-    if(pname==GL_POINT_SPRITE_COORD_ORIGIN){
-        if(p[0]!=GL_LOWER_LEFT&&p[0]!=GL_UPPER_LEFT){gd_api_error(GL_INVALID_VALUE);return;}
-        currentRenderer->state.point.spriteCoordOrigin=p[0];
-        return;
-    }
-    if(pname!=GL_POINT_SIZE_MIN&&pname!=GL_POINT_SIZE_MAX&&pname!=GL_POINT_FADE_THRESHOLD_SIZE&&pname!=GL_POINT_DISTANCE_ATTENUATION){
-        gd_api_error(GL_INVALID_ENUM);return;
-    }
-    GLfloat f[3]={p[0],0,0};
-    if(pname==GL_POINT_DISTANCE_ATTENUATION){f[1]=p[1];f[2]=p[2];}
-    else if(p[0]<0){gd_api_error(GL_INVALID_VALUE);return;}
-    GLRenderer_setPointParams(currentRenderer,pname,f);
-}
-API(void,glPointParameteri,(GLenum pname,GLint p)){
-    if(pname==GL_POINT_DISTANCE_ATTENUATION){gd_api_error(GL_INVALID_ENUM);return;}
-    api_glPointParameteriv(pname,&p);
-}
 API(void,glFrustum,(GLdouble l,GLdouble r,GLdouble b,GLdouble t,GLdouble n,GLdouble f)){
     if(!gd_api_state_change())return;if(l==r||b==t||n==f||n<=0||f<=0){gd_api_error(GL_INVALID_VALUE);return;}
     float m[16];mat4_frustum(m,l,r,b,t,n,f);float* current=GLRenderer_getCurrentMatrix(currentRenderer);mat4_multiply(current,current,m);
@@ -125,7 +47,7 @@ API(void,glRasterPos4f,(GLfloat x,GLfloat y,GLfloat z,GLfloat w)){if(gd_api_stat
 API(void,glWindowPos3f,(GLfloat x,GLfloat y,GLfloat z)){if(gd_api_state_change())GLRenderer_setRasterPos(currentRenderer,false,x,y,z,1);}
 API(void,glPixelZoom,(GLfloat x,GLfloat y)){if(gd_api_state_change())GLRenderer_setPixelZoom(currentRenderer,x,y);}
 API(void,glDrawPixels,(GLsizei width,GLsizei height,GLenum format,GLenum type,const void* data)){
-    if(gd_api_state_change()&&GLRenderer_shouldDraw(currentRenderer))GLRenderer_drawPixels(currentRenderer,width,height,format,type,(void*)data);
+    if(gd_api_state_change())GLRenderer_drawPixels(currentRenderer,width,height,format,type,(void*)data);
 }
 API(void,glGetDoublev,(GLenum pname,GLdouble* params)){
     if(!gd_api_state_change())return;float values[16]={0};
@@ -136,11 +58,6 @@ API(void,glGetDoublev,(GLenum pname,GLdouble* params)){
 API(GLboolean,glIsEnabled,(GLenum cap)){
     if(!gd_api_state_change())return 0;switch(cap){
     case GL_ALPHA_TEST:return currentRenderer->state.alphaTest.enabled;case GL_LIGHTING:return currentRenderer->state.lighting;
-    case GL_PRIMITIVE_RESTART:return currentRenderer->state.primitiveRestart;
-    case GL_PRIMITIVE_RESTART_FIXED_INDEX:return currentRenderer->state.primitiveRestartFixed;
-    case GL_COLOR_SUM:return currentRenderer->state.colorSum;
-    case GL_FOG_COORDINATE_ARRAY:return currentRenderer->clientState.vao->attribs[FOG_COORD_ARRAY_INDEX].state!=0;
-    case GL_SECONDARY_COLOR_ARRAY:return currentRenderer->clientState.vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].state!=0;
     case GL_FOG:return currentRenderer->state.fog.enabled;case GL_COLOR_MATERIAL:return currentRenderer->state.colorMaterial.enabled;
     case GL_TEXTURE_1D:case GL_TEXTURE_2D:case GL_TEXTURE_3D:case GL_TEXTURE_RECTANGLE:case GL_TEXTURE_CUBE_MAP:
         return !!(currentRenderer->state.enabledTextures[currentRenderer->clientState.activeTexture]&getTexTargetFlag(cap));
@@ -303,7 +220,7 @@ API(GLboolean,glAreTexturesResident,(GLsizei n,const GLuint* ids,GLboolean* valu
 API(void,glPrioritizeTextures,(GLsizei n,const GLuint* ids,const GLclampf* priorities)){(void)ids;(void)priorities;if(n<0)gd_api_error(GL_INVALID_VALUE);}
 API(void,glGetPointerv,(GLenum pname,void** p)){
     if(!gd_api_state_change())return;unsigned index;
-    switch(pname){case GL_VERTEX_ARRAY_POINTER:index=POSITION_ARRAY_INDEX;break;case GL_COLOR_ARRAY_POINTER:index=COLOR_ARRAY_INDEX;break;case GL_NORMAL_ARRAY_POINTER:index=NORMAL_ARRAY_INDEX;break;case GL_SECONDARY_COLOR_ARRAY_POINTER:index=SECONDARY_COLOR_ARRAY_INDEX;break;case GL_FOG_COORDINATE_ARRAY_POINTER:index=FOG_COORD_ARRAY_INDEX;break;case GL_TEXTURE_COORD_ARRAY_POINTER:index=TEXCOORD_ARRAY_INDEX+currentRenderer->clientState.activeTexCoord;break;default:gd_api_error(GL_INVALID_ENUM);return;}
+    switch(pname){case GL_VERTEX_ARRAY_POINTER:index=POSITION_ARRAY_INDEX;break;case GL_COLOR_ARRAY_POINTER:index=COLOR_ARRAY_INDEX;break;case GL_NORMAL_ARRAY_POINTER:index=NORMAL_ARRAY_INDEX;break;case GL_TEXTURE_COORD_ARRAY_POINTER:index=TEXCOORD_ARRAY_INDEX+currentRenderer->clientState.activeTexCoord;break;default:gd_api_error(GL_INVALID_ENUM);return;}
     *p=currentRenderer->clientState.vao->attribs[index].pointer;
 }
 API(void,glGetTexLevelParameterfv,(GLenum target,GLint level,GLenum pname,GLfloat* p)){if(gd_api_state_change()){GLint value=0;texture_level_parameter(target,level,pname,&value);*p=value;}}

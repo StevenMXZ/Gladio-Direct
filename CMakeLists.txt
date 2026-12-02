@@ -53,9 +53,6 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
             add_test(NAME ${name} COMMAND ${source}_test $<TARGET_FILE:GL>)
             set_tests_properties(${name} PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
         endforeach()
-        add_test(NAME direct_legacy_stream_fallback COMMAND objects_test $<TARGET_FILE:GL>)
-        set_tests_properties(direct_legacy_stream_fallback PROPERTIES ENVIRONMENT
-            "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_LEGACY_STREAM=0;GLADIO_SHADER_CACHE=0")
         add_test(NAME direct_software_bcn COMMAND objects_test $<TARGET_FILE:GL>)
         set_tests_properties(direct_software_bcn PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_EMULATE_BCN=1")

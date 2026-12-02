@@ -211,23 +211,7 @@ static bool convert_bgr(GLsizei w, GLsizei h, GLenum* format, GLenum* type, cons
         gd_api_error(GL_INVALID_OPERATION);
         goto fail;
     }
-    /* Keep small/medium conversion buffers per context; large uploads remain
-       temporary so one level cannot retain arbitrarily large allocations. */
-    unsigned char* pixels = NULL;
-    if (bytes <= 4u * 1024u * 1024u) {
-        if (currentRenderer->uploadScratchCapacity < bytes) {
-            size_t capacity = 4096;
-            while (capacity < bytes) capacity *= 2;
-            void* next = realloc(currentRenderer->uploadScratch, capacity);
-            if (next) {
-                currentRenderer->uploadScratch = next;
-                currentRenderer->uploadScratchCapacity = capacity;
-            }
-        }
-        if (currentRenderer->uploadScratchCapacity >= bytes)
-            pixels = currentRenderer->uploadScratch;
-    }
-    if (!pixels) pixels = malloc(bytes);
+    unsigned char* pixels = malloc(bytes);
     if (!pixels) {
         gd_api_error(GL_OUT_OF_MEMORY);
         goto fail;
@@ -238,7 +222,7 @@ static bool convert_bgr(GLsizei w, GLsizei h, GLenum* format, GLenum* type, cons
         input =
             glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, (uintptr_t)data + first, end - first, GL_MAP_READ_BIT);
         if (!input) {
-            if (pixels != currentRenderer->uploadScratch) free(pixels);
+            free(pixels);
             goto fail;
         }
     } else
@@ -282,7 +266,6 @@ static bool convert_bgr(GLsizei w, GLsizei h, GLenum* format, GLenum* type, cons
     *format = native;
     *type = GL_UNSIGNED_BYTE;
     *output = pixels;
-    if (currentRenderer->drawProfile) currentRenderer->uploadBytes += bytes;
     return true;
 fail:
     unpack_dense(saved, true);
@@ -316,7 +299,6 @@ API(void, glTexImage2D,
         gd_api_error(GL_INVALID_VALUE);
         return;
     }
-    uint64_t start=currentRenderer->drawProfile?GLRenderer_profileNow():0;
     GLint original = internal, saved[5];
     GLenum native = parseTexTarget(target);
     void* staging = NULL;
@@ -326,11 +308,10 @@ API(void, glTexImage2D,
     glTexImage2D(native, level, internal, width, height, 0, format, type, staging ? staging : pixels);
     if (staging) {
         unpack_dense(saved, true);
-        if (staging != currentRenderer->uploadScratch) free(staging);
+        free(staging);
     }
     gd_bc_forget(GLTexture_getBound(target), native, level);
     texture_size(target, level, original, width, height);
-    if(start)currentRenderer->uploadNs+=GLRenderer_profileNow()-start;
 }
 API(void, glTexSubImage2D,
     (GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type,
@@ -341,7 +322,6 @@ API(void, glTexSubImage2D,
         gd_api_error(GL_INVALID_VALUE);
         return;
     }
-    uint64_t start=currentRenderer->drawProfile?GLRenderer_profileNow():0;
     GLint saved[5];
     void* staging = NULL;
     /* The image's storage may be RGBA, BGRA or sRGB. RGBA staging keeps
@@ -351,9 +331,8 @@ API(void, glTexSubImage2D,
     glTexSubImage2D(parseTexTarget(target), level, x, y, w, h, format, type, staging ? staging : data);
     if (staging) {
         unpack_dense(saved, true);
-        if (staging != currentRenderer->uploadScratch) free(staging);
+        free(staging);
     }
-    if(start)currentRenderer->uploadNs+=GLRenderer_profileNow()-start;
 }
 API(void,glTexImage1D,(GLenum target,GLint level,GLint internal,GLsizei width,GLint border,GLenum format,GLenum type,const void* pixels)){
     if(target!=GL_TEXTURE_1D){gd_api_error(GL_INVALID_ENUM);return;}api_glTexImage2D(target,level,internal,width,1,border,format,type,pixels);
@@ -661,7 +640,6 @@ API(void,glBindBufferRange,(GLenum target,GLuint index,GLuint id,GLintptr offset
 API(void,glBlitFramebuffer,(GLint srcX0,GLint srcY0,GLint srcX1,GLint srcY1,
     GLint dstX0,GLint dstY0,GLint dstX1,GLint dstY1,GLbitfield mask,GLenum filter)){
     if(!gd_api_state_change())return;
-    if(!GLRenderer_shouldDraw(currentRenderer))return;
     glBlitFramebuffer(srcX0,srcY0,srcX1,srcY1,dstX0,dstY0,dstX1,dstY1,mask,filter);
     GLuint target=gd_default_framebuffer(GL_DRAW_FRAMEBUFFER);
     if(target&&(mask&GL_COLOR_BUFFER_BIT)&&currentRenderer->clientState.framebuffer[1]==target)

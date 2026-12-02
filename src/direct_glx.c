@@ -10,7 +10,7 @@ typedef struct GDFrame {GDTarget* target;uint32_t pixmap,serial,waitFence;bool b
 typedef struct GDDrawable {
     GLXDrawable id;uint32_t window,eid;unsigned width,height,depth;
     bool pbuffer,hudPublished,profile;int interval;
-    uint64_t profileStart,profileSwapNs,profileReuseNs,profilePrepareNs,profileMaxSwapNs;
+    uint64_t profileStart,profileSwapNs,profileReuseNs,profilePrepareNs;
     unsigned profileFrames;GDWire* wire;GDTarget* render;
     GDFrame* frames[3];GDFrame* retired;unsigned nextSlot;uint32_t serial,complete;
     unsigned pendingWidth,pendingHeight;
@@ -281,30 +281,17 @@ static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint6
     if(!window->profileStart)window->profileStart=start;
     window->profileFrames++;
     window->profileSwapNs+=now-start;
-    if(now-start>window->profileMaxSwapNs)window->profileMaxSwapNs=now-start;
     window->profileReuseNs+=reuse;
     window->profilePrepareNs+=prepare;
     uint64_t elapsed=now-window->profileStart;
     if(elapsed<2000000000ull)return;
     double n=window->profileFrames;
-    println("GladioProfile window=%lu frames=%u producer_fps=%.1f swap_cpu_ms=%.3f reuse_wait_ms=%.3f prepare_ms=%.3f max_swap_ms=%.3f sync=%s",
+    println("GladioProfile window=%lu frames=%u producer_fps=%.1f swap_cpu_ms=%.3f reuse_wait_ms=%.3f prepare_ms=%.3f sync=%s",
             (unsigned long)window->window,window->profileFrames,n*1e9/elapsed,
             window->profileSwapNs/n/1e6,window->profileReuseNs/n/1e6,window->profilePrepareNs/n/1e6,
-            window->profileMaxSwapNs/1e6,async?"EGL/XSync":"glFinish");
-    GLRenderer* r = currentRenderer;
-    if (r && r->drawProfile) {
-        println("GladioDrawProfile fast=%llu fallback=%llu immediate=%llu stream_bytes=%llu stream_orphans=%llu converted_bytes=%llu",
-                (unsigned long long)r->fastDraws, (unsigned long long)r->slowDraws,
-                (unsigned long long)r->immediateBatches, (unsigned long long)r->streamBytes,
-                (unsigned long long)r->streamOrphans, (unsigned long long)r->uploadBytes);
-        println("GladioDrawTime fast_ms=%.3f fallback_ms=%.3f stream_ms=%.3f upload_ms=%.3f shader_hits=%llu shader_misses=%llu",
-                r->fastDrawNs/1e6,r->slowDrawNs/1e6,r->streamNs/1e6,r->uploadNs/1e6,
-                (unsigned long long)r->shaderCacheHits,(unsigned long long)r->shaderCacheMisses);
-        r->fastDraws=r->slowDraws=r->immediateBatches=r->streamBytes=r->streamOrphans=r->uploadBytes=0;
-        r->fastDrawNs=r->slowDrawNs=r->streamNs=r->uploadNs=r->shaderCacheHits=r->shaderCacheMisses=0;
-    }
+            async?"EGL/XSync":"glFinish");
     window->profileFrames=0;
-    window->profileSwapNs=window->profileReuseNs=window->profilePrepareNs=window->profileMaxSwapNs=0;
+    window->profileSwapNs=window->profileReuseNs=window->profilePrepareNs=0;
     window->profileStart=now;
 }
 
@@ -351,6 +338,7 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish) {
     if (!gd_wire_present(p->wire, p->window, frame->pixmap, serial, p->interval, p->msc, frame->waitFence,
                          gpu_fence))
         goto out;
+    profile_frame(p,swap_start,reuse_ns,prepare_ns,gpu_fence!=NULL);
     submitted = 1;
     currentRenderer->defaultBlitPending = false;
     frame->serial = serial;
@@ -361,7 +349,6 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish) {
             if (events(p, 5000) <= 0)
                 goto out;
     }
-    profile_frame(p,swap_start,reuse_ns,prepare_ns,gpu_fence!=NULL);
     if (width != p->width || height != p->height) {
         /* Present the rendered image first, then update the GL default target. */
         if (!resize(p, width, height, depth, c)) {

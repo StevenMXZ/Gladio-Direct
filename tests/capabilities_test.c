@@ -38,13 +38,6 @@ int main(int argc, char** argv) {
     LOAD(PFNGLGETSTRINGIPROC, string_indexed, "glGetStringi");
     LOAD(PFNGLGETERRORPROC, error, "glGetError");
     LOAD(PFNGLGETINTEGERVPROC, get_integer, "glGetIntegerv");
-    void (*clamp_color)(GLenum,GLenum)=dlsym(library,"glClampColor");
-    assert(clamp_color);
-    GLint clamp_value=-1;
-    get_integer(0x891c,&clamp_value);assert(clamp_value==0x891d);
-    clamp_color(0x891c,GL_TRUE);get_integer(0x891c,&clamp_value);assert(clamp_value==GL_TRUE);
-    clamp_color(0x891c,GL_FALSE);get_integer(0x891c,&clamp_value);assert(clamp_value==GL_FALSE);
-    clamp_color(0x891c,0x891d);assert(!error());
 
     /* Indexed enumeration and the string expose the same capability set. */
     const char* list = (const char*)string(GL_EXTENSIONS);
@@ -60,16 +53,6 @@ int main(int argc, char** argv) {
 
     assert(has_extension(list, "GL_EXT_instanced_arrays"));
     LOAD(PFNGLVERTEXATTRIBDIVISORPROC, divisor, "glVertexAttribDivisorEXT");
-    void (*attrib_i2)(GLuint,GLint,GLint)=dlsym(library,"glVertexAttribI2i");
-    void (*attrib_u3)(GLuint,GLuint,GLuint,GLuint)=dlsym(library,"glVertexAttribI3ui");
-    void (*get_i)(GLuint,GLenum,GLint*)=dlsym(library,"glGetVertexAttribIiv");
-    void (*get_u)(GLuint,GLenum,GLuint*)=dlsym(library,"glGetVertexAttribIuiv");
-    assert(attrib_i2&&attrib_u3&&get_i&&get_u);
-    GLint iv[4]; GLuint uv[4];
-    attrib_i2(1,-3,7);get_i(1,GL_CURRENT_VERTEX_ATTRIB,iv);
-    assert(iv[0]==-3&&iv[1]==7&&iv[2]==0&&iv[3]==1);
-    attrib_u3(1,11,12,13);get_u(1,GL_CURRENT_VERTEX_ATTRIB,uv);
-    assert(uv[0]==11&&uv[1]==12&&uv[2]==13&&uv[3]==1);
     LOAD(PFNGLGETVERTEXATTRIBIVPROC, attrib, "glGetVertexAttribiv");
     GLint value = -1;
     divisor(2, 3);
