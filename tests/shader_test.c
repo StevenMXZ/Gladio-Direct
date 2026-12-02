@@ -201,6 +201,30 @@ int main(int argc, char** argv) {
     matrix_location=uniform_location(ap,"matrix");uniform_matrix(matrix_location,1,GL_FALSE,identity);
     clear(GL_COLOR_BUFFER_BIT);draw_instanced(GL_TRIANGLES,0,3,1);
     pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);assert(!get_error());
+    /* Noncommuting projection/modelview transforms must compose P*MV. */
+    const char* projected_vertex="#version 120\nvoid main(){gl_Position=gl_ModelViewProjectionMatrix*gl_Vertex;}\n";
+    const char* projected_fragment="#version 120\nvoid main(){gl_FragColor=vec4(0,1,0,1);}\n";
+    source(av,1,&projected_vertex,NULL);compile(av);check_shader(av,get_shader,shader_log);
+    source(af,1,&projected_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
+    link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
+    void (*matrix_mode)(GLenum)=dlsym(library,"glMatrixMode");
+    void (*load_matrix)(const GLfloat*)=dlsym(library,"glLoadMatrixf");assert(matrix_mode&&load_matrix);
+    const GLfloat projection[]={.5,0,0,0,0,.5,0,0,0,0,1,0,0,0,0,1};
+    const GLfloat modelview[]={1,0,0,0,0,1,0,0,0,0,1,0,1,0,0,1};
+    matrix_mode(0x1701);load_matrix(projection);matrix_mode(0x1700);load_matrix(modelview);
+    const GLfloat quad[]={-1,-1,1,-1,1,1,-1,1};
+    bind_buffer(GL_ARRAY_BUFFER,ab);buffer_data(GL_ARRAY_BUFFER,sizeof(quad),quad,GL_STATIC_DRAW);
+    legacy_pointer(2,GL_FLOAT,0,0);
+    clear(GL_COLOR_BUFFER_BIT);draw_instanced(0x0007,0,4,1);
+    pixels(10,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);assert(!get_error());
+    pixels(2,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[0]>240&&pixel[1]<10);
+    /* Newer GLSL stays on the conservative path and must produce the same image. */
+    const char* conservative_fragment="#version 130\nout vec4 color;void main(){color=vec4(0,1,0,1);}\n";
+    source(af,1,&conservative_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
+    link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
+    clear(GL_COLOR_BUFFER_BIT);draw_instanced(0x0007,0,4,1);
+    pixels(10,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);
+    pixels(2,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[0]>240&&pixel[1]<10);assert(!get_error());
     use(0);delete_program(ap);delete_shader(av);delete_shader(af);
     gd_context_destroy(ctx); assert(gd_context_release());
     assert(gd_runtime_shutdown());

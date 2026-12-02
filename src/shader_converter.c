@@ -2320,6 +2320,17 @@ static void linkShaderProgram(ShaderProgram* program) {
         }
     }
 
+    /* Direct conventional arrays are safe only without additional active inputs
+       or shader features whose semantics depend on original vertex IDs/topology. */
+    GLint active=0;glGetProgramiv(program->id,GL_ACTIVE_ATTRIBUTES,&active);
+    unsigned known=0;
+    for(unsigned i=0;i<GENERIC_VERTEX_ARRAY_INDEX;i++)if(program->location.attributes[i]>=0)++known;
+    program->conventionalFast=active>0&&(unsigned)active==known&&program->location.attributes[POSITION_ARRAY_INDEX]>=0;
+    for(int i=0;i<program->attachedShaders.size;i++){
+        ShaderObject* shader=program->attachedShaders.elements[i];
+        const char* source=shader->compiledSource?shader->compiledSource:"";
+        if(shader->code.version>120||strstr(source,"gl_VertexID")||strstr(source,"flat"))program->conventionalFast=false;
+    }
     program->location.alphaTest = glGetUniformLocation(program->id, "gd_AlphaTest");
     if (hasBuiltinUniforms) {
         program->location.modelViewMatrix = glGetUniformLocation(program->id, "gd_ModelViewMatrix");
@@ -2341,6 +2352,8 @@ static void linkShaderProgram(ShaderProgram* program) {
             break;
         }
     }
+    if(currentRenderer->profile.enabled)println("GladioProgram id=%u active_attributes=%d conventional_attributes=%u direct_conventional=%d mvp_location=%d",
+        program->id,active,known,program->conventionalFast,program->location.modelViewProjectionMatrix);
 }
 
 void ShaderConverter_linkProgram(GLuint programId) {
@@ -2530,7 +2543,7 @@ void ShaderConverter_updateBoundProgram() {
 
             if (program->location.modelViewProjectionMatrix != -1) {
                 float matrix[16];
-                mat4_multiply(matrix, GLRenderer_getMatrixFromStack(currentRenderer, MODEL_VIEW_MATRIX_INDEX), GLRenderer_getMatrixFromStack(currentRenderer, PROJECTION_MATRIX_INDEX));
+                mat4_multiply(matrix, GLRenderer_getMatrixFromStack(currentRenderer, PROJECTION_MATRIX_INDEX), GLRenderer_getMatrixFromStack(currentRenderer, MODEL_VIEW_MATRIX_INDEX));
                 glUniformMatrix4fv(program->location.modelViewProjectionMatrix, 1, GL_FALSE, matrix);
             }
 
