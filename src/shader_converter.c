@@ -715,7 +715,7 @@ static char* implicitConvertIntToFloat(ShaderCode* shaderCode, char* line) {
                 }
             }
 
-            char* name = line + wordStart;
+            char* name = wordStart>=0?line+wordStart:line+i;
             if (cstartswith("float", name) ||
                 cstartswith("vec2", name) ||
                 cstartswith("vec3", name) ||
@@ -743,9 +743,10 @@ static char* implicitConvertIntToFloat(ShaderCode* shaderCode, char* line) {
             bool skip = (!hasWord && groupStarted) || isSciNotation;
             if ((chr == '+' || chr == '-') && wordStart != -1) {
                 char* prev = &line[i];
-                while (isspace(*--prev));
-                char* next = &line[i];
-                while (isspace(*++next));
+                if(prev>line)--prev;
+                while(prev>line&&isspace((unsigned char)*prev))--prev;
+                char* next=&line[i+1];
+                while(*next&&isspace((unsigned char)*next))++next;
                 if (*prev == '+' || *prev == '-' ||
                     *next == '+' || *next == '-') skip = true;
             }
@@ -1088,6 +1089,17 @@ static char* implicitConvertFunctionParams(ShaderCode* shaderCode, char* line) {
     return line;
 }
 
+/* Legacy builtin rewrites must match complete identifiers. GLES has native
+   gl_VertexID, gl_InstanceID and gl_Fog-related user tokens. */
+static bool matchesBuiltin(const char* builtin, const char* token, int length) {
+    size_t n = strlen(builtin);
+    if (length == (int)n && memcmp(builtin, token, n) == 0)
+        return true;
+    if (strcmp(builtin, "gl_MultiTexCoord") == 0)
+        return length == (int)n + 1 && memcmp(builtin, token, n) == 0 && token[n] >= '0' &&
+               token[n] < '0' + MAX_TEXTURES;
+    return strcmp(builtin, "gl_FragData[0]") == 0 && length == 11 && strncmp(token, builtin, n) == 0;
+}
 static char* replaceReservedWords(ShaderObject* shader, char* line) {
     ArrayList subwords = {0};
     int i = 0;
@@ -1109,7 +1121,7 @@ static char* replaceReservedWords(ShaderObject* shader, char* line) {
 
             if (len > 3 && name[0] == 'g' && name[1] == 'l' && name[2] == '_') {
                 for (j = 0; j < ARRAY_SIZE(reservedBuiltinWords); j++) {
-                    if ((reservedBuiltinWords[j].shaderType == GL_NONE || reservedBuiltinWords[j].shaderType == shader->type) && cstartswith(reservedBuiltinWords[j].name, name)) {
+                    if ((reservedBuiltinWords[j].shaderType == GL_NONE || reservedBuiltinWords[j].shaderType == shader->type) && matchesBuiltin(reservedBuiltinWords[j].name,name,len)) {
                         if (len < strlen(reservedBuiltinWords[j].name)) i = nameStart + strlen(reservedBuiltinWords[j].name);
                         if (reservedBuiltinWords[j].replace) {
                             replace = strdup(reservedBuiltinWords[j].replace);
@@ -1243,8 +1255,10 @@ static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
             extractShaderDataTypes(&shader->code, newLine);
             newLine = replaceReservedWords(shader, newLine);
 
-            newLine = implicitConvertFunctionParams(&shader->code, newLine);
-            if (shader->code.flags & FLAG_HAS_OPERATORS) newLine = implicitConvertIntToFloat(&shader->code, newLine);
+            if(shader->code.version<130){
+                newLine=implicitConvertFunctionParams(&shader->code,newLine);
+                if(shader->code.flags&FLAG_HAS_OPERATORS)newLine=implicitConvertIntToFloat(&shader->code,newLine);
+            }
             if (shader->code.flags & FLAG_SHADER_EXTENSIONS) newLine = replaceShaderExtensions(newLine);
 
             removeVariablesOutOfScope(&shader->code);
@@ -1298,13 +1312,42 @@ static int countMainFunctions(ShaderObject* shader) {
     return count;
 }
 
-static void injectVariableDecorations(ShaderObject* shader) {
-    for (int i = 0, location = 0; i < shader->code.variables.size; i++) {
+static int fragment_binding(const ShaderProgram* program, const char* name) {
+    if (program)
+        for (int i = 0; i < program->fragDataLocations.size; i++) {
+            const SparseArray_Entry* binding = &program->fragDataLocations.entries[i];
+            if (strcmp(name, binding->value) == 0)
+                return binding->key;
+        }
+    return -1;
+}
+static uint32_t output_slots(const ShaderVariable* variable, int start) {
+    int size = MAX(1, variable->arraySize);
+    uint32_t mask = 0;
+    for (int i = start; i < 32 && i - start < size; i++)
+        mask |= 1u << i;
+    return mask;
+}
+static void injectVariableDecorations(ShaderObject* shader, ShaderProgram* program) {
+    uint32_t occupied = 0;
+    if (shader->type == GL_FRAGMENT_SHADER) {
+        for (int i = 0; i < shader->code.variables.size; i++) {
+            ShaderVariable* variable = shader->code.variables.entries[i].value;
+            if (variable->scopeId > 0 || variable->typeQualifier != TYPE_QUALIFIER_OUT)
+                continue;
+            int desired =
+                variable->location >= 0 ? variable->location : fragment_binding(program, variable->name);
+            if (desired >= 0)
+                occupied |= output_slots(variable, desired);
+        }
+    }
+    for (int i = 0; i < shader->code.variables.size; i++) {
         ShaderVariable* variable = shader->code.variables.entries[i].value;
-        if (variable->scopeId > 0) continue;
+        if (variable->scopeId > 0)
+            continue;
 
-        if (variable->typeQualifier == TYPE_QUALIFIER_NONE || (variable->typeQualifier == TYPE_QUALIFIER_UNIFORM &&
-                                                               shader->code.version <= 120)) {
+        if (variable->typeQualifier == TYPE_QUALIFIER_NONE ||
+            (variable->typeQualifier == TYPE_QUALIFIER_UNIFORM && shader->code.version <= 120)) {
             char* oldLine = shader->code.lines.elements[variable->lineStart];
             MARK_START_COMMENT(oldLine);
             bool hasEquals = strchr(oldLine, '=') != NULL;
@@ -1314,19 +1357,28 @@ static void injectVariableDecorations(ShaderObject* shader) {
                 char* newLine;
                 if (variable->typeQualifier == TYPE_QUALIFIER_NONE) {
                     newLine = strjoin(0, 2, "const ", oldLine);
-                }
-                else newLine = str_replace("uniform ", "const ", oldLine);
+                } else
+                    newLine = str_replace("uniform ", "const ", oldLine);
                 shader->code.lines.elements[variable->lineStart] = newLine;
                 free(oldLine);
                 variable->typeQualifier = TYPE_QUALIFIER_CONST;
             }
-        }
-        else if (shader->type == GL_FRAGMENT_SHADER && variable->typeQualifier == TYPE_QUALIFIER_OUT && variable->location == -1) {
+        } else if (shader->type == GL_FRAGMENT_SHADER && variable->typeQualifier == TYPE_QUALIFIER_OUT &&
+                   variable->location == -1) {
             char* oldLine = shader->code.lines.elements[variable->lineStart];
-            char newLine[256];
-            sprintf(newLine, "layout(location = %d) %s", location++, oldLine);
-            shader->code.lines.elements[variable->lineStart] = strdup(newLine);
-            free(oldLine);
+            int location = fragment_binding(program, variable->name);
+            if (location < 0) {
+                for (location = 0; location < 32; location++)
+                    if (!(occupied & output_slots(variable, location)))
+                        break;
+                occupied |= output_slots(variable, location);
+            }
+            char* decorated = NULL;
+            if (asprintf(&decorated, "layout(location = %d) %s", location, oldLine) >= 0) {
+                variable->location = location;
+                shader->code.lines.elements[variable->lineStart] = decorated;
+                free(oldLine);
+            }
         }
     }
 }
@@ -1579,13 +1631,13 @@ static char* splitShaderBlocks(const char* source) {
     return result;
 }
 
-static void parseCompiledSource(ShaderObject* shader) {
+static void parseCompiledSource(ShaderObject* shader,ShaderProgram* program) {
     clearShaderCode(shader);
     char* source = splitShaderBlocks(shader->compiledSource ? shader->compiledSource : "");
     iterateShaderSource(shader, source, strlen(source));
     free(source);
     removeReservedBuiltinNames(shader);
-    injectVariableDecorations(shader);
+    injectVariableDecorations(shader,program);
 }
 
 void ShaderConverter_getShaderSource(ShaderObject* shader, ArrayBuffer* outSource) {
@@ -1756,10 +1808,11 @@ void ShaderConverter_compileShader(GLuint shaderId) {
         char* source = strdup(shader->source ? shader->source : "");
         if (source) {
             free(shader->compiledSource); shader->compiledSource = source;
-            parseCompiledSource(shader);
+            parseCompiledSource(shader,NULL);
             ShaderProgram standalone = {0};
             injectBuiltinVariables(&standalone, shader);
             compileShaderObject(&standalone, shader);
+            shader->standaloneNative=shader->compileStatus==COMPILE_STATUS_SUCCESS;
         }
     }
     GLX_CONTEXT_UNLOCK();
@@ -1902,20 +1955,33 @@ void ShaderConverter_linkProgram(GLuint programId) {
         for (int i = 0; i < attachedCount; ++i) glDetachShader(programId, attached[i]);
         free(attached);
     }
-    /* Start each link from the last compiled source, never from already
-       injected code or a new source that has not been compiled yet. */
-    for (int i = 0; i < program->attachedShaders.size; ++i) {
-        ShaderObject* shader = program->attachedShaders.elements[i];
-        if (shader->compileStatus == COMPILE_STATUS_SUCCESS) parseCompiledSource(shader);
+    /* One successfully compiled modern shader per stage can be attached
+       directly. Program-specific fragment bindings and split legacy stages
+       still need the translation and merge pass. */
+    bool reuse=program->fragDataLocations.size==0;
+    unsigned stages=0;
+    for(int i=0;i<program->attachedShaders.size;i++){
+        ShaderObject* shader=program->attachedShaders.elements[i];
+        unsigned stage=shader->type==GL_VERTEX_SHADER?1:shader->type==GL_FRAGMENT_SHADER?2:4;
+        if(!shader->standaloneNative||shader->code.version<140||shader->compileStatus!=COMPILE_STATUS_SUCCESS||(stages&stage)||countMainFunctions(shader)!=1)reuse=false;
+        stages|=stage;
     }
-    for (int i = 0; i < program->attachedShaders.size; ++i) {
-        ShaderObject* shader = program->attachedShaders.elements[i];
-        if (shader->compileStatus == COMPILE_STATUS_SUCCESS && countMainFunctions(shader) > 0) {
-            mergeSeparateShaders(program, shader);
-            injectBuiltinVariables(program, shader);
-            compileShaderObject(program, shader);
+    if(!reuse){
+        for(int i=0;i<program->attachedShaders.size;i++){
+            ShaderObject* shader=program->attachedShaders.elements[i];
+            if(shader->compileStatus==COMPILE_STATUS_SUCCESS)parseCompiledSource(shader,program);
         }
-        if (shader->compileStatus == COMPILE_STATUS_SUCCESS) glAttachShader(programId, shader->id);
+    }
+    for(int i=0;i<program->attachedShaders.size;i++){
+        ShaderObject* shader=program->attachedShaders.elements[i];
+        if(!reuse&&shader->compileStatus==COMPILE_STATUS_SUCCESS){
+            if(countMainFunctions(shader)==0)continue; /* merged into the main shader */
+            mergeSeparateShaders(program,shader);
+            injectBuiltinVariables(program,shader);
+            compileShaderObject(program,shader);
+            shader->standaloneNative=false;
+        }
+        glAttachShader(programId,shader->id); /* uncompiled attachments must fail the link */
     }
 
     linkShaderProgram(program);

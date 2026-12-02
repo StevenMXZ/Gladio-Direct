@@ -2,6 +2,8 @@
 #include "direct.h"
 #include "target.h"
 #include "attrib_stack.h"
+#include "thread_pool.h"
+#include <unistd.h>
 #include <dlfcn.h>
 #include <stdarg.h>
 #include <sys/socket.h>
@@ -9,20 +11,20 @@
 #include <android/hardware_buffer.h>
 #endif
 
-typedef struct GDShare { unsigned refs;ArrayList retiredTextures; } GDShare;
+typedef struct GDShare { unsigned refs;ArrayList retiredTextures,retiredBuffers; } GDShare;
 struct GDTarget {
-    int width, height, refs;
-    bool native, deleted;
+    int width, height, refs, kind;
+    bool deleted;
     EGLSurface surface;
-    EGLImageKHR image, presentImage;
+    EGLImageKHR image;
 #ifdef __ANDROID__
-    AHardwareBuffer *buffer, *presentBuffer;
+    AHardwareBuffer* buffer;
 #endif
     struct GDTarget* next;
 };
 typedef struct GDView {
     GDTarget* target;
-    GLuint fbo, texture, depth, presentFbo, presentTexture;
+    GLuint fbo, texture, depth;
     struct GDView* next;
 } GDView;
 struct GDContext {
@@ -30,6 +32,7 @@ struct GDContext {
     EGLSurface surface;
     GLRenderer renderer;
     GDShare* share;
+    ThreadPool* decodePool;
     GDTarget *draw, *read;
     GDView* views;
     GLuint default_draw, default_read;
@@ -50,6 +53,10 @@ static void* egl_library;
 static void* gles_library;
 static EGLDisplay display;
 static EGLConfig config;
+static PFNEGLCREATESYNCKHRPROC create_sync;
+static PFNEGLCLIENTWAITSYNCKHRPROC wait_sync;
+static PFNEGLDESTROYSYNCKHRPROC destroy_sync;
+static bool fence_sync;
 static GDContext* contexts;
 static GDTarget* targets;
 static pthread_mutex_t runtime_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -107,6 +114,17 @@ static int initialize(void) {
         if (gles_library) dlclose(gles_library);
         gles_library = NULL; goto fail;
     }
+    PFNEGLQUERYSTRINGPROC query=(PFNEGLQUERYSTRINGPROC)dlsym(egl_library,"eglQueryString");
+    const char* extensions=query?query(candidate,EGL_EXTENSIONS):NULL;
+    create_sync=(PFNEGLCREATESYNCKHRPROC)host_GetProcAddress("eglCreateSyncKHR");
+    wait_sync=(PFNEGLCLIENTWAITSYNCKHRPROC)host_GetProcAddress("eglClientWaitSyncKHR");
+    destroy_sync=(PFNEGLDESTROYSYNCKHRPROC)host_GetProcAddress("eglDestroySyncKHR");
+    const char* synchronous=getenv("GLADIO_SYNC_PRESENT");
+    static const char fence_extension[]="EGL_KHR_fence_sync";
+    const char* extension=extensions?strstr(extensions,fence_extension):NULL;
+    fence_sync=extension&&(extension==extensions||extension[-1]==' ')&&
+        (extension[sizeof(fence_extension)-1]==' '||extension[sizeof(fence_extension)-1]=='\0')&&create_sync&&wait_sync&&destroy_sync&&
+        (!synchronous||strcmp(synchronous,"1")!=0);
     display = candidate;
     return 1;
 fail:
@@ -128,10 +146,8 @@ static void target_unref(GDTarget* t) {
     *p = t->next;
     if (t->surface) host_DestroySurface(display,t->surface);
     if (t->image) destroy_image(display,t->image);
-    if (t->presentImage) destroy_image(display,t->presentImage);
 #ifdef __ANDROID__
     if (t->buffer) AHardwareBuffer_release(t->buffer);
-    if (t->presentBuffer) AHardwareBuffer_release(t->presentBuffer);
 #endif
     free(t);
 }
@@ -142,7 +158,7 @@ GDTarget* gd_target_create(int width, int height, int native) {
     if (!initialize()) goto out;
     t = calloc(1,sizeof(*t));
     if (!t) goto out;
-    t->width=width; t->height=height; t->native=native; t->refs=1;
+    t->width=width; t->height=height; t->kind=native; t->refs=1;
 #ifdef __ANDROID__
     if (native) {
         PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC client_buffer =
@@ -152,13 +168,12 @@ GDTarget* gd_target_create(int width, int height, int native) {
         if (!client_buffer || !create_image || !destroy_image) goto fail;
         AHardwareBuffer_Desc desc = {.width=width,.height=height,.layers=1,
             .format=native==24?AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM:AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
-            .usage=AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT|AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE|
-                   AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN|AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN};
-        if (AHardwareBuffer_allocate(&desc,&t->buffer)||AHardwareBuffer_allocate(&desc,&t->presentBuffer)) goto fail;
+            .usage=AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT|AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE};
+        if (native>0) desc.usage |= AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN|AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
+        if (AHardwareBuffer_allocate(&desc,&t->buffer)) goto fail;
         EGLint attrs[] = {EGL_IMAGE_PRESERVED_KHR,EGL_TRUE,EGL_NONE};
         t->image=create_image(display,EGL_NO_CONTEXT,EGL_NATIVE_BUFFER_ANDROID,client_buffer(t->buffer),attrs);
-        t->presentImage=create_image(display,EGL_NO_CONTEXT,EGL_NATIVE_BUFFER_ANDROID,client_buffer(t->presentBuffer),attrs);
-        if (!t->image || !t->presentImage) goto fail;
+        if (!t->image) goto fail;
     } else
 #else
 #ifndef GLADIO_HOST_X11_TEST
@@ -174,10 +189,8 @@ GDTarget* gd_target_create(int width, int height, int native) {
 fail:
     error("Cannot allocate %dx%d %s target: EGL 0x%x",width,height,native?"AHB":"pbuffer",host_GetError());
     if (t->image) destroy_image(display,t->image);
-    if (t->presentImage) destroy_image(display,t->presentImage);
 #ifdef __ANDROID__
     if (t->buffer) AHardwareBuffer_release(t->buffer);
-    if (t->presentBuffer) AHardwareBuffer_release(t->presentBuffer);
 #endif
     free(t); t=NULL;
 out:
@@ -191,13 +204,13 @@ void gd_target_destroy(GDTarget* t) {
 int gd_target_send(GDTarget* t, int fd) {
     int result=-1;
     pthread_mutex_lock(&runtime_mutex);
-    if (!target_valid(t) || !t->native) goto out;
+    if (!target_valid(t) || t->kind<=0) goto out;
 #ifdef __ANDROID__
-    result=AHardwareBuffer_sendHandleToUnixSocket(t->presentBuffer,fd);
+    result=AHardwareBuffer_sendHandleToUnixSocket(t->buffer,fd);
 #elif defined(GLADIO_HOST_X11_TEST)
     /* Protocol-only host test: matches Ludashi's existing host AHB stub. */
     struct {uint32_t width,height,layers,format;uint64_t usage;uint32_t stride,rfu0;uint64_t rfu1;} desc={
-        .width=t->width,.height=t->height,.layers=1,.format=1,.stride=t->width};
+        .width=t->width,.height=t->height,.layers=1,.format=t->kind==24?2:1,.stride=t->width};
     result=send(fd,&desc,sizeof(desc),MSG_NOSIGNAL)==sizeof(desc)?0:-1;
 #endif
 out:
@@ -206,24 +219,29 @@ out:
 #if defined(GLADIO_HOST_X11_TEST) && !defined(__ANDROID__)
 /* Exercise the same EGLImage/FBO and presentation code on Mesa. Only the
    Unix-socket AHB transport is simulated by the existing server host fixture. */
-static int host_images(GDContext* c,GDTarget* t){
+static int host_image(GDContext* c,GDTarget* t){
     create_image=(PFNEGLCREATEIMAGEKHRPROC)host_GetProcAddress("eglCreateImageKHR");
     destroy_image=(PFNEGLDESTROYIMAGEKHRPROC)host_GetProcAddress("eglDestroyImageKHR");
     if(!create_image||!destroy_image)return 0;
-    GLint previous;glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);
-    GLuint textures[2];glGenTextures(2,textures);EGLint attrs[]={EGL_IMAGE_PRESERVED_KHR,EGL_TRUE,EGL_NONE};
-    for(int i=0;i<2;i++){
-        glBindTexture(GL_TEXTURE_2D,textures[i]);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,t->width,t->height,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
-        EGLImageKHR image=create_image(display,c->egl,EGL_GL_TEXTURE_2D_KHR,(EGLClientBuffer)(uintptr_t)textures[i],attrs);
-        if(i)t->presentImage=image;else t->image=image;
-    }
-    glBindTexture(GL_TEXTURE_2D,previous);glDeleteTextures(2,textures);
-    return t->image&&t->presentImage;
+    GLint previous,pbo;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&pbo);
+    GLuint texture;
+    glGenTextures(1,&texture);
+    glBindTexture(GL_TEXTURE_2D,texture);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,t->width,t->height,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+    EGLint attrs[]={EGL_IMAGE_PRESERVED_KHR,EGL_TRUE,EGL_NONE};
+    t->image=create_image(display,c->egl,EGL_GL_TEXTURE_2D_KHR,(EGLClientBuffer)(uintptr_t)texture,attrs);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER,pbo);
+    glBindTexture(GL_TEXTURE_2D,previous);
+    glDeleteTextures(1,&texture);
+    return t->image!=NULL;
 }
 #endif
 static GDView* view(GDContext* c, GDTarget* t) {
 #if defined(GLADIO_HOST_X11_TEST) && !defined(__ANDROID__)
-    if(t&&t->native&&!t->image&&!host_images(c,t))return NULL;
+    if(t&&t->kind&&!t->image&&!host_image(c,t))return NULL;
 #endif
     if (!t || !t->image) return NULL;
     for (GDView* v=c->views;v;v=v->next) if (v->target==t) return v;
@@ -238,24 +256,20 @@ static GDView* view(GDContext* c, GDTarget* t) {
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
     image_texture(GL_TEXTURE_2D,t->image);
-    glGenRenderbuffers(1,&v->depth); glBindRenderbuffer(GL_RENDERBUFFER,v->depth);
-    glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,t->width,t->height);
-    glGenFramebuffers(1,&v->fbo); glBindFramebuffer(GL_FRAMEBUFFER,v->fbo);
+    glGenFramebuffers(1,&v->fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER,v->fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,v->texture,0);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_RENDERBUFFER,v->depth);
+    if(t->kind<0){
+        glGenRenderbuffers(1,&v->depth);
+        glBindRenderbuffer(GL_RENDERBUFFER,v->depth);
+        glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,t->width,t->height);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_RENDERBUFFER,v->depth);
+    }
     bool complete=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
-    glGenTextures(1,&v->presentTexture);glBindTexture(GL_TEXTURE_2D,v->presentTexture);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-    image_texture(GL_TEXTURE_2D,t->presentImage);
-    glGenFramebuffers(1,&v->presentFbo);glBindFramebuffer(GL_FRAMEBUFFER,v->presentFbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,v->presentTexture,0);
-    complete=complete&&glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
     glBindTexture(GL_TEXTURE_2D,tex); glBindRenderbuffer(GL_RENDERBUFFER,rb);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw); glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
     if (!complete) {
         glDeleteFramebuffers(1,&v->fbo); glDeleteTextures(1,&v->texture);glDeleteRenderbuffers(1,&v->depth);
-        glDeleteFramebuffers(1,&v->presentFbo);glDeleteTextures(1,&v->presentTexture);
         free(v); return NULL;
     }
     v->target=t; ++t->refs;v->next=c->views;c->views=v;return v;
@@ -266,7 +280,6 @@ static void sweep_views(GDContext* c, bool all) {
         GDView* v=*slot;
         if (all || (v->target->deleted && v->target!=c->draw && v->target!=c->read)) {
             *slot=v->next;glDeleteFramebuffers(1,&v->fbo);glDeleteTextures(1,&v->texture);
-            glDeleteFramebuffers(1,&v->presentFbo);glDeleteTextures(1,&v->presentTexture);
             glDeleteRenderbuffers(1,&v->depth);target_unref(v->target);free(v);
         } else slot=&v->next;
     }
@@ -288,7 +301,7 @@ GDContext* gd_context_create(int width,int height,GDContext* shared) {
     c->share=shared?shared->share:calloc(1,sizeof(GDShare));
     if(!c->surface||!c->share)goto fail;
     ++c->share->refs; c->renderer.displaySize[0]=width;c->renderer.displaySize[1]=height;
-    static int id;c->renderer.contextId=++id;c->renderer.apiMajor=2;c->renderer.apiMinor=1;c->renderer.apiProfile=2;
+    static int id;c->renderer.contextId=++id;c->renderer.apiMajor=3;c->renderer.apiMinor=3;c->renderer.apiProfile=2;
     GLClientState_init(&c->renderer.clientState,shared?&shared->renderer.clientState:NULL);
     GLVertexArrayObject_setBound(&c->renderer.clientState,0);
     c->next=contexts;contexts=c;goto out;
@@ -302,11 +315,12 @@ out:
 }
 static void collect_shared_locked(GDContext* c);
 static void dispose(GDContext* c) {
+    ThreadPool_destroy(c->decodePool);
     if(c->initialized){ShaderConverter_useProgram(0);GLRenderer_destroy(&c->renderer);}
     sweep_views(c,true);target_unref(c->draw);target_unref(c->read);
     c->renderer.clientState.usingSharedState=--c->share->refs!=0;
     GLClientState_destroy(&c->renderer.clientState);
-    if(!c->share->refs){for(int i=0;i<c->share->retiredTextures.size;i++){GLTexture* t=c->share->retiredTextures.elements[i];glDeleteTextures(1,&t->id);free(t);}ArrayList_free(&c->share->retiredTextures,false);}
+    if(!c->share->refs){for(int i=0;i<c->share->retiredTextures.size;i++){GLTexture* t=c->share->retiredTextures.elements[i];glDeleteTextures(1,&t->id);gd_bc_clear(t);free(t);}ArrayList_free(&c->share->retiredTextures,false);ArrayList_free(&c->share->retiredBuffers,false);}
     GDContext** slot=&contexts;while(*slot!=c)slot=&(*slot)->next;*slot=c->next;
     if(c->share->refs)collect_shared_locked(c);else free(c->share);
     host_MakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
@@ -317,6 +331,49 @@ GDContext* gd_context_current(void) { pthread_once(&key_once,make_key);return pt
 unsigned gd_default_framebuffer(unsigned target) {
     GDContext* c=gd_context_current();return !c?0:target==GL_READ_FRAMEBUFFER?c->default_read:c->default_draw;
 }
+static void detect_texture_capabilities(GLRenderer* renderer) {
+    GLint count = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+    for (GLint i = 0; i < count; i++) {
+        const char* name = (const char*)glGetStringi(GL_EXTENSIONS, i);
+        if (!name)
+            continue;
+        if (strcmp(name, "GL_EXT_texture_format_BGRA8888") == 0)
+            renderer->hostBGRA = true;
+        if (strcmp(name, "GL_EXT_texture_filter_anisotropic") == 0)
+            renderer->hostAnisotropy = true;
+        if (strcmp(name, "GL_EXT_color_buffer_float") == 0)
+            renderer->hostColorFloat = true;
+        if (strcmp(name, "GL_EXT_color_buffer_half_float") == 0)
+            renderer->hostColorHalfFloat = true;
+    }
+    const char* software = getenv("GLADIO_EMULATE_BCN");
+    if (software && strcmp(software, "1") == 0)
+        return;
+    glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &count);
+    if (count <= 0 || count > 4096)
+        return;
+    GLint* formats = malloc((size_t)count * sizeof(*formats));
+    if (!formats)
+        return;
+    glGetIntegerv(GL_COMPRESSED_TEXTURE_FORMATS, formats);
+    for (int i = 0; i < count; i++) {
+        if (formats[i] >= 0x83f0 && formats[i] <= 0x83f3)
+            renderer->hostS3TC |= 1u << (formats[i] - 0x83f0);
+    }
+    free(formats);
+}
+struct ThreadPool* gd_decode_pool(void) {
+    GDContext* c = gd_context_current();
+    if (!c)
+        return NULL;
+    if (!c->decodePool) {
+        long cpus = sysconf(_SC_NPROCESSORS_ONLN);
+        if (cpus > 1)
+            c->decodePool = ThreadPool_init(MIN(cpus, 4));
+    }
+    return c->decodePool;
+}
 int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
     pthread_once(&key_once,make_key);pthread_mutex_lock(&runtime_mutex);
     GDContext* old=pthread_getspecific(current_key);
@@ -324,8 +381,14 @@ int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
     if((draw&&!target_valid(draw))||(read&&!target_valid(read)))goto fail;
     if(!display){pthread_mutex_unlock(&runtime_mutex);return c==NULL;}
     if(old&&old!=c&&old->initialized){GLRenderer_drawImmediate(&old->renderer);glFlush();}
-    if(!host_BindAPI(EGL_OPENGL_ES_API)||!host_MakeCurrent(display,c?surface(c,draw):EGL_NO_SURFACE,
-            c?surface(c,read):EGL_NO_SURFACE,c?c->egl:EGL_NO_CONTEXT))goto fail;
+    if(c&&old==c&&draw==c->draw&&read==c->read){
+        sweep_views(c,false);
+        pthread_mutex_unlock(&runtime_mutex);
+        return 1;
+    }
+    bool same_surfaces=c&&old==c&&surface(c,draw)==surface(c,c->draw)&&surface(c,read)==surface(c,c->read);
+    if(!same_surfaces&&(!host_BindAPI(EGL_OPENGL_ES_API)||!host_MakeCurrent(display,c?surface(c,draw):EGL_NO_SURFACE,
+            c?surface(c,read):EGL_NO_SURFACE,c?c->egl:EGL_NO_CONTEXT)))goto fail;
     pthread_setspecific(current_key,NULL);currentRenderer=NULL;
     if(old&&old!=c){old->owned=false;if(old->deleted){
         if(host_MakeCurrent(display,old->surface,old->surface,old->egl)){
@@ -336,10 +399,10 @@ int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
     if(c){
         currentRenderer=&c->renderer;
         GDView *dv=view(c,draw),*rv=draw==read?dv:view(c,read);
-        if((draw&&draw->image&&!dv)||(read&&read->image&&!rv))goto failed_current;
+        if((draw&&draw->kind&&!dv)||(read&&read->kind&&!rv))goto failed_current;
         GLuint df=dv?dv->fbo:0,rf=rv?rv->fbo:0;
-        if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);c->initialized=true;for(int k=0;k<MAX_GENERIC_VERTEX_ATTRIBS;k++)c->renderer.genericValues[k][3]=1;
-            if(draw)glViewport(0,0,draw->width,draw->height);}
+        if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);detect_texture_capabilities(&c->renderer);c->initialized=true;for(int k=0;k<MAX_GENERIC_VERTEX_ATTRIBS;k++)c->renderer.genericValues[k][3]=1;
+            if(draw){glViewport(0,0,draw->width,draw->height);glScissor(0,0,draw->width,draw->height);}}
         if(draw)++draw->refs;if(read)++read->refs;
         target_unref(c->draw);target_unref(c->read);c->draw=draw;c->read=read;
         GLClientState* s=&c->renderer.clientState;
@@ -352,6 +415,11 @@ int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
     pthread_setspecific(current_key,c);currentRenderer=c?&c->renderer:NULL;
     pthread_mutex_unlock(&runtime_mutex);return 1;
 failed_current:
+    if(old==c&&(same_surfaces||host_MakeCurrent(display,surface(c,c->draw),surface(c,c->read),c->egl))){
+        pthread_setspecific(current_key,c);
+        currentRenderer=&c->renderer;
+        goto fail;
+    }
     c->owned=false;host_MakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);currentRenderer=NULL;
 fail:
     error("Cannot bind context/drawables: EGL 0x%x",display?host_GetError():0);
@@ -395,11 +463,20 @@ static bool texture_referenced(GDShare* share,GLTexture* t){
     }return false;
 }
 static void collect_shared_locked(GDContext* c){
-    GLX_CONTEXT_LOCK();SparseArray* buffers=c->renderer.clientState.buffers;
-    for(int i=buffers->size-1;i>=0;i--){GLBuffer* b=buffers->entries[i].value;
-        if(b->deletePending&&!buffer_referenced(c->share,b)){glDeleteBuffers(1,&b->id);free(b->mappedData);free(b);SparseArray_removeAt(buffers,i);}}
+    if(!c->share->retiredBuffers.size&&!c->share->retiredTextures.size)return;
+    GLX_CONTEXT_LOCK();
+    SparseArray* buffers=c->renderer.clientState.buffers;
+    for(int i=c->share->retiredBuffers.size-1;i>=0;i--){
+        GLBuffer* b=c->share->retiredBuffers.elements[i];
+        if(buffer_referenced(c->share,b))continue;
+        glDeleteBuffers(1,&b->id);
+        SparseArray_remove(buffers,b->id);
+        ArrayList_removeAt(&c->share->retiredBuffers,i);
+        free(b->mappedData);
+        free(b);
+    }
     for(int i=c->share->retiredTextures.size-1;i>=0;i--){GLTexture* t=c->share->retiredTextures.elements[i];
-        if(!texture_referenced(c->share,t)){glDeleteTextures(1,&t->id);free(t);ArrayList_removeAt(&c->share->retiredTextures,i);}}
+        if(!texture_referenced(c->share,t)){glDeleteTextures(1,&t->id);gd_bc_clear(t);free(t);ArrayList_removeAt(&c->share->retiredTextures,i);}}
     GLX_CONTEXT_UNLOCK();
 }
 void gd_collect_shared(void){pthread_mutex_lock(&runtime_mutex);GDContext* c=gd_context_current();if(c)collect_shared_locked(c);pthread_mutex_unlock(&runtime_mutex);}
@@ -414,7 +491,10 @@ void gd_delete_shared_buffer(unsigned id){
         const GLenum targets[]={GL_ARRAY_BUFFER,GL_ELEMENT_ARRAY_BUFFER,GL_PIXEL_PACK_BUFFER,GL_PIXEL_UNPACK_BUFFER,GL_UNIFORM_BUFFER,GL_TEXTURE_BUFFER,GL_COPY_READ_BUFFER,GL_COPY_WRITE_BUFFER,GL_TRANSFORM_FEEDBACK_BUFFER,GL_SHADER_STORAGE_BUFFER,GL_DRAW_INDIRECT_BUFFER,GL_DISPATCH_INDIRECT_BUFFER,GL_ATOMIC_COUNTER_BUFFER};
         for(unsigned i=0;i<MAX_BUFFER_TARGETS;i++)if(s->vao->buffer[i]==b)glBindBuffer(targets[i],0);
         forget_buffer(&s->defaultVAO,b);for(int i=0;i<s->vertexArrays.size;i++)forget_buffer(s->vertexArrays.entries[i].value,b);
-        b->deletePending=true;
+        if(!b->deletePending){
+            b->deletePending=true;
+            ArrayList_add(&c->share->retiredBuffers,b);
+        }
     }else glDeleteBuffers(1,&id);
     GLX_CONTEXT_UNLOCK();collect_shared_locked(c);
 out:pthread_mutex_unlock(&runtime_mutex);
@@ -429,49 +509,78 @@ void gd_delete_shared_texture(unsigned id){
 out:pthread_mutex_unlock(&runtime_mutex);
 }
 
-void gd_target_acquire(GDTarget* t){pthread_mutex_lock(&runtime_mutex);if(t)++t->refs;pthread_mutex_unlock(&runtime_mutex);}
-void gd_target_release(GDTarget* t){pthread_mutex_lock(&runtime_mutex);target_unref(t);pthread_mutex_unlock(&runtime_mutex);}
-int gd_context_copy_target(GDTarget* source){
-    pthread_mutex_lock(&runtime_mutex);GDContext* c=gd_context_current();int ok=0;
-    if(!c||!source||!c->draw)goto out;
-    GLint draw,read;glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
-    GDView* v=view(c,source);if(source->image&&!v)goto out;
-    if(!source->image&&!host_MakeCurrent(display,surface(c,c->draw),surface(c,source),c->egl))goto out;
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,c->default_draw);glBindFramebuffer(GL_READ_FRAMEBUFFER,v?v->fbo:0);
-    GLint scissor=glIsEnabled(GL_SCISSOR_TEST);if(scissor)glDisable(GL_SCISSOR_TEST);
-    int w=MIN(source->width,c->draw->width),h=MIN(source->height,c->draw->height);
-    glBlitFramebuffer(0,0,w,h,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
-    if(scissor)glEnable(GL_SCISSOR_TEST);
-    if(!source->image)host_MakeCurrent(display,surface(c,c->draw),surface(c,c->read),c->egl);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);glBindFramebuffer(GL_READ_FRAMEBUFFER,read);ok=1;
-out:pthread_mutex_unlock(&runtime_mutex);return ok;
-}
-
-/* X pixmaps are top-left oriented; GLES attachment storage is bottom-left.
-   Keep logical back/front contents unflipped and export a separate AHB image. */
-int gd_context_prepare_present(void){
-    pthread_mutex_lock(&runtime_mutex);GDContext* c=gd_context_current();int ok=0;
-    if(!c||!c->draw)goto out;
-    if(!c->draw->image){ok=1;goto out;} /* Host wire test has no AHB import. */
-    GDView* v=view(c,c->draw);if(!v)goto out;
-    GLint draw,read;glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
-    GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST);if(scissor)glDisable(GL_SCISSOR_TEST);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,v->fbo);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,v->presentFbo);
-    int w=c->draw->width,h=c->draw->height;
-    glBlitFramebuffer(0,0,w,h,0,h,w,0,GL_COLOR_BUFFER_BIT,GL_NEAREST);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
-    if(scissor)glEnable(GL_SCISSOR_TEST);ok=1;
-out:pthread_mutex_unlock(&runtime_mutex);return ok;
+/* One stable render attachment per drawable. Only the exported color image
+   rotates, so steady-state presentation never rebinds the EGL context. */
+int gd_context_prepare_present(GDTarget* output) {
+    pthread_mutex_lock(&runtime_mutex);
+    GDContext* c = gd_context_current();
+    int ok = 0;
+    if (!c || !c->draw || !target_valid(output))
+        goto out;
+    sweep_views(c, false);
+    GDView* src = view(c, c->draw);
+    GDView* dst = view(c, output);
+    if (!src || !dst)
+        goto out;
+    GLint draw = c->renderer.clientState.framebuffer[1];
+    GLint read = c->renderer.clientState.framebuffer[2];
+    GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    if (scissor)
+        glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, src->fbo);
+    GLint source_buffer;
+    glGetIntegerv(GL_READ_BUFFER, &source_buffer);
+    if (source_buffer != GL_COLOR_ATTACHMENT0)
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst->fbo);
+    int w = output->width, h = output->height;
+    glBlitFramebuffer(0, 0, w, h, 0, h, w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    if (source_buffer != GL_COLOR_ATTACHMENT0)
+        glReadBuffer(source_buffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
+    if (scissor)
+        glEnable(GL_SCISSOR_TEST);
+    ok = 1;
+out:
+    pthread_mutex_unlock(&runtime_mutex);
+    return ok;
 }
 
 #if defined(GLADIO_HOST_X11_TEST) && !defined(__ANDROID__)
-/* Test-only observation of the exported image before the host handle stub. */
-GD_PUBLIC int gd_test_present_pixel(int x,int y,void* pixel){
-    if(!gd_context_prepare_present())return 0;
-    pthread_mutex_lock(&runtime_mutex);GDContext* c=gd_context_current();GDView* v=c?view(c,c->draw):NULL;
-    if(!v){pthread_mutex_unlock(&runtime_mutex);return 0;}
-    GLint read;glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);glBindFramebuffer(GL_READ_FRAMEBUFFER,v->presentFbo);
-    glReadPixels(x,y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
-    pthread_mutex_unlock(&runtime_mutex);return 1;
+int gd_test_read_present(GDTarget* output, int x, int y, void* pixel) {
+    GDContext* c = gd_context_current();
+    if (!c || !output)
+        return 0;
+    pthread_mutex_lock(&runtime_mutex);
+    GDView* v = view(c, output);
+    if (v) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, v->fbo);
+        glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, c->renderer.clientState.framebuffer[2]);
+    }
+    pthread_mutex_unlock(&runtime_mutex);
+    return v != NULL;
 }
 #endif
+
+/* The worker only waits on an EGLSync. It never binds the game's context,
+   accesses GL state or acquires the runtime lock. The window keeps EGL alive. */
+bool gd_present_can_fence(void) {
+    return fence_sync;
+}
+void* gd_present_create_fence(void) {
+    if (!fence_sync)
+        return NULL;
+    EGLSyncKHR fence = create_sync(display, EGL_SYNC_FENCE_KHR, NULL);
+    if (fence)
+        glFlush();
+    return fence;
+}
+bool gd_present_wait_fence(void* fence) {
+    return !fence || wait_sync(display, fence, 0, 5000000000ull) == EGL_CONDITION_SATISFIED_KHR;
+}
+void gd_present_destroy_fence(void* fence) {
+    if (fence)
+        destroy_sync(display, fence);
+}

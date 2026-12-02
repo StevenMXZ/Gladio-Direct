@@ -3,6 +3,17 @@
 
 #include "gladio.h"
 
+/* Native compressed textures are not framebuffer-attachable. Preserve the
+ * compressed blocks for desktop readback, never a decompressed RGBA mirror.
+ * Client uploads keep a small CPU shadow; PBO uploads keep a GPU shadow. */
+typedef struct GDBCLevel {
+    GLenum target,format;
+    GLint level,width,height;
+    bool native;
+    unsigned char* blocks;
+    GLuint buffer;
+    struct GDBCLevel* next;
+} GDBCLevel;
 typedef struct GLTexture {
     GLuint id,name;
     bool bound;
@@ -12,8 +23,16 @@ typedef struct GLTexture {
     int height;
     bool generateMipmap;
     bool normalizeCoords;
+    GDBCLevel* bcLevels;
 } GLTexture;
 
+GDBCLevel* gd_bc_level(GLTexture*, GLenum target, GLint level);
+GDBCLevel* gd_bc_define(GLTexture*, GLenum target, GLint level, GLenum format, GLint width, GLint height, bool native);
+void gd_bc_forget(GLTexture*, GLenum target, GLint level);
+void gd_bc_clear(GLTexture*);
+bool gd_bc_update(GDBCLevel*, GLint x, GLint y, GLsizei w, GLsizei h, const void* data, bool pbo);
+void* gd_bc_read(GDBCLevel*);
+bool gd_bc_read_pbo(GDBCLevel*, GLuint buffer, GLintptr offset);
 extern GLuint GLTexture_create();
 extern GLTexture* GLTexture_getBound(GLenum target);
 extern void GLTexture_bind(GLenum target, GLuint id);

@@ -139,9 +139,14 @@ typedef struct GLRenderer {
     GLuint genericIntegers[MAX_GENERIC_VERTEX_ATTRIBS][4];
     uint8_t genericKind[MAX_GENERIC_VERTEX_ATTRIBS];
     GLuint streamBuffers[MAX_GENERIC_VERTEX_ATTRIBS];
+    uint8_t hostS3TC;
+    bool hostAnisotropy,hostColorFloat,hostColorHalfFloat,hostBGRA;
+    bool defaultBlitPending;
     bool drawFront,doubleBuffered;
     short displaySize[2];
     GLuint displayBuffer;
+    GLuint legacyFastVAO;
+    uint32_t legacyFastEnabled;
     GLuint bufferIds[VERTEX_ATTRIB_COUNT+1];
 
     GLState state;
@@ -172,6 +177,7 @@ typedef struct GLRenderer {
 
 extern void GLRenderer_initOnEGLContext(GLRenderer* renderer);
 extern bool GLRenderer_useARBProgram(GLRenderer* renderer, bool fullUpdate);
+extern bool GLRenderer_drawLegacyFast(GLRenderer*,GLenum,GLint,GLsizei,GLenum,const void*);
 extern void GLRenderer_drawImmediate(GLRenderer* renderer);
 extern void GLRenderer_beginImmediate(GLRenderer* renderer, GLenum mode);
 extern void GLRenderer_endImmediate(GLRenderer* renderer);

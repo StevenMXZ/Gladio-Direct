@@ -23,6 +23,12 @@ int main(int argc,char** argv){
     GDContext* ctx=gd_context_create(32,32,NULL);assert(ctx&&gd_context_make_current(ctx));viewport(0,0,32,32);
     GLfloat vertices[]={-1,-1,1,-1,0,1};
     enable_client(0x8074);vertex_pointer(2,GL_FLOAT,0,vertices);color3(1,0,0);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);
+    void (*begin)(GLenum)=dlsym(gl,"glBegin");
+    void (*end)(void)=dlsym(gl,"glEnd");
+    void (*array_element)(GLint)=dlsym(gl,"glArrayElementEXT");
+    assert(begin&&end&&array_element);
+    color3(0,0,1);begin(GL_TRIANGLES);array_element(0);array_element(1);array_element(2);end();
+    pixel(read,0,0,255);assert(!error());
     GLuint vbo,ebo;gen_buffer(1,&vbo);gen_buffer(1,&ebo);
     bind_buffer(GL_ARRAY_BUFFER,vbo);buffer_data(GL_ARRAY_BUFFER,sizeof(vertices),vertices,GL_STATIC_DRAW);vertex_pointer(2,GL_FLOAT,0,0);
     unsigned short indices[]={0,1,2};bind_buffer(GL_ELEMENT_ARRAY_BUFFER,ebo);buffer_data(GL_ELEMENT_ARRAY_BUFFER,sizeof(indices),indices,GL_STATIC_DRAW);
@@ -74,6 +80,14 @@ int main(int argc,char** argv){
     draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,0,255);
     unsigned char bgra[]={0,0,255,255};image(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,0x80e1,GL_UNSIGNED_BYTE,bgra);
     draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);
+    /* BGRA 1555 via a PBO exercises desktop packed pixels and row skips. */
+    const unsigned short packed_bgra[]={0,0,0,0,0x801f,0};
+    bind_buffer(GL_PIXEL_UNPACK_BUFFER,pbo);
+    buffer_data(GL_PIXEL_UNPACK_BUFFER,sizeof(packed_bgra),packed_bgra,GL_STREAM_DRAW);
+    store(GL_UNPACK_ROW_LENGTH,4);store(GL_UNPACK_SKIP_ROWS,1);
+    image(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,0x80e1,0x8366,0);
+    store(GL_UNPACK_ROW_LENGTH,0);store(GL_UNPACK_SKIP_ROWS,0);bind_buffer(GL_PIXEL_UNPACK_BUFFER,0);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,0,255);assert(!error());
     LOAD(PFNGLCOMPRESSEDTEXIMAGE2DPROC,compressed,"glCompressedTexImage2D");
     unsigned char dxt[]={0x00,0xf8,0,0,0,0,0,0};compressed(GL_TEXTURE_2D,0,0x83f1,4,4,0,8,dxt);
     draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);disable(GL_TEXTURE_2D);disable_client(0x8074);
@@ -84,6 +98,11 @@ int main(int argc,char** argv){
     compressed(GL_TEXTURE_2D,1,0x83f1,4,4,0,8,dxt);
     void (*get_compressed)(GLenum,GLint,void*)=dlsym(gl,"glGetCompressedTexImage");assert(get_compressed);
     unsigned char mip_blocks[8];get_compressed(GL_TEXTURE_2D,1,mip_blocks);assert(!error());
+    unsigned char large_blocks[(128/4)*(128/4)*8];
+    for(size_t i=0;i<sizeof(large_blocks);i+=8)memcpy(large_blocks+i,dxt,8);
+    compressed(GL_TEXTURE_2D,0,0x83f1,128,128,0,sizeof(large_blocks),large_blocks);
+    enable_client(0x8074);enable(GL_TEXTURE_2D);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);
+    disable(GL_TEXTURE_2D);disable_client(0x8074);assert(!error());
     assert(!error());delete_fb(1,&fb);delete_textures(1,&texture);delete_buffers(1,&vbo);delete_buffers(1,&ebo);delete_buffers(1,&pbo);
     gd_context_destroy(ctx);assert(gd_context_release());assert(gd_runtime_shutdown());return 0;
 }

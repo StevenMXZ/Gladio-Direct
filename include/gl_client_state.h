@@ -85,6 +85,7 @@ static inline void GLClientState_destroy(GLClientState* clientState) {
         MEMFREE(clientState->buffers);
 
 #ifdef GL_SERVER
+        for(int i=0;i<clientState->textures->size;i++)gd_bc_clear(clientState->textures->entries[i].value);
         SparseArray_free(clientState->textures, true);
         MEMFREE(clientState->textures);
 

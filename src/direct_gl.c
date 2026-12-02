@@ -51,8 +51,8 @@ API(void, glCullFace, (GLenum mode)) { if (state_change()) glCullFace(mode); }
 API(void, glFrontFace, (GLenum mode)) { if (state_change()) glFrontFace(mode); }
 API(void, glLineWidth, (GLfloat width)) { if (state_change()) glLineWidth(width); }
 API(void, glPixelStorei, (GLenum pname, GLint param)) { if (state_change()) glPixelStorei(pname,param); }
-API(void, glFinish, (void)) { if (state_change()){glFinish();gd_glx_flush_front();} }
-API(void, glFlush, (void)) { if (state_change()){glFlush();gd_glx_flush_front();} }
+API(void, glFinish, (void)) { if(state_change()&&!gd_glx_flush_front(true))glFinish(); }
+API(void, glFlush, (void)) { if(state_change()&&!gd_glx_flush_front(false))glFlush(); }
 API(void, glEnable, (GLenum cap)) {
     if (state_change()) GLRenderer_setCapabilityState(currentRenderer, cap, true, -1);
 }
@@ -193,6 +193,13 @@ API(void, glUniform4f, (GLint location, GLfloat x, GLfloat y, GLfloat z, GLfloat
 API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
     if (!state_change()) return;
     switch (pname) {
+        case GL_NUM_COMPRESSED_TEXTURE_FORMATS:*params=4;return;
+        case GL_COMPRESSED_TEXTURE_FORMATS:
+            for(unsigned i=0;i<4;i++)params[i]=GL_COMPRESSED_RGB_S3TC_DXT1_EXT+i;
+            return;
+        case GL_ALPHA_TEST_FUNC:*params=currentRenderer->state.alphaTest.func;return;
+        case GL_ALPHA_TEST_REF:*params=currentRenderer->state.alphaTest.ref;return;
+        case GL_STEREO:case GL_AUX_BUFFERS:*params=0;return;
         case GL_DOUBLEBUFFER:*params=currentRenderer->doubleBuffered;return;
         case GL_MAX_VERTEX_ATTRIBS:*params=MAX_GENERIC_VERTEX_ATTRIBS;return;
         case GL_ALPHA_TEST:*params=currentRenderer->state.alphaTest.enabled;return;
@@ -228,6 +235,7 @@ API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
 API(void, glGetFloatv, (GLenum pname, GLfloat* params)) {
     if (!state_change()) return;
     switch (pname) {
+        case GL_ALPHA_TEST_REF:*params=currentRenderer->state.alphaTest.ref;return;
         case GL_MODELVIEW_MATRIX: case GL_PROJECTION_MATRIX: case GL_TEXTURE_MATRIX:
         case GL_CURRENT_COLOR: case GL_CURRENT_NORMAL: case GL_CURRENT_TEXTURE_COORDS:
             GLRenderer_getParamsv(currentRenderer,pname,GL_FLOAT,params); return;

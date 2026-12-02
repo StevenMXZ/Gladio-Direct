@@ -32,10 +32,6 @@ API(void,glBlendFuncSeparate,(GLenum sfactorRGB,GLenum dfactorRGB,GLenum sfactor
     if(!gd_api_state_change()){return;}
     glBlendFuncSeparate(sfactorRGB,dfactorRGB,sfactorAlpha,dfactorAlpha);
 }
-API(void,glBlitFramebuffer,(GLint srcX0,GLint srcY0,GLint srcX1,GLint srcY1,GLint dstX0,GLint dstY0,GLint dstX1,GLint dstY1,GLbitfield mask,GLenum filter)){
-    if(!gd_api_state_change()){return;}
-    glBlitFramebuffer(srcX0,srcY0,srcX1,srcY1,dstX0,dstY0,dstX1,dstY1,mask,filter);
-}
 API(GLenum,glCheckFramebufferStatus,(GLenum target)){
     if(!gd_api_state_change()){return 0;}
     return glCheckFramebufferStatus(target);
@@ -399,10 +395,6 @@ API(void,glTexParameterIiv,(GLenum target,GLenum pname,const GLint *params)){
 API(void,glTexParameterIuiv,(GLenum target,GLenum pname,const GLuint *params)){
     if(!gd_api_state_change()){return;}
     glTexParameterIuiv(target,pname,params);
-}
-API(void,glTexStorage2D,(GLenum target,GLsizei levels,GLenum internalformat,GLsizei width,GLsizei height)){
-    if(!gd_api_state_change()){return;}
-    glTexStorage2D(target,levels,internalformat,width,height);
 }
 API(void,glTexStorage2DMultisample,(GLenum target,GLsizei samples,GLenum internalformat,GLsizei width,GLsizei height,GLboolean fixedsamplelocations)){
     if(!gd_api_state_change()){return;}

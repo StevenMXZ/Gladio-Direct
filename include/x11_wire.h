@@ -12,7 +12,11 @@ uint32_t gd_wire_id(GDWire*);
 int gd_wire_geometry(GDWire*,uint32_t drawable,unsigned* width,unsigned* height,unsigned* depth);
 int gd_wire_select(GDWire*,uint32_t window,uint32_t event_id);
 int gd_wire_import(GDWire*,uint32_t window,uint32_t pixmap,unsigned width,unsigned height,unsigned depth,GDTarget*);
-int gd_wire_present(GDWire*,uint32_t window,uint32_t pixmap,uint32_t serial,int interval,uint64_t msc);
+uint32_t gd_wire_create_fence(GDWire*,uint32_t window);
+void gd_wire_destroy_fence(GDWire*,uint32_t sync_id);
+/* Takes ownership of egl_fence even on failure. */
+int gd_wire_present(GDWire*,uint32_t window,uint32_t pixmap,uint32_t serial,
+                    int interval,uint64_t msc,uint32_t sync_id,void* egl_fence);
 int gd_wire_free_pixmap(GDWire*,uint32_t pixmap);
 /* timeout_ms=0 polls; events are consumed by the single GLX display lock owner. */
 int gd_wire_event(GDWire*,GDWireEvent*,int timeout_ms);

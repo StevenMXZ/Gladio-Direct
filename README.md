@@ -21,18 +21,34 @@ commit `dfa64afc6b37bb14f0c828a065fe8c1c3bcf3d70`.
 
 ## Presentation and lifetime
 
-Each window has three presentation slots. Each slot keeps a render AHB and an
-export AHB, imported into each EGL context as textures/FBOs. A GPU blit inverts Y
-into the export image because X pixmaps use a top-left origin. Rendering and GL
-readback retain OpenGL's bottom-left origin. Depth-24 windows use RGBX storage;
-depth-32 windows use RGBA. Depth/stencil storage remains local to the context.
+Each window has one private render AHB and up to three lazily allocated export
+AHBs. One depth/stencil attachment per context serves the window's private
+framebuffer. Export images only carry color. At full allocation this uses four
+color buffers and one depth buffer per window with one context, down from six
+color and three depth buffers. The GPU blit inverts Y for X11 while keeping GL
+readback in the game's coordinate system. The exported AHB uses RGBX for depth
+24 and RGBA for depth 32.
 
-The producer finishes its GPU work before Present. The next use of an export
-image waits for **Present IdleNotify**, not just CompleteNotify. Resize retires
-old images until the server releases them. Single-buffer/front rendering
-presents on `glFlush`/`glFinish` and preserves contents across slot rotation.
-Swap intervals 0 and 1 are supported; higher intervals are rejected because the
-existing server does not schedule the requested target MSC.
+With EGL fence sync and X Sync 3.1 available, Gladio sends Present with an
+unsignalled X wait fence. A worker waits for the EGL fence and then triggers the
+X fence so the compositor can consume the frame. The render thread can start
+the next frame immediately when a slot is available. The queue is limited to
+three slots. `GLADIO_SYNC_PRESENT=1` forces the synchronous `glFinish` fallback,
+which also applies when fence sync is unavailable.
+
+`IdleNotify` controls reuse of each export slot under Ludashi's existing DRI3
+contract. On X++ that event acknowledges release to the client protocol. The
+compositor can still hold a sampling reference. DisplayX uses a separate Vulkan
+WSI route with a native fence FD on the frame and compositor completion.
+Freedreno 26.3 sends DRI3 Present with an empty wait fence and uses IdleNotify
+for reuse. Zink's Vulkan WSI path depends on the app's renderer and DisplayX
+settings.
+
+The default swap interval is 0. Interval 1 waits for Present completion.
+Window resize follows Present ConfigureNotify, with an explicit geometry query
+after `glXWaitX`. Steady-state swaps avoid synchronous geometry queries and EGL
+rebinding. Front rendering and copies to the window's default framebuffer
+present on `glFlush` or `glFinish`, including Wine's offscreen blit path.
 
 The AHB handle is queued into a socketpair before the DRI3 request transfers the
 receiving socket FD. The sender remains open through the server's ready-byte
@@ -50,7 +66,7 @@ window does not poison the other windows' presentation queues.
 
 The frontend implements Gladio's immediate/fixed pipeline, client arrays and
 VBOs, VAOs, indexed/instanced drawing, generic float/integer attributes,
-textures, software S3TC decoding, framebuffer/renderbuffer objects, desktop
+textures, native and software S3TC, framebuffer/renderbuffer objects, desktop
 shader translation, ARB programs and typed GLES forwards/compatibility aliases.
 Pixel readback supports pack layout and PBOs; converted BGRA/RGB/legacy byte
 formats preserve row alignment, skips and buffer offsets.
@@ -58,21 +74,30 @@ formats preserve row alignment, skips and buffer offsets.
 Shader compilation returns the driver's actual result/log. Source replacement,
 relinking, explicit source lengths and deleted-but-attached/current objects are
 handled locally. Compact shader bodies are normalized before injection.
+The translator preserves `gl_VertexID` and `gl_InstanceID`. Linking reuses an
+already compiled modern stage when its source needs no program-specific
+changes. Legacy draws can feed the fixed pipeline directly from VBOs and EBOs.
+Driver-supported BCn uploads retain compact blocks for desktop readback, and
+software BCn decoding writes RGBA directly with up to four workers.
+`GLADIO_EMULATE_BCN=1` selects the software path for testing.
 Generated fixed-pipeline shader failures are reported without exiting the
 process. `GLADIO_SHADER_DEBUG=1` prints failed translated source.
 
 The runtime requires **GLES 3.2** because the upstream translator emits GLSL ES
-3.20. GLX accepts requested desktop versions through 3.3; these are translation
-compatibility interfaces, not OpenGL conformance claims. The extension list is
-an explicit catalogue rather than the host GLES extension string.
+3.20. GLX reports desktop OpenGL 3.3 by default for legacy context creation and
+honors requested versions through 3.3. `GLADIO_LEGACY_VERSION=1` selects 2.1 for
+legacy context creation. The list exposes implemented desktop extensions and
+adds host-dependent formats when GLES advertises support. Full desktop OpenGL
+3.3 conformance remains outside the tested contract.
 
 Upstream compatibility limitations remain. In particular, display lists,
 evaluators, selection/feedback, texgen and client attribute stacks are not
 implemented. Required OpenGL 1.0/1.1 symbols exist so Wine can load the library;
 unsupported commands report `GL_INVALID_OPERATION` and return zero where
 needed. `direct_stubs.c` enumerates these cases. GLX pixmaps are not advertised;
-`glXCopyContext` and `glXUseXFont` are unsupported. Compressed texture readback is recompressed DXT1/DXT5, rather than the original
-block stream; DXT3 readback is unsupported. General 3D texture readback,
+`glXCopyContext` and `glXUseXFont` are unsupported. Software compressed
+texture readback recompresses DXT1/DXT5. DXT3 readback uses the original blocks
+when backed by native compressed storage. General 3D texture readback,
 full legacy pixel-transfer semantics and complete desktop query/error semantics
 also remain outside this port's coverage. Android GPU and game compatibility
 must be established on devices; no particular game's black screen is diagnosed
@@ -97,15 +122,16 @@ python3 native/gladio/tools/check_exports.py build/gladio/libGL.so.1
 bash .github/scripts/test-gladio-java.sh
 ```
 
-The six CTests cover private dispatch failure/retry, actual translated shaders,
+The eight CTests cover private dispatch failure/retry, actual translated shaders,
 fixed/generic drawing, texture/S3TC/FBO/PBO operations, pixel pack layout,
 sharing/deferred deletion and GLX/DRI3/Present lifecycle. The GLX test exercises
 real Mesa EGLImages, the presentation Y flip, resize, single buffering,
-independent draw/read pbuffers and server consumer-release events. Its socket
+independent draw/read pbuffers, Wine-style blit and flush, and the asynchronous
+X Sync and synchronous presentation paths. Its socket
 AHB handles use the server's existing **host stub**: this verifies protocol and
 image preparation, not Android handle import or physical display output.
 
-All six pass locally with ASan/UBSan and leak detection. Seven JVM installer/
+All eight pass locally with ASan/UBSan and leak detection. Seven JVM installer/
 selection tests pass. NDK 29 cross-compiles the embedded ARM64 library with
 SONAME `libGL.so.1`; the export check verifies all 377 required GL/GLX symbols.
 CI repeats host tests, JVM tests and the ARM64 cross-build. There is no connected

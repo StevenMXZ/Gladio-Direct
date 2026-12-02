@@ -81,13 +81,39 @@ API(void,glGetTexImage,(GLenum target,GLint level,GLenum format,GLenum type,void
     if(level<0||level>30){gd_api_error(GL_INVALID_VALUE);return;}
     if(!texture||!texture->width||!texture->height){gd_api_error(GL_INVALID_OPERATION);return;}
     if(native!=GL_TEXTURE_2D&&(native<GL_TEXTURE_CUBE_MAP_POSITIVE_X||native>GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)){gd_api_error(GL_INVALID_ENUM);return;}
-    GLint previous;GLuint fb;glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&previous);
+    GLint previous;GLuint fb,temp=0;glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&previous);
+    GDBCLevel* bc=gd_bc_level(texture,native,level);
+    int w=bc?bc->width:MAX(1,texture->width>>level),h=bc?bc->height:MAX(1,texture->height>>level);
+    GLuint image=texture->id;GLenum imageTarget=native;int imageLevel=level;
+    if(bc&&bc->native){
+        void* blocks=gd_bc_read(bc);if(!blocks){gd_api_error(GL_INVALID_OPERATION);return;}
+        void* rgba=decompressTexImage2D(bc->format,w,h,blocks,h>=128?gd_decode_pool():NULL);free(blocks);
+        if(!rgba){gd_api_error(GL_OUT_OF_MEMORY);return;}
+        GLenum names[]={GL_UNPACK_ALIGNMENT,GL_UNPACK_ROW_LENGTH,GL_UNPACK_SKIP_PIXELS,GL_UNPACK_SKIP_ROWS,GL_PIXEL_UNPACK_BUFFER_BINDING,GL_TEXTURE_BINDING_2D};
+        GLint old[6];for(int i=0;i<6;i++)glGetIntegerv(names[i],&old[i]);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);for(int i=0;i<4;i++)glPixelStorei(names[i],i?0:1);
+        glGenTextures(1,&temp);glBindTexture(GL_TEXTURE_2D,temp);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba);free(rgba);
+        glBindTexture(GL_TEXTURE_2D,old[5]);for(int i=0;i<4;i++)glPixelStorei(names[i],old[i]);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,old[4]);
+        image=temp;imageTarget=GL_TEXTURE_2D;imageLevel=0;
+    }
+    /* GLES framebuffer completeness can depend on the texture's base level.
+       Isolate the requested mip without requiring the rest of the chain. */
+    GLenum bindingTarget=(imageTarget>=GL_TEXTURE_CUBE_MAP_POSITIVE_X&&imageTarget<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)?GL_TEXTURE_CUBE_MAP:GL_TEXTURE_2D;
+    GLint base=0,max=0;bool isolated=!temp;
+    if(isolated){
+        glGetTexParameteriv(bindingTarget,GL_TEXTURE_BASE_LEVEL,&base);
+        glGetTexParameteriv(bindingTarget,GL_TEXTURE_MAX_LEVEL,&max);
+        glTexParameteri(bindingTarget,GL_TEXTURE_BASE_LEVEL,imageLevel);
+        glTexParameteri(bindingTarget,GL_TEXTURE_MAX_LEVEL,imageLevel);
+    }
     glGenFramebuffers(1,&fb);glBindFramebuffer(GL_READ_FRAMEBUFFER,fb);
-    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,native,texture->id,level);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,imageTarget,image,imageLevel);
     if(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE)
-        api_glReadPixels(0,0,MAX(1,texture->width>>level),MAX(1,texture->height>>level),format,type,data);
+        api_glReadPixels(0,0,w,h,format,type,data);
     else gd_api_error(GL_INVALID_OPERATION);
     glBindFramebuffer(GL_READ_FRAMEBUFFER,previous);glDeleteFramebuffers(1,&fb);
+    if(isolated){glTexParameteri(bindingTarget,GL_TEXTURE_BASE_LEVEL,base);glTexParameteri(bindingTarget,GL_TEXTURE_MAX_LEVEL,max);}
+    if(temp)glDeleteTextures(1,&temp);
 }
 API(void,glGetCompressedTexImage,(GLenum target,GLint level,void* data)){
     if(!gd_api_state_change())return;
@@ -95,13 +121,64 @@ API(void,glGetCompressedTexImage,(GLenum target,GLint level,void* data)){
     GLenum native=parseTexTarget(target);
     if(native!=GL_TEXTURE_2D&&(native<GL_TEXTURE_CUBE_MAP_POSITIVE_X||native>GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)){gd_api_error(GL_INVALID_ENUM);return;}
     GLTexture* t=GLTexture_getBound(target);
+    GDBCLevel* bc=gd_bc_level(t,native,level);
+    if(bc&&bc->native){
+        size_t size=getCompressedImageSize(bc->format,bc->width,bc->height,0);
+        GLBuffer* pbo=GLBuffer_getBound(GL_PIXEL_PACK_BUFFER);
+        if(pbo){
+            if((uintptr_t)data>(uint64_t)pbo->size||size>(uint64_t)pbo->size-(uintptr_t)data||!gd_bc_read_pbo(bc,pbo->id,(GLintptr)data))gd_api_error(GL_INVALID_OPERATION);
+        }else{
+            if(!data){gd_api_error(GL_INVALID_OPERATION);return;}
+            void* blocks=gd_bc_read(bc);if(!blocks){gd_api_error(GL_INVALID_OPERATION);return;}
+            memcpy(data,blocks,size);free(blocks);
+        }
+        return;
+    }
     if(!t||(t->originFormat!=GL_COMPRESSED_RGB_S3TC_DXT1_EXT&&t->originFormat!=GL_COMPRESSED_RGBA_S3TC_DXT1_EXT&&t->originFormat!=GL_COMPRESSED_RGBA_S3TC_DXT5_EXT)){gd_api_error(GL_INVALID_OPERATION);return;}
     int size=0;void* pixels=GLRenderer_getCompressedTexImage(currentRenderer,parseTexTarget(target),level,&size);
-    if(pixels){GLBuffer* pbo=GLBuffer_getBound(GL_PIXEL_PACK_BUFFER);if(pbo)glBufferSubData(GL_PIXEL_PACK_BUFFER,(GLintptr)data,size,pixels);else memcpy(data,pixels,size);free(pixels);}
+    if(pixels){GLBuffer* pbo=GLBuffer_getBound(GL_PIXEL_PACK_BUFFER);if(pbo)glBufferSubData(GL_PIXEL_PACK_BUFFER,(GLintptr)data,size,pixels);else if(data)memcpy(data,pixels,size);else gd_api_error(GL_INVALID_OPERATION);free(pixels);}
+    else gd_api_error(GL_INVALID_OPERATION);
 }
-API(void,glGetTexLevelParameteriv,(GLenum target,GLint level,GLenum pname,GLint* p)){if(gd_api_state_change()){GLfloat value;GLRenderer_getTexParameter(currentRenderer,parseTexTarget(target),level,pname,&value);*p=value;}}
+static void texture_level_parameter(GLenum target,GLint level,GLenum pname,GLint* value){
+    GLenum native=parseTexTarget(target);
+    if(level<0||level>30){gd_api_error(GL_INVALID_VALUE);return;}
+    GDBCLevel* bc=NULL;
+    if(native==GL_TEXTURE_2D||(native>=GL_TEXTURE_CUBE_MAP_POSITIVE_X&&native<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z))
+        bc=gd_bc_level(GLTexture_getBound(target),native,level);
+    if(bc){
+        if(pname==GL_TEXTURE_INTERNAL_FORMAT){*value=bc->format;return;}
+        if(pname==GL_TEXTURE_COMPRESSED){*value=GL_TRUE;return;}
+        if(pname==GL_TEXTURE_COMPRESSED_IMAGE_SIZE){*value=getCompressedImageSize(bc->format,bc->width,bc->height,0);return;}
+    }
+    if(pname==GL_TEXTURE_COMPRESSED_IMAGE_SIZE){gd_api_error(GL_INVALID_OPERATION);return;}
+    glGetTexLevelParameteriv(native,level,pname,value);
+}
+API(void,glGetTexLevelParameteriv,(GLenum target,GLint level,GLenum pname,GLint* value)){
+    if(gd_api_state_change())texture_level_parameter(target,level,pname,value);
+}
 API(void,glBindFragDataLocation,(GLuint id,GLuint index,const GLchar* name)){
-    if(!gd_api_state_change())return;ShaderProgram* p=ShaderConverter_getProgram(id);if(p){char* old=SparseArray_get(&p->fragDataLocations,index);free(old);SparseArray_put(&p->fragDataLocations,index,strdup(name));}
+    if(!gd_api_state_change())return;
+    GLint maximum;
+    glGetIntegerv(GL_MAX_DRAW_BUFFERS,&maximum);
+    if(index>=(GLuint)maximum){gd_api_error(GL_INVALID_VALUE);return;}
+    GLX_CONTEXT_LOCK();
+    ShaderProgram* program=SparseArray_get(currentRenderer->clientState.programs,id);
+    if(!program)gd_api_error(GL_INVALID_VALUE);
+    else{
+        char* replacement=strdup(name);
+        if(replacement){
+            for(int i=program->fragDataLocations.size-1;i>=0;i--){
+                if(strcmp(program->fragDataLocations.entries[i].value,name)==0)
+                    free(SparseArray_removeAt(&program->fragDataLocations,i));
+            }
+            free(SparseArray_get(&program->fragDataLocations,index));
+            SparseArray_put(&program->fragDataLocations,index,replacement);
+        }else gd_api_error(GL_OUT_OF_MEMORY);
+    }
+    GLX_CONTEXT_UNLOCK();
+}
+API(GLint,glGetFragDataLocation,(GLuint program,const GLchar* name)){
+    return gd_api_state_change()?glGetFragDataLocation(program,name):-1;
 }
 API(void,glDeleteObjectARB,(GLuint id)){
     if(!gd_api_state_change())return;if(ShaderConverter_getShader(id))ShaderConverter_deleteShader(id);else ShaderConverter_deleteProgram(id);
@@ -146,7 +223,7 @@ API(void,glGetPointerv,(GLenum pname,void** p)){
     switch(pname){case GL_VERTEX_ARRAY_POINTER:index=POSITION_ARRAY_INDEX;break;case GL_COLOR_ARRAY_POINTER:index=COLOR_ARRAY_INDEX;break;case GL_NORMAL_ARRAY_POINTER:index=NORMAL_ARRAY_INDEX;break;case GL_TEXTURE_COORD_ARRAY_POINTER:index=TEXCOORD_ARRAY_INDEX+currentRenderer->clientState.activeTexCoord;break;default:gd_api_error(GL_INVALID_ENUM);return;}
     *p=currentRenderer->clientState.vao->attribs[index].pointer;
 }
-API(void,glGetTexLevelParameterfv,(GLenum target,GLint level,GLenum pname,GLfloat* p)){if(gd_api_state_change())GLRenderer_getTexParameter(currentRenderer,parseTexTarget(target),level,pname,p);}
+API(void,glGetTexLevelParameterfv,(GLenum target,GLint level,GLenum pname,GLfloat* p)){if(gd_api_state_change()){GLint value=0;texture_level_parameter(target,level,pname,&value);*p=value;}}
 
 API(void,glGetAttachedShaders,(GLuint id,GLsizei count,GLsizei* written,GLuint* ids)){
     if(!gd_api_state_change())return;if(count<0){gd_api_error(GL_INVALID_VALUE);return;}

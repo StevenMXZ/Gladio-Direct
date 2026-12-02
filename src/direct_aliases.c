@@ -5,6 +5,8 @@ void alias_glActiveTexture(GLenum texture) __asm__("glActiveTexture");
 API(void,glActiveTextureARB,(GLenum texture)){alias_glActiveTexture(texture);}
 GLboolean alias_glAreTexturesResident(GLsizei n, const GLuint* textures, GLboolean* residences) __asm__("glAreTexturesResident");
 API(GLboolean,glAreTexturesResidentEXT,(GLsizei n, const GLuint* textures, GLboolean* residences)){return alias_glAreTexturesResident(n, textures, residences);}
+void alias_glArrayElement(GLint i) __asm__("glArrayElement");
+API(void,glArrayElementEXT,(GLint i)){alias_glArrayElement(i);}
 void alias_glAttachShader(GLuint program, GLuint shader) __asm__("glAttachShader");
 API(void,glAttachObjectARB,(GLhandleARB containerObj, GLhandleARB obj)){alias_glAttachShader(containerObj, obj);}
 void alias_glBeginQuery(GLenum target, GLuint id) __asm__("glBeginQuery");
@@ -233,6 +235,8 @@ void alias_glGetBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, v
 API(void,glGetBufferSubDataARB,(GLenum target, GLintptrARB offset, GLsizeiptrARB size, void* data)){alias_glGetBufferSubData(target, offset, size, data);}
 void alias_glGetCompressedTexImage(GLenum target, GLint level, void* img) __asm__("glGetCompressedTexImage");
 API(void,glGetCompressedTexImageARB,(GLenum target, GLint level, void* img)){alias_glGetCompressedTexImage(target, level, img);}
+GLint alias_glGetFragDataLocation(GLuint program, const GLchar* name) __asm__("glGetFragDataLocation");
+API(GLint,glGetFragDataLocationEXT,(GLuint program, const GLchar* name)){return alias_glGetFragDataLocation(program, name);}
 void alias_glGetFramebufferAttachmentParameteriv(GLenum target, GLenum attachment, GLenum pname, GLint* params) __asm__("glGetFramebufferAttachmentParameteriv");
 API(void,glGetFramebufferAttachmentParameterivEXT,(GLenum target, GLenum attachment, GLenum pname, GLint* params)){alias_glGetFramebufferAttachmentParameteriv(target, attachment, pname, params);}
 void alias_glGetInteger64v(GLenum pname, GLint64* data) __asm__("glGetInteger64v");

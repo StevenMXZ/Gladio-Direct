@@ -284,6 +284,171 @@ bool GLRenderer_useARBProgram(GLRenderer* renderer, bool fullUpdate) {
     return true;
 }
 
+/* Fixed-function arrays can feed the generated GLES shader directly.
+ * Keep a private VAO: the application VAO and immediate-mode state remain
+ * untouched. Fall back for desktop-only modes and unsupported array formats. */
+static unsigned legacy_component_size(GLenum type) {
+    switch (type) {
+    case GL_BYTE:
+    case GL_UNSIGNED_BYTE:
+        return 1;
+    case GL_SHORT:
+    case GL_UNSIGNED_SHORT:
+        return 2;
+    case GL_INT:
+    case GL_UNSIGNED_INT:
+    case GL_FLOAT:
+        return 4;
+    default:
+        return 0;
+    }
+}
+bool GLRenderer_drawLegacyFast(GLRenderer* r, GLenum mode, GLint first, GLsizei count, GLenum type,
+                               const void* indices) {
+    GLClientState* s = &r->clientState;
+    if (s->program || ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
+        ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB) || r->state.polygonMode != GL_FILL ||
+        r->state.point.smooth || r->state.point.sprite || r->state.lighting || mode > GL_TRIANGLE_FAN ||
+        mode == GL_POINTS)
+        return false;
+    GLVertexAttrib* arrays = s->vao->attribs;
+    if (!arrays[POSITION_ARRAY_INDEX].state)
+        return false;
+    bool client = false;
+    for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
+        GLVertexAttrib* a = &arrays[i];
+        if (i >= TEXCOORD_ARRAY_INDEX) {
+            GLTexture* t = s->texture[i - TEXCOORD_ARRAY_INDEX][indexOfGLTarget(GL_TEXTURE_2D)];
+            if (t && t->normalizeCoords)
+                return false;
+        }
+        if (!a->state)
+            continue;
+        if (!legacy_component_size(a->type) || a->size < 1 || a->size > 4 || a->stride <= 0)
+            return false;
+        if (!a->boundArrayBuffer) {
+            if (!a->pointer)
+                return false;
+            client = true;
+        }
+    }
+    GLBuffer* ebo = GLBuffer_getBound(GL_ELEMENT_ARRAY_BUFFER);
+    uint64_t indexBytes = type ? (uint64_t)count * legacy_component_size(type) : 0;
+    uint64_t extent = (uint64_t)first + count;
+    if (type) {
+        if (ebo) {
+            if (client || (uintptr_t)indices > (uint64_t)ebo->size ||
+                indexBytes > (uint64_t)ebo->size - (uintptr_t)indices)
+                return false;
+            extent = 0; /* All VBOs: let the native driver consume the original EBO. */
+        } else {
+            if (!indices)
+                return false;
+            extent = 0;
+            const unsigned char* p = indices;
+            unsigned bytes = legacy_component_size(type);
+            if (!bytes)
+                return false;
+            if (client)
+                for (int i = 0; i < count; i++) {
+                    uint32_t v = 0;
+                    memcpy(&v, p + (size_t)i * bytes, bytes);
+                    if ((uint64_t)v + 1 > extent)
+                        extent = (uint64_t)v + 1;
+                }
+        }
+    }
+    if (extent > INT_MAX || indexBytes > INT_MAX)
+        return false;
+    for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
+        GLVertexAttrib* a = &arrays[i];
+        if (!a->state)
+            continue;
+        uint64_t bytes =
+            extent ? (extent - 1) * a->stride + (uint64_t)a->size * legacy_component_size(a->type) : 0;
+        if (bytes > INT_MAX)
+            return false;
+        if (a->boundArrayBuffer) {
+            GLBuffer* b = SparseArray_get(s->buffers, a->boundArrayBuffer);
+            if (!b || (uintptr_t)a->pointer > (uint64_t)b->size ||
+                bytes > (uint64_t)b->size - (uintptr_t)a->pointer)
+                return false;
+        }
+    }
+    uint8_t numTextures = 0;
+    for (int i = 0; i < MAX_TEXTURES; i++)
+        if (r->state.enabledTextures[i])
+            numTextures = i + 1;
+    MaterialOptions options = {
+        false, r->state.alphaTest.enabled, r->state.fog.enabled, false, true, numTextures, NULL, NULL};
+    ShaderMaterial* material = setCurrentMaterial(r, &options);
+    if (!material)
+        return false;
+    GLint oldVAO;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &oldVAO);
+    if (!r->legacyFastVAO)
+        glGenVertexArrays(1, &r->legacyFastVAO);
+    if (!r->legacyFastVAO)
+        return false;
+    glBindVertexArray(r->legacyFastVAO);
+    uint32_t enabled = 0;
+    for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
+        GLint loc = material->location.attributes[i];
+        if (loc < 0 || loc >= 32)
+            continue;
+        GLVertexAttrib* a = &arrays[i];
+        if (a->state) {
+            GLuint buffer = a->boundArrayBuffer;
+            const void* ptr = a->pointer;
+            if (!buffer) {
+                buffer = r->bufferIds[i + 1];
+                glBindBuffer(GL_ARRAY_BUFFER, buffer);
+                size_t size =
+                    extent ? (extent - 1) * a->stride + (size_t)a->size * legacy_component_size(a->type) : 0;
+                glBufferData(GL_ARRAY_BUFFER, size, ptr, GL_STREAM_DRAW);
+                ptr = NULL;
+            } else
+                glBindBuffer(GL_ARRAY_BUFFER, buffer);
+            uint32_t bit = 1u << loc;
+            enabled |= bit;
+            if (!(r->legacyFastEnabled & bit))
+                glEnableVertexAttribArray(loc);
+            glVertexAttribPointer(loc, a->size, a->type, a->normalized && a->type != GL_FLOAT, a->stride,
+                                  ptr);
+        } else {
+            if (r->legacyFastEnabled & (1u << loc))
+                glDisableVertexAttribArray(loc);
+            if (i == COLOR_ARRAY_INDEX)
+                glVertexAttrib4fv(loc, r->state.color);
+            else if (i == NORMAL_ARRAY_INDEX)
+                glVertexAttrib3fv(loc, r->state.normal);
+            else if (i >= TEXCOORD_ARRAY_INDEX)
+                glVertexAttrib4fv(loc, r->state.texCoords[i - TEXCOORD_ARRAY_INDEX]);
+        }
+    }
+    uint32_t stale = r->legacyFastEnabled & ~enabled;
+    for (unsigned i = 0; stale; i++, stale >>= 1)
+        if (stale & 1)
+            glDisableVertexAttribArray(i);
+    r->legacyFastEnabled = enabled;
+    glUniform1f(material->location.point[0], 0.0f);
+    if (type) {
+        if (ebo)
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo->id);
+        else {
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, r->bufferIds[0]);
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, indexBytes, indices, GL_STREAM_DRAW);
+            indices = NULL;
+        }
+        glDrawElements(mode, count, type, indices);
+    } else
+        glDrawArrays(mode, first, count);
+    glBindVertexArray(oldVAO);
+    GLBuffer* binding = GLBuffer_getBound(GL_ARRAY_BUFFER);
+    glBindBuffer(GL_ARRAY_BUFFER, binding ? binding->id : 0);
+    return true;
+}
+
 void GLRenderer_drawImmediate(GLRenderer* renderer) {
     if (!renderer || ArrayDeque_isEmpty(&renderer->meshes)) return;
     GLClientState* clientState = &renderer->clientState;
@@ -340,7 +505,6 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
         }
     }
 
-    glFlush();
     renderer->geometry.indices.position = 0;
     renderer->geometry.vertices.position = 0;
     GLRenderer_disableUnusedVertexAttributes(renderer);
@@ -861,6 +1025,7 @@ void GLRenderer_setPointParams(GLRenderer* renderer, GLenum pname, void* params)
 
 void GLRenderer_destroy(GLRenderer* renderer) {
     if (!renderer) return;
+    if(renderer->legacyFastVAO)glDeleteVertexArrays(1,&renderer->legacyFastVAO);
     glDeleteBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
     glDeleteBuffers(MAX_GENERIC_VERTEX_ATTRIBS,renderer->streamBuffers);
 
@@ -1419,6 +1584,12 @@ void* GLRenderer_getTexImage(GLRenderer* renderer, GLenum target, GLint level, G
     int width=MAX(1,texture->width>>level),height=MAX(1,texture->height>>level);
     *imageSize=computeTexImageDataSize(format,type,width,height,1);
     if(*imageSize<=0)return NULL;
+    GLint base=0,maximum=0;
+    GLenum bindingTarget=(target>=GL_TEXTURE_CUBE_MAP_POSITIVE_X&&target<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)?GL_TEXTURE_CUBE_MAP:target;
+    glGetTexParameteriv(bindingTarget,GL_TEXTURE_BASE_LEVEL,&base);
+    glGetTexParameteriv(bindingTarget,GL_TEXTURE_MAX_LEVEL,&maximum);
+    glTexParameteri(bindingTarget,GL_TEXTURE_BASE_LEVEL,level);
+    glTexParameteri(bindingTarget,GL_TEXTURE_MAX_LEVEL,level);
     GLuint framebuffer;GLint old;
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&old);
     glGenFramebuffers(1,&framebuffer);glBindFramebuffer(GL_READ_FRAMEBUFFER,framebuffer);
@@ -1435,6 +1606,8 @@ void* GLRenderer_getTexImage(GLRenderer* renderer, GLenum target, GLint level, G
         glPixelStorei(GL_PACK_SKIP_ROWS,rows);glPixelStorei(GL_PACK_SKIP_PIXELS,cols);
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER,old);glDeleteFramebuffers(1,&framebuffer);
+    glTexParameteri(bindingTarget,GL_TEXTURE_BASE_LEVEL,base);
+    glTexParameteri(bindingTarget,GL_TEXTURE_MAX_LEVEL,maximum);
     return pixels;
 }
 

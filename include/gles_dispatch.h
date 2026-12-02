@@ -215,6 +215,8 @@ extern PFNGLGETERRORPROC gd_glGetError;
 #define glGetError gd_glGetError
 extern PFNGLGETFLOATVPROC gd_glGetFloatv;
 #define glGetFloatv gd_glGetFloatv
+extern PFNGLGETFRAGDATALOCATIONPROC gd_glGetFragDataLocation;
+#define glGetFragDataLocation gd_glGetFragDataLocation
 extern PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC gd_glGetFramebufferAttachmentParameteriv;
 #define glGetFramebufferAttachmentParameteriv gd_glGetFramebufferAttachmentParameteriv
 extern PFNGLGETINTEGER64I_VPROC gd_glGetInteger64i_v;
@@ -245,8 +247,12 @@ extern PFNGLGETSHADERINFOLOGPROC gd_glGetShaderInfoLog;
 #define glGetShaderInfoLog gd_glGetShaderInfoLog
 extern PFNGLGETSHADERIVPROC gd_glGetShaderiv;
 #define glGetShaderiv gd_glGetShaderiv
+extern PFNGLGETSTRINGIPROC gd_glGetStringi;
+#define glGetStringi gd_glGetStringi
 extern PFNGLGETSYNCIVPROC gd_glGetSynciv;
 #define glGetSynciv gd_glGetSynciv
+extern PFNGLGETTEXLEVELPARAMETERIVPROC gd_glGetTexLevelParameteriv;
+#define glGetTexLevelParameteriv gd_glGetTexLevelParameteriv
 extern PFNGLGETTEXPARAMETERIIVPROC gd_glGetTexParameterIiv;
 #define glGetTexParameterIiv gd_glGetTexParameterIiv
 extern PFNGLGETTEXPARAMETERIUIVPROC gd_glGetTexParameterIuiv;

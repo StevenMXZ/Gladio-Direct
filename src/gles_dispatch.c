@@ -108,6 +108,7 @@ PFNGLGETBUFFERPARAMETERIVPROC gd_glGetBufferParameteriv;
 PFNGLGETBUFFERPOINTERVPROC gd_glGetBufferPointerv;
 PFNGLGETERRORPROC gd_glGetError;
 PFNGLGETFLOATVPROC gd_glGetFloatv;
+PFNGLGETFRAGDATALOCATIONPROC gd_glGetFragDataLocation;
 PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC gd_glGetFramebufferAttachmentParameteriv;
 PFNGLGETINTEGER64I_VPROC gd_glGetInteger64i_v;
 PFNGLGETINTEGER64VPROC gd_glGetInteger64v;
@@ -123,7 +124,9 @@ PFNGLGETSAMPLERPARAMETERFVPROC gd_glGetSamplerParameterfv;
 PFNGLGETSAMPLERPARAMETERIVPROC gd_glGetSamplerParameteriv;
 PFNGLGETSHADERINFOLOGPROC gd_glGetShaderInfoLog;
 PFNGLGETSHADERIVPROC gd_glGetShaderiv;
+PFNGLGETSTRINGIPROC gd_glGetStringi;
 PFNGLGETSYNCIVPROC gd_glGetSynciv;
+PFNGLGETTEXLEVELPARAMETERIVPROC gd_glGetTexLevelParameteriv;
 PFNGLGETTEXPARAMETERIIVPROC gd_glGetTexParameterIiv;
 PFNGLGETTEXPARAMETERIUIVPROC gd_glGetTexParameterIuiv;
 PFNGLGETTEXPARAMETERFVPROC gd_glGetTexParameterfv;
@@ -454,6 +457,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glGetError) { if (missing) *missing = "glGetError"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETFLOATVPROC p_glGetFloatv = (PFNGLGETFLOATVPROC)resolver("glGetFloatv", user);
     if (!p_glGetFloatv) { if (missing) *missing = "glGetFloatv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLGETFRAGDATALOCATIONPROC p_glGetFragDataLocation = (PFNGLGETFRAGDATALOCATIONPROC)resolver("glGetFragDataLocation", user);
+    if (!p_glGetFragDataLocation) { if (missing) *missing = "glGetFragDataLocation"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC p_glGetFramebufferAttachmentParameteriv = (PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC)resolver("glGetFramebufferAttachmentParameteriv", user);
     if (!p_glGetFramebufferAttachmentParameteriv) { if (missing) *missing = "glGetFramebufferAttachmentParameteriv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETINTEGER64I_VPROC p_glGetInteger64i_v = (PFNGLGETINTEGER64I_VPROC)resolver("glGetInteger64i_v", user);
@@ -484,8 +489,12 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glGetShaderInfoLog) { if (missing) *missing = "glGetShaderInfoLog"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETSHADERIVPROC p_glGetShaderiv = (PFNGLGETSHADERIVPROC)resolver("glGetShaderiv", user);
     if (!p_glGetShaderiv) { if (missing) *missing = "glGetShaderiv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLGETSTRINGIPROC p_glGetStringi = (PFNGLGETSTRINGIPROC)resolver("glGetStringi", user);
+    if (!p_glGetStringi) { if (missing) *missing = "glGetStringi"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETSYNCIVPROC p_glGetSynciv = (PFNGLGETSYNCIVPROC)resolver("glGetSynciv", user);
     if (!p_glGetSynciv) { if (missing) *missing = "glGetSynciv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLGETTEXLEVELPARAMETERIVPROC p_glGetTexLevelParameteriv = (PFNGLGETTEXLEVELPARAMETERIVPROC)resolver("glGetTexLevelParameteriv", user);
+    if (!p_glGetTexLevelParameteriv) { if (missing) *missing = "glGetTexLevelParameteriv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETTEXPARAMETERIIVPROC p_glGetTexParameterIiv = (PFNGLGETTEXPARAMETERIIVPROC)resolver("glGetTexParameterIiv", user);
     if (!p_glGetTexParameterIiv) { if (missing) *missing = "glGetTexParameterIiv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETTEXPARAMETERIUIVPROC p_glGetTexParameterIuiv = (PFNGLGETTEXPARAMETERIUIVPROC)resolver("glGetTexParameterIuiv", user);
@@ -824,6 +833,7 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glGetBufferPointerv = p_glGetBufferPointerv;
     gd_glGetError = p_glGetError;
     gd_glGetFloatv = p_glGetFloatv;
+    gd_glGetFragDataLocation = p_glGetFragDataLocation;
     gd_glGetFramebufferAttachmentParameteriv = p_glGetFramebufferAttachmentParameteriv;
     gd_glGetInteger64i_v = p_glGetInteger64i_v;
     gd_glGetInteger64v = p_glGetInteger64v;
@@ -839,7 +849,9 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glGetSamplerParameteriv = p_glGetSamplerParameteriv;
     gd_glGetShaderInfoLog = p_glGetShaderInfoLog;
     gd_glGetShaderiv = p_glGetShaderiv;
+    gd_glGetStringi = p_glGetStringi;
     gd_glGetSynciv = p_glGetSynciv;
+    gd_glGetTexLevelParameteriv = p_glGetTexLevelParameteriv;
     gd_glGetTexParameterIiv = p_glGetTexParameterIiv;
     gd_glGetTexParameterIuiv = p_glGetTexParameterIuiv;
     gd_glGetTexParameterfv = p_glGetTexParameterfv;

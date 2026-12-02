@@ -106,9 +106,58 @@ static int emit(Source* sources,unsigned index){
     for(unsigned j=1;j<GENERIC_VERTEX_ARRAY_INDEX;j++)if(sources[j].attr->state){float v[4];if(!read_attribute(&sources[j],index,v))return 0;GLRenderer_setCurrentAttrib(currentRenderer,j,v);}
     GLRenderer_addVertex(currentRenderer,vertex[0],vertex[1],vertex[2],vertex[3]);return 1;
 }
+static bool prepare_legacy_sources(Source* sources) {
+    for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
+        GLVertexAttrib* a = attribute(i);
+        unsigned j = 0;
+        if (a->state && a->boundArrayBuffer) {
+            for (; j < i; j++)
+                if (sources[j].buffer && sources[j].buffer->id == a->boundArrayBuffer)
+                    break;
+        } else
+            j = i;
+        if (j < i)
+            sources[i] = (Source){.data = sources[j].data, .attr = a, .buffer = sources[j].buffer};
+        else if (!prepare(&sources[i], a))
+            return false;
+    }
+    return true;
+}
+
+API(void, glArrayElement, (GLint index)) {
+    if (!gd_api_ready())
+        return;
+    if (index < 0) {
+        gd_api_error(GL_INVALID_VALUE);
+        return;
+    }
+    Source sources[GENERIC_VERTEX_ARRAY_INDEX] = {0};
+    bool ok = prepare_legacy_sources(sources);
+    if (ok) {
+        for (unsigned i = 1; i < GENERIC_VERTEX_ARRAY_INDEX && ok; i++) {
+            if (!sources[i].attr->state)
+                continue;
+            float value[4];
+            ok = read_attribute(&sources[i], index, value);
+            if (ok)
+                GLRenderer_setCurrentAttrib(currentRenderer, i, value);
+        }
+    }
+    if (ok && currentRenderer->activeMesh && sources[0].attr->state) {
+        float vertex[4];
+        ok = read_attribute(&sources[0], index, vertex);
+        if (ok)
+            GLRenderer_addVertex(currentRenderer, vertex[0], vertex[1], vertex[2], vertex[3]);
+    }
+    for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++)
+        release(&sources[i]);
+    if (!ok)
+        gd_api_error(GL_INVALID_OPERATION);
+}
+
 static int legacy_draw(GLenum mode,int first,int count,GLenum type,const void* indices,int basevertex){
     Source sources[GENERIC_VERTEX_ARRAY_INDEX]={0};Source element={0};int ok=0;
-    for(unsigned i=0;i<GENERIC_VERTEX_ARRAY_INDEX;i++)if(!prepare(&sources[i],attribute(i)))goto out;
+    if(!prepare_legacy_sources(sources))goto out;
     const unsigned char* index_data=indices;GLVertexAttrib ea={.boundArrayBuffer=0,.state=1};
     GLBuffer* ebo=GLBuffer_getBound(GL_ELEMENT_ARRAY_BUFFER);
     if(type&&ebo){ea.boundArrayBuffer=ebo->id;ea.pointer=(void*)indices;
@@ -160,7 +209,16 @@ static void draw(GLenum mode,int first,int count,GLenum type,const void* indices
     if(first<0||count<0||instances<0||mode>GL_POLYGON){gd_api_error(GL_INVALID_VALUE);return;}
     if(!count||!instances)return;
     if(type&&type!=GL_UNSIGNED_BYTE&&type!=GL_UNSIGNED_SHORT&&type!=GL_UNSIGNED_INT){gd_api_error(GL_INVALID_ENUM);return;}
-    if(attribute(POSITION_ARRAY_INDEX)->state){for(int i=0;i<instances;i++)if(!legacy_draw(mode,first,count,type,indices,basevertex)){gd_api_error(GL_INVALID_OPERATION);return;}return;}
+    if(attribute(POSITION_ARRAY_INDEX)->state){
+        if(instances==1&&!basevertex&&GLRenderer_drawLegacyFast(currentRenderer,mode,first,count,type,indices))return;
+        for(int i=0;i<instances;i++){
+            if(!legacy_draw(mode,first,count,type,indices,basevertex)){
+                gd_api_error(GL_INVALID_OPERATION);
+                break;
+            }
+        }
+        return;
+    }
     if(!currentRenderer->clientState.program&&!ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB))return;
     bool client_generic=false;
     for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++){GLVertexAttrib* a=attribute(GENERIC_VERTEX_ARRAY_INDEX+i);if(a->state&&!a->boundArrayBuffer)client_generic=true;}
@@ -195,3 +253,10 @@ API(void,glDrawRangeElements,(GLenum mode,GLuint start,GLuint end,GLsizei count,
 API(void,glDrawRangeElementsBaseVertex,(GLenum mode,GLuint start,GLuint end,GLsizei count,GLenum type,const void* indices,GLint basevertex)){(void)start;(void)end;draw(mode,0,count,type,indices,1,basevertex);}
 API(void,glMultiDrawArrays,(GLenum mode,const GLint* first,const GLsizei* count,GLsizei n)){for(int i=0;i<n;i++)draw(mode,first[i],count[i],0,NULL,1,0);}
 API(void,glMultiDrawElements,(GLenum mode,const GLsizei* count,GLenum type,const void* const* indices,GLsizei n)){for(int i=0;i<n;i++)draw(mode,0,count[i],type,indices[i],1,0);}
+
+/* EXT_compiled_vertex_array provides optimization hints. Client pointers are
+   still consumed in draw order, so retaining them here is unnecessary. */
+API(void,glLockArraysEXT,(GLint first,GLsizei count)){
+    if(gd_api_state_change()&&(first<0||count<=0))gd_api_error(GL_INVALID_VALUE);
+}
+API(void,glUnlockArraysEXT,(void)){(void)gd_api_state_change();}

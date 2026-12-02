@@ -119,9 +119,9 @@ static inline void BCDecoder_decodeColor(const BCColor* color, uint8_t* dst, int
         srcOffset = j * BC_BLOCK;
         for (i = 0; i < BC_BLOCK && (x + i) < width; i++, dstOffset += 4) {
             idx = BCDecoder_getColorIdx(color, srcOffset + i);
-            dst[dstOffset+0] = c[idx][0];
+            dst[dstOffset+0] = c[idx][2];
             dst[dstOffset+1] = c[idx][1];
-            dst[dstOffset+2] = c[idx][2];
+            dst[dstOffset+2] = c[idx][0];
             dst[dstOffset+3] = c[idx][3];
         }
     }
@@ -203,7 +203,7 @@ static inline void BCDecoder_decode(const uint8_t* src, uint8_t* dst, int width,
 
     int minTasks = height >= 256 ? BC_DECODER_MAX_TASKS : BC_DECODER_MAX_TASKS / 2;
     int numTasks = threadPool && height >= 128 ? MIN(minTasks, threadPool->numThreads) : 1;
-    BCTask* tasks = calloc(numTasks, sizeof(BCTask));
+    BCTask tasks[BC_DECODER_MAX_TASKS] = {0};
 
     int chunkHeight = BC_ROUNDDOWN(height / numTasks);
     for (int i = 0; i < numTasks; i++) {
@@ -226,7 +226,7 @@ static inline void BCDecoder_decode(const uint8_t* src, uint8_t* dst, int width,
     }
 
     if (numTasks > 1) ThreadPool_wait(threadPool);
-    free(tasks);
+
 }
 
 #endif

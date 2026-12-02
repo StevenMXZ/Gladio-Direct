@@ -2,14 +2,22 @@
 #define GD_TARGET_H
 #include "direct.h"
 #include <stdint.h>
+#include <stdbool.h>
 typedef struct GDTarget GDTarget;
-GDTarget* gd_target_create(int width, int height, int native_buffer);
+/* kind: 0 for pbuffer, -1 for private render AHB, 24/32 for exported AHB. */
+GDTarget* gd_target_create(int width, int height, int kind);
 void gd_target_destroy(GDTarget* target);
-void gd_target_acquire(GDTarget*);
-void gd_target_release(GDTarget*);
-int gd_context_prepare_present(void);
-int gd_context_copy_target(GDTarget*);
-void gd_glx_flush_front(void);
+struct ThreadPool;
+struct ThreadPool* gd_decode_pool(void);
+int gd_context_prepare_present(GDTarget*);
+bool gd_present_can_fence(void);
+void* gd_present_create_fence(void);
+bool gd_present_wait_fence(void* fence);
+void gd_present_destroy_fence(void* fence);
+#ifdef GLADIO_HOST_X11_TEST
+int gd_test_read_present(GDTarget*,int,int,void*);
+#endif
+int gd_glx_flush_front(bool finish);
 int gd_target_send(GDTarget* target, int socket_fd);
 int gd_context_bind(GDContext* context, GDTarget* draw, GDTarget* read);
 GDContext* gd_context_current(void);

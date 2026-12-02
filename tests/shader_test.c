@@ -77,6 +77,25 @@ int main(int argc, char** argv) {
     begin(GL_TRIANGLES);vertex(-1,-1);vertex(1,-1);vertex(0,1);end();
     pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240);
     use(0);delete_shader(vs);
+    /* Modern engines build fullscreen geometry from native integer IDs. */
+    GLuint modern_vs=create_shader(GL_VERTEX_SHADER),modern_fs=create_shader(GL_FRAGMENT_SHADER);
+    const char* v330="#version 330\nvoid main(){const vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));gl_Position=vec4(p[gl_VertexID+gl_InstanceID],0,1);}\n";
+    const char* f330="#version 330\nout vec4 color;\nvoid main(){color=vec4(0,0,1,1);}\n";
+    source(modern_vs,1,&v330,NULL);compile(modern_vs);check_shader(modern_vs,get_shader,shader_log);
+    source(modern_fs,1,&f330,NULL);compile(modern_fs);check_shader(modern_fs,get_shader,shader_log);
+    GLuint modern=create_program();attach(modern,modern_vs);attach(modern,modern_fs);
+    link(modern);get_program(modern,GL_LINK_STATUS,&ok);assert(ok);use(modern);
+    LOAD(PFNGLDRAWARRAYSINSTANCEDPROC,draw_instanced,"glDrawArraysInstanced");
+    draw_instanced(GL_TRIANGLES,0,3,1);
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[2]>240&&pixel[1]<10);
+    use(0);
+    void (*bind_frag)(GLuint,GLuint,const GLchar*)=dlsym(library,"glBindFragDataLocation");assert(bind_frag);
+    LOAD(PFNGLGETFRAGDATALOCATIONPROC,frag_location,"glGetFragDataLocation");
+    bind_frag(modern,1,"color");link(modern);
+    get_program(modern,GL_LINK_STATUS,&ok);assert(ok&&frag_location(modern,"color")==1);
+    source(modern_fs,1,&bad,NULL);compile(modern_fs);
+    link(modern);get_program(modern,GL_LINK_STATUS,&ok);assert(!ok);
+    delete_program(modern);delete_shader(modern_vs);delete_shader(modern_fs);
     gd_context_destroy(ctx); assert(gd_context_release());
     assert(gd_runtime_shutdown());
     return 0;

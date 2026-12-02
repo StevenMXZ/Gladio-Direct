@@ -2,7 +2,6 @@
 #include "direct_api.h"
 #include "desktop_types.h"
 API(void,glAccum,(GLenum op,GLfloat value)){gd_api_error(GL_INVALID_OPERATION);}
-API(void,glArrayElement,(GLint i)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glBitmap,(GLsizei width,GLsizei height,GLfloat xorig,GLfloat yorig,GLfloat xmove,GLfloat ymove,const GLubyte *bitmap)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glCallList,(GLuint list)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glCallLists,(GLsizei n,GLenum type,const void *lists)){gd_api_error(GL_INVALID_OPERATION);}
