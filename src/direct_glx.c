@@ -9,7 +9,7 @@ typedef struct GDDisplay GDDisplay;
 typedef struct GDFrame {GDTarget* target;uint32_t pixmap,serial;bool busy;struct GDFrame* next;} GDFrame;
 typedef struct GDDrawable {
     GLXDrawable id;uint32_t window,eid;unsigned width,height,depth;
-    bool pbuffer;int interval;GDWire* wire;GDTarget* offscreen;
+    bool pbuffer,hudPublished;int interval;GDWire* wire;GDTarget* offscreen;
     GDFrame* frames[3];GDFrame* retired;unsigned back;uint32_t serial,complete;
     uint64_t msc,ust;unsigned long events;
     struct GDDrawable* next;
@@ -175,7 +175,11 @@ Bool glXMakeContextCurrent(Display* dpy,GLXDrawable draw,GLXDrawable read,GLXCon
     GDDrawable *d=window(c->display,draw),*r=draw==read?d:window(c->display,read);if(!d||!r)goto out;
     ok=gd_context_bind(c->backend,back(d),back(r));if(ok){c->draw=draw;c->read=read;
         currentRenderer->apiMajor=c->major;currentRenderer->apiMinor=c->minor;currentRenderer->apiProfile=c->profile;currentRenderer->apiFlags=c->flags;currentRenderer->doubleBuffered=!d->pbuffer&&c->config->doubleBuffered;
-        if(!c->everBound){currentRenderer->drawFront=!c->config->doubleBuffered;c->everBound=true;}}
+        if(!c->everBound){currentRenderer->drawFront=!c->config->doubleBuffered;c->everBound=true;}
+        if(!d->pbuffer&&!d->hudPublished){
+            /* The drawable is a real window. Query host GLES, not the Gladio GL string. */
+            d->hudPublished=gd_wire_publish_driver(d->wire,d->window,"Gladio",gd_host_renderer());
+        }}
 out:reap_contexts();pthread_mutex_unlock(&mutex);return ok;
 }
 Bool glXMakeCurrent(Display* dpy,GLXDrawable draw,GLXContext c){return glXMakeContextCurrent(dpy,draw,draw,c);}

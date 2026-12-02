@@ -76,6 +76,30 @@ int gd_wire_barrier(GDWire* w){
     unsigned char req[4]={43};if(!send_request(w,req,4,-1))return 0;
     unsigned n;unsigned char* p=reply(w,w->sequence,&n);if(!p)return 0;free(p);return 1;
 }
+/* Core X11 InternAtom and ChangeProperty. Keep the metadata off the frame path. */
+static uint32_t intern_atom(GDWire* w,const char* name){
+    size_t len=strlen(name),size=8+((len+3)&~3);unsigned char req[128]={16};
+    if(size>sizeof(req))return 0;w16(req+4,len);memcpy(req+8,name,len);
+    if(!send_request(w,req,size,-1))return 0;
+    unsigned n;unsigned char* p=reply(w,w->sequence,&n);if(!p)return 0;
+    uint32_t atom=r32(p+8);free(p);return atom;
+}
+static int string_property(GDWire* w,uint32_t window,uint32_t atom,const char* value){
+    size_t len=strlen(value);if(len>256)len=256;
+    unsigned char req[24+256]={18,0};
+    w32(req+4,window);w32(req+8,atom);w32(req+12,31); /* XA_STRING */
+    req[16]=8;w32(req+20,len);memcpy(req+24,value,len);
+    return send_request(w,req,24+((len+3)&~3),-1);
+}
+int gd_wire_publish_driver(GDWire* w,uint32_t window,const char* engine,const char* gpu){
+    uint32_t marker=intern_atom(w,"_MESA_DRV");
+    uint32_t eng=intern_atom(w,"_MESA_DRV_ENGINE_NAME");
+    uint32_t dev=intern_atom(w,"_MESA_DRV_GPU_NAME");
+    if(!marker||!eng||!dev)return 0;
+    return string_property(w,window,eng,engine)&&
+           (!gpu||string_property(w,window,dev,gpu))&&
+           string_property(w,window,marker,"0")&&gd_wire_barrier(w);
+}
 static unsigned extension(GDWire* w,const char* name){
     size_t len=strlen(name),size=8+((len+3)&~3);unsigned char req[128]={98};
     if(size>sizeof(req))return 0;w16(req+4,len);memcpy(req+8,name,len);

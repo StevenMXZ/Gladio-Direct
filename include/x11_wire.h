@@ -17,5 +17,6 @@ int gd_wire_free_pixmap(GDWire*,uint32_t pixmap);
 /* timeout_ms=0 polls; events are consumed by the single GLX display lock owner. */
 int gd_wire_event(GDWire*,GDWireEvent*,int timeout_ms);
 int gd_wire_barrier(GDWire*);
+int gd_wire_publish_driver(GDWire*,uint32_t window,const char* engine,const char* gpu);
 const char* gd_wire_error(GDWire*);
 #endif

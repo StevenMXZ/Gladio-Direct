@@ -8,6 +8,7 @@ void gd_target_destroy(GDTarget* target);
 void gd_target_acquire(GDTarget*);
 void gd_target_release(GDTarget*);
 int gd_context_prepare_present(void);
+const char* gd_host_renderer(void);
 int gd_context_copy_target(GDTarget*);
 void gd_glx_flush_front(void);
 int gd_target_send(GDTarget* target, int socket_fd);

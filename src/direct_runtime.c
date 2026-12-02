@@ -70,6 +70,12 @@ static GDProc resolve_gles(const char* name, void* unused) {
     GDProc p = gles_library ? (GDProc)dlsym(gles_library, name) : NULL;
     return p ? p : (GDProc)host_GetProcAddress(name);
 }
+/* Query the actual GLES implementation, never the public desktop GL wrapper. */
+const char* gd_host_renderer(void) {
+    if (!gd_context_current()) return NULL;
+    PFNGLGETSTRINGPROC get_string = (PFNGLGETSTRINGPROC)resolve_gles("glGetString", NULL);
+    return get_string ? (const char*)get_string(GL_RENDERER) : NULL;
+}
 static int initialize(void) {
     if (display) return 1;
 #ifdef __ANDROID__
