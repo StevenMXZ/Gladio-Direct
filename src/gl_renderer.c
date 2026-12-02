@@ -480,10 +480,10 @@ static void restore_legacy_bindings(GLRenderer *r) {
 bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei count, GLenum type,
                                const void *indices) {
     GLClientState *s = &r->clientState;
-    if (s->program || ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
+    if ((s->program&&!s->program->conventionalFast) || ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
         ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB))
         return reject_legacy(r, GD_PROGRAM);
-    if (r->state.polygonMode != GL_FILL || r->state.lighting)
+    if (r->state.polygonMode != GL_FILL || (!s->program&&r->state.lighting))
         return reject_legacy(r, GD_PIPELINE);
     bool quads = mode == GL_QUADS, polygon = mode == GL_POLYGON;
     if ((quads || polygon) && r->state.shadeModel != GL_SMOOTH)
@@ -522,9 +522,16 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
                                NULL,
                                r->state.colorSum,
                                r->state.fogCoordSource == GL_FOG_COORDINATE};
-    ShaderMaterial *material = setCurrentMaterial(r, &options);
-    if (!material)
-        return reject_legacy(r, GD_MATERIAL);
+    const GLint* locations;
+    if(s->program){
+        GLRenderer_bindProgram(r,s->program->id);
+        ShaderConverter_updateBoundProgram();
+        locations=s->program->location.attributes;
+    }else{
+        ShaderMaterial* material=setCurrentMaterial(r,&options);
+        if(!material)return reject_legacy(r,GD_MATERIAL);
+        locations=material->location.attributes;
+    }
     bool client = false, hasVBO = false;
     for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
         GLVertexAttrib *a = &arrays[i];
@@ -533,7 +540,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             if (r->state.enabledTextures[i - TEXCOORD_ARRAY_INDEX] && a->state && t && t->normalizeCoords)
                 return reject_legacy(r, GD_LAYOUT);
         }
-        if (!a->state || material->location.attributes[i] < 0)
+        if (!a->state || locations[i] < 0)
             continue;
         if (!legacy_component_size(a->type) || a->size < 1 || a->size > 4 || a->stride <= 0)
             return reject_legacy(r, GD_LAYOUT);
@@ -579,7 +586,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         return reject_legacy(r, GD_BOUNDS);
     for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
         GLVertexAttrib *a = &arrays[i];
-        if (!a->state || material->location.attributes[i] < 0)
+        if (!a->state || locations[i] < 0)
             continue;
         uint64_t bytes =
             extent ? (extent - 1) * a->stride + (uint64_t)a->size * legacy_component_size(a->type) : 0;
@@ -634,14 +641,14 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     uint32_t grouped = 0;
     for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
         GLVertexAttrib *a = &arrays[i];
-        if (!a->state || a->boundArrayBuffer || (grouped & (1u << i)) || material->location.attributes[i] < 0)
+        if (!a->state || a->boundArrayBuffer || (grouped & (1u << i)) || locations[i] < 0)
             continue;
         uintptr_t low = (uintptr_t)a->pointer, high = low + a->size * legacy_component_size(a->type);
         uint32_t group = 1u << i;
         for (unsigned j = i + 1; j < GENERIC_VERTEX_ARRAY_INDEX; j++) {
             GLVertexAttrib *b = &arrays[j];
             if (!b->state || b->boundArrayBuffer || (grouped & (1u << j)) || b->stride != a->stride ||
-                material->location.attributes[j] < 0)
+                locations[j] < 0)
                 continue;
             uintptr_t address = (uintptr_t)b->pointer;
             uintptr_t lowest = MIN(address, low),
@@ -705,7 +712,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     }
     GLuint arrayBinding = UINT32_MAX;
     for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
-        GLint loc = material->location.attributes[i];
+        GLint loc = locations[i];
         if (loc < 0 || loc >= 32)
             continue;
         GLVertexAttrib *a = &arrays[i];
