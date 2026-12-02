@@ -50,6 +50,13 @@ int main(int argc,char** argv){
     begin_query(GL_ANY_SAMPLES_PASSED,query);draw_arrays(GL_TRIANGLES,0,3);end_query(GL_ANY_SAMPLES_PASSED);
     begin_conditional(query,0x8e13);color3(0,1,0);draw_arrays(GL_TRIANGLES,0,3);end_conditional();
     pixel(read,0,255,0);assert(!error());delete_query(1,&query);
+    void (*restart_index)(GLuint)=dlsym(gl,"glPrimitiveRestartIndex");
+    assert(restart_index);
+    unsigned short restart_indices[]={0,1,2,7,0,1,2};
+    restart_index(7);enable(0x8f9d);
+    color3(1,0,0);draw_elements(GL_TRIANGLE_STRIP,7,GL_UNSIGNED_SHORT,restart_indices);
+    pixel(read,255,0,0);assert(!error());disable(0x8f9d);
+    color3(0,1,0);draw_arrays(GL_TRIANGLES,0,3);
     void (*matrix_mode)(GLenum)=dlsym(gl,"glMatrixMode");
     void (*load_identity)(void)=dlsym(gl,"glLoadIdentity");
     void (*translate)(GLfloat,GLfloat,GLfloat)=dlsym(gl,"glTranslatef");

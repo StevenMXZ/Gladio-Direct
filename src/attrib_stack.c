@@ -33,6 +33,8 @@ void AttribStack_push(GLbitfield mask) {
     }
 
     if (mask & GL_ENABLE_BIT) {
+        stack->primitiveRestart=currentRenderer->state.primitiveRestart;
+        stack->primitiveRestartFixed=currentRenderer->state.primitiveRestartFixed;
         GLRenderer_getParamsv(currentRenderer, GL_ALPHA_TEST, GL_BOOL, &stack->alphaTest);
         GLRenderer_getParamsv(currentRenderer, GL_BLEND, GL_BOOL, &stack->blend);
         GLRenderer_getParamsv(currentRenderer, GL_CULL_FACE, GL_BOOL, &stack->cullFace);
@@ -114,6 +116,8 @@ void AttribStack_pop() {
     }
 
     if (stack->mask & GL_ENABLE_BIT) {
+        currentRenderer->state.primitiveRestart=stack->primitiveRestart;
+        currentRenderer->state.primitiveRestartFixed=stack->primitiveRestartFixed;
         GLRenderer_setCapabilityState(currentRenderer, GL_ALPHA_TEST, stack->alphaTest, -1);
         GLRenderer_setCapabilityState(currentRenderer, GL_BLEND, stack->blend, -1);
         GLRenderer_setCapabilityState(currentRenderer, GL_CULL_FACE, stack->cullFace, -1);

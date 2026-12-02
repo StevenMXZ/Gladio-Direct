@@ -127,6 +127,8 @@ typedef struct GLState {
     bool enabledARBPrograms[2];
 
     GLenum shadeModel;
+    bool primitiveRestart, primitiveRestartFixed;
+    GLuint restartIndex;
     bool clampReadColor;
 } GLState;
 

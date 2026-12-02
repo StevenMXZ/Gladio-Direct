@@ -28,6 +28,7 @@ typedef struct AttribStack {
     GLboolean cullFace;
 
     GLboolean fog;
+    GLboolean primitiveRestart, primitiveRestartFixed;
     GLfloat fogColor[4];
     GLfloat fogDensity;
     GLfloat fogStart;

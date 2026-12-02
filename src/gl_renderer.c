@@ -864,7 +864,11 @@ void GLRenderer_setCapabilityState(GLRenderer* renderer, GLenum cap, bool state,
             renderer->state.enabledARBPrograms[indexOfGLTarget(cap)] = state;
             break;
         case GL_PRIMITIVE_RESTART:
-            cap = GL_PRIMITIVE_RESTART_FIXED_INDEX;
+            renderer->state.primitiveRestart = state;
+            break;
+        case GL_PRIMITIVE_RESTART_FIXED_INDEX:
+            renderer->state.primitiveRestartFixed = state;
+            break;
         default:
             if (cap >= GL_LIGHT0 && cap <= GL_LIGHT7) {
                 GLRenderer_setLightParams(renderer, cap, GL_LIGHTING, &state);

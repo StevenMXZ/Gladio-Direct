@@ -400,3 +400,4 @@ glVertexAttribI4ubv
 glVertexAttribI4usv
 glBeginConditionalRender
 glEndConditionalRender
+glPrimitiveRestartIndex

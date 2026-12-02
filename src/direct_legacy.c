@@ -92,6 +92,8 @@ API(void,glGetDoublev,(GLenum pname,GLdouble* params)){
 API(GLboolean,glIsEnabled,(GLenum cap)){
     if(!gd_api_state_change())return 0;switch(cap){
     case GL_ALPHA_TEST:return currentRenderer->state.alphaTest.enabled;case GL_LIGHTING:return currentRenderer->state.lighting;
+    case GL_PRIMITIVE_RESTART:return currentRenderer->state.primitiveRestart;
+    case GL_PRIMITIVE_RESTART_FIXED_INDEX:return currentRenderer->state.primitiveRestartFixed;
     case GL_FOG:return currentRenderer->state.fog.enabled;case GL_COLOR_MATERIAL:return currentRenderer->state.colorMaterial.enabled;
     case GL_TEXTURE_1D:case GL_TEXTURE_2D:case GL_TEXTURE_3D:case GL_TEXTURE_RECTANGLE:case GL_TEXTURE_CUBE_MAP:
         return !!(currentRenderer->state.enabledTextures[currentRenderer->clientState.activeTexture]&getTexTargetFlag(cap));
