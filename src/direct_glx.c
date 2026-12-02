@@ -9,7 +9,9 @@ typedef struct GDDisplay GDDisplay;
 typedef struct GDFrame {GDTarget* target;uint32_t pixmap,serial,waitFence;bool busy;struct GDFrame* next;} GDFrame;
 typedef struct GDDrawable {
     GLXDrawable id;uint32_t window,eid;unsigned width,height,depth;
-    bool pbuffer;int interval;GDWire* wire;GDTarget* render;
+    bool pbuffer,hudPublished,profile;int interval;
+    uint64_t profileStart,profileSwapNs,profileReuseNs,profilePrepareNs;
+    unsigned profileFrames;GDWire* wire;GDTarget* render;
     GDFrame* frames[3];GDFrame* retired;unsigned nextSlot;uint32_t serial,complete;
     unsigned pendingWidth,pendingHeight;
     bool recheckGeometry;
@@ -211,6 +213,8 @@ static GDDrawable* window(GDDisplay* d,GLXDrawable id){
     GDDrawable* p=find_drawable(d,id);if(p)return p;
     if(d->dpy&&xsync)xsync(d->dpy,0);
     p=calloc(1,sizeof(*p));if(!p)return NULL;p->id=id;p->window=id;p->interval=0;
+    const char* profile=getenv("GLADIO_PROFILE");
+    p->profile=profile&&strcmp(profile,"1")==0;
     p->wire=gd_wire_open(d->name);if(!p->wire)goto fail;
     unsigned width,height,depth;if(!gd_wire_geometry(p->wire,id,&width,&height,&depth))goto fail;
     p->eid=gd_wire_id(p->wire);if(!gd_wire_select(p->wire,id,p->eid)||!resize(p,width,height,depth,NULL))goto fail;
@@ -226,7 +230,9 @@ Bool glXMakeContextCurrent(Display* dpy,GLXDrawable draw,GLXDrawable read,GLXCon
     GDDrawable *d=window(c->display,draw),*r=draw==read?d:window(c->display,read);if(!d||!r)goto out;
     ok=gd_context_bind(c->backend,back(d),back(r));if(ok){c->draw=draw;c->read=read;
         currentRenderer->apiMajor=c->major;currentRenderer->apiMinor=c->minor;currentRenderer->apiProfile=c->profile;currentRenderer->apiFlags=c->flags;currentRenderer->doubleBuffered=!d->pbuffer&&c->config->doubleBuffered;
-        if(!c->everBound){currentRenderer->drawFront=!c->config->doubleBuffered;c->everBound=true;}}
+        if(!c->everBound){currentRenderer->drawFront=!c->config->doubleBuffered;c->everBound=true;}
+        if(!d->pbuffer&&!d->hudPublished)
+            d->hudPublished=gd_wire_publish_driver(d->wire,d->window,gd_host_renderer());}
 out:reap_contexts();pthread_mutex_unlock(&mutex);return ok;
 }
 Bool glXMakeCurrent(Display* dpy,GLXDrawable draw,GLXContext c){return glXMakeContextCurrent(dpy,draw,draw,c);}
@@ -261,6 +267,34 @@ void glXDestroyContext(Display* dpy,GLXContext c){
     pthread_mutex_lock(&mutex);if(valid_context(c)&&c->display->dpy==dpy){c->deleted=true;if(gd_context_id(c->backend)==c->token)gd_context_destroy(c->backend);}
     reap_contexts();pthread_mutex_unlock(&mutex);
 }
+static uint64_t profile_time(void) {
+    struct timespec value;
+    clock_gettime(CLOCK_MONOTONIC,&value);
+    return (uint64_t)value.tv_sec*1000000000ull+value.tv_nsec;
+}
+
+/* Opt-in producer metrics. Reuse includes waiting for a previous GPU job and
+   Present Idle, while submit measures CPU time in SwapBuffers itself. */
+static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint64_t prepare,bool async) {
+    if(!start)return;
+    uint64_t now=profile_time();
+    if(!window->profileStart)window->profileStart=start;
+    window->profileFrames++;
+    window->profileSwapNs+=now-start;
+    window->profileReuseNs+=reuse;
+    window->profilePrepareNs+=prepare;
+    uint64_t elapsed=now-window->profileStart;
+    if(elapsed<2000000000ull)return;
+    double n=window->profileFrames;
+    println("GladioProfile window=%lu frames=%u producer_fps=%.1f swap_cpu_ms=%.3f reuse_wait_ms=%.3f prepare_ms=%.3f sync=%s",
+            (unsigned long)window->window,window->profileFrames,n*1e9/elapsed,
+            window->profileSwapNs/n/1e6,window->profileReuseNs/n/1e6,window->profilePrepareNs/n/1e6,
+            async?"EGL/XSync":"glFinish");
+    window->profileFrames=0;
+    window->profileSwapNs=window->profileReuseNs=window->profilePrepareNs=0;
+    window->profileStart=now;
+}
+
 static int swap_buffers(Display* dpy, GLXDrawable id, bool finish) {
     pthread_mutex_lock(&mutex);
     int submitted = 0;
@@ -268,6 +302,7 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish) {
     GDDrawable* p = c ? find_drawable(c->display, id) : NULL;
     if (!c || c->display->dpy != dpy || !p || c->draw != id)
         goto out;
+    uint64_t swap_start=p->profile?profile_time():0;
     GLRenderer_drawImmediate(currentRenderer);
     if (p->pbuffer) {
         if (!finish)
@@ -285,13 +320,17 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish) {
         if (!gd_wire_geometry(p->wire, p->window, &width, &height, &depth))
             goto out;
     }
+    uint64_t reuse_start=p->profile?profile_time():0;
     GDFrame* frame = frame_for_present(p);
+    uint64_t reuse_ns=p->profile?profile_time()-reuse_start:0;
+    uint64_t prepare_start=p->profile?profile_time():0;
     if (!frame)
         goto out;
     if (!gd_context_prepare_present(frame->target)) {
         println("gladio: AHB presentation preparation failed");
         goto out;
     }
+    uint64_t prepare_ns=p->profile?profile_time()-prepare_start:0;
     void* gpu_fence = frame->waitFence && !finish ? gd_present_create_fence() : NULL;
     if (!gpu_fence)
         glFinish();
@@ -299,6 +338,7 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish) {
     if (!gd_wire_present(p->wire, p->window, frame->pixmap, serial, p->interval, p->msc, frame->waitFence,
                          gpu_fence))
         goto out;
+    profile_frame(p,swap_start,reuse_ns,prepare_ns,gpu_fence!=NULL);
     submitted = 1;
     currentRenderer->defaultBlitPending = false;
     frame->serial = serial;

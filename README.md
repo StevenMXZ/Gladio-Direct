@@ -178,6 +178,14 @@ explicit host libraries; Android defaults to `/system/lib64/libEGL.so` and
 `/system/lib64/libGLESv2.so`. Driver symbols never resolve via `RTLD_DEFAULT` or
 escape as untranslated GLES functions from `glXGetProcAddress`.
 
+Set `GLADIO_PROFILE=1` to log producer FPS and average CPU swap, export-slot
+reuse wait and image preparation times every two seconds. These metrics describe
+the producing application and exclude physical display latency. The Gladio
+window publishes runtime engine/GPU properties consumed by X++'s existing HUD.
+The translator supplies ES precision for integer volume and cube samplers and
+casts only textureLod's LOD argument for desktop GLSL compatibility. Recompiling
+an unchanged translated shader reuses the previous driver compile result.
+
 ## Sources and generated code
 
 The renderer and Winlator helpers originate from

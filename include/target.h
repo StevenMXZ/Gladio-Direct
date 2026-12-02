@@ -21,6 +21,7 @@ int gd_glx_flush_front(bool finish);
 int gd_target_send(GDTarget* target, int socket_fd);
 int gd_context_bind(GDContext* context, GDTarget* draw, GDTarget* read);
 GDContext* gd_context_current(void);
+const char* gd_host_renderer(void);
 unsigned gd_context_id(GDContext*);
 void gd_collect_shared(void);
 void gd_delete_shared_buffer(unsigned id);

@@ -96,6 +96,19 @@ int main(int argc, char** argv) {
     source(modern_fs,1,&bad,NULL);compile(modern_fs);
     link(modern);get_program(modern,GL_LINK_STATUS,&ok);assert(!ok);
     delete_program(modern);delete_shader(modern_vs);delete_shader(modern_fs);
+    /* Teardown uses unqualified integer volume and cube samplers in GLSL 150. */
+    const char* volume_source = "#version 150\n"
+        "uniform usampler3D uVolTex;\n"
+        "uniform samplerCube uCubeMap;\n"
+        "uniform sampler2D uBrightness;\n"
+        "out vec4 color;\n"
+        "void main(){ int mip=0; uint voxel=textureLod(uVolTex,vec3(0.5),mip).x;"
+        "float center=textureLod(uBrightness,vec2(0.5),6).r;"
+        "color=textureLod(uCubeMap,vec3(1.0,0.0,0.0),0.0)+vec4(float(voxel)+center); }\n";
+    GLuint volume = create_shader(GL_FRAGMENT_SHADER);
+    source(volume,1,&volume_source,NULL);compile(volume);check_shader(volume,get_shader,shader_log);
+    compile(volume);check_shader(volume,get_shader,shader_log);
+    delete_shader(volume);
     gd_context_destroy(ctx); assert(gd_context_release());
     assert(gd_runtime_shutdown());
     return 0;

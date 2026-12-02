@@ -77,6 +77,9 @@ static GDProc resolve_gles(const char* name, void* unused) {
     GDProc p = gles_library ? (GDProc)dlsym(gles_library, name) : NULL;
     return p ? p : (GDProc)host_GetProcAddress(name);
 }
+const char* gd_host_renderer(void) {
+    return gd_context_current() ? (const char*)glGetString(GL_RENDERER) : NULL;
+}
 static int initialize(void) {
     if (display) return 1;
 #ifdef __ANDROID__

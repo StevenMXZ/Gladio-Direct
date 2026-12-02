@@ -131,6 +131,7 @@ PFNGLGETSAMPLERPARAMETERIVPROC gd_glGetSamplerParameteriv;
 PFNGLGETSHADERINFOLOGPROC gd_glGetShaderInfoLog;
 PFNGLGETSHADERPRECISIONFORMATPROC gd_glGetShaderPrecisionFormat;
 PFNGLGETSHADERIVPROC gd_glGetShaderiv;
+PFNGLGETSTRINGPROC gd_glGetString;
 PFNGLGETSTRINGIPROC gd_glGetStringi;
 PFNGLGETSYNCIVPROC gd_glGetSynciv;
 PFNGLGETTEXLEVELPARAMETERIVPROC gd_glGetTexLevelParameteriv;
@@ -515,6 +516,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glGetShaderPrecisionFormat) { if (missing) *missing = "glGetShaderPrecisionFormat"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETSHADERIVPROC p_glGetShaderiv = (PFNGLGETSHADERIVPROC)resolver("glGetShaderiv", user);
     if (!p_glGetShaderiv) { if (missing) *missing = "glGetShaderiv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLGETSTRINGPROC p_glGetString = (PFNGLGETSTRINGPROC)resolver("glGetString", user);
+    if (!p_glGetString) { if (missing) *missing = "glGetString"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETSTRINGIPROC p_glGetStringi = (PFNGLGETSTRINGIPROC)resolver("glGetStringi", user);
     if (!p_glGetStringi) { if (missing) *missing = "glGetStringi"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETSYNCIVPROC p_glGetSynciv = (PFNGLGETSYNCIVPROC)resolver("glGetSynciv", user);
@@ -892,6 +895,7 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glGetShaderInfoLog = p_glGetShaderInfoLog;
     gd_glGetShaderPrecisionFormat = p_glGetShaderPrecisionFormat;
     gd_glGetShaderiv = p_glGetShaderiv;
+    gd_glGetString = p_glGetString;
     gd_glGetStringi = p_glGetStringi;
     gd_glGetSynciv = p_glGetSynciv;
     gd_glGetTexLevelParameteriv = p_glGetTexLevelParameteriv;

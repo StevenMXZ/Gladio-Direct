@@ -1219,6 +1219,36 @@ static char* replaceDefinedMacros(ShaderCode* shaderCode, char* line) {
     return line;
 }
 
+/* Desktop GLSL accepts an integer LOD where ES requires a float overload.
+   Limit coercion to the LOD argument, leaving voxel indices and masks integer. */
+static char* convertTextureLod(char* line) {
+    size_t length = strlen(line);
+    if (line[0] == '#')
+        return line;
+    for (int i = (int)length - 10; i >= 0; i--) {
+        if (strncmp(line + i, "textureLod", 10) != 0 ||
+            (i && (isalnum((unsigned char)line[i-1]) || line[i-1] == '_' || line[i-1] == '.')))
+            continue;
+        int arguments = i + 10;
+        while (isspace((unsigned char)line[arguments])) arguments++;
+        if (line[arguments] != '(') continue;
+        IntArray ranges = {0};
+        int count = extractShaderFunctionParams(line + arguments, NULL, &ranges);
+        if (count >= 3) {
+            int start = arguments + ranges.values[4];
+            int end = arguments + ranges.values[5];
+            char* old = line;
+            line = substr_replace(")", end, end, line);
+            free(old);
+            old = line;
+            line = substr_replace("float(", start, start, line);
+            free(old);
+        }
+        IntArray_clear(&ranges);
+    }
+    return line;
+}
+
 static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
     int preprocessorIfCount = 0;
     FOREACH_LINE(code, size,
@@ -1255,6 +1285,7 @@ static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
             newLine = replaceDefinedMacros(&shader->code, newLine);
             extractShaderDataTypes(&shader->code, newLine);
             newLine = replaceReservedWords(shader, newLine);
+            newLine = convertTextureLod(newLine);
 
             if(shader->code.version<130){
                 newLine=implicitConvertFunctionParams(&shader->code,newLine);
@@ -1404,11 +1435,23 @@ static void injectBuiltinVariables(ShaderProgram* program, ShaderObject* shader)
     int head = 0;
     insertCodeLine(shader, head++, strdup("#version 320 es"));
     insertCodeLine(shader, head++, strdup("#define GD_ARB_sample_shading 1"));
-    if (shader->type == GL_FRAGMENT_SHADER) {
-        insertCodeLine(shader, head++, strdup("precision highp float;"));
-        insertCodeLine(shader, head++, strdup("precision highp int;"));
-        insertCodeLine(shader, head++, strdup("precision highp sampler2DShadow;"));
-        insertCodeLine(shader, head++, strdup("precision highp sampler3D;"));
+    /* Desktop GLSL has no ES sampler precision requirement. Integer volume
+       samplers and cube samplers occur in Teardown's fragment shaders. */
+    insertCodeLine(shader, head++, strdup("precision highp float;"));
+    insertCodeLine(shader, head++, strdup("precision highp int;"));
+    static const char* samplers[] = {
+        "sampler2D", "sampler3D", "samplerCube", "sampler2DArray", "samplerCubeArray",
+        "sampler2DShadow", "samplerCubeShadow", "sampler2DArrayShadow", "samplerCubeArrayShadow",
+        "isampler2D", "isampler3D", "isamplerCube", "isampler2DArray", "isamplerCubeArray",
+        "usampler2D", "usampler3D", "usamplerCube", "usampler2DArray", "usamplerCubeArray",
+        "sampler2DMS", "isampler2DMS", "usampler2DMS",
+        "sampler2DMSArray", "isampler2DMSArray", "usampler2DMSArray",
+        "samplerBuffer", "isamplerBuffer", "usamplerBuffer"
+    };
+    for(unsigned i=0;i<ARRAY_SIZE(samplers);i++){
+        char declaration[80];
+        snprintf(declaration,sizeof(declaration),"precision highp %s;",samplers[i]);
+        insertCodeLine(shader,head++,strdup(declaration));
     }
 
     const char* prefix = shader->type == GL_VERTEX_SHADER ? "out" : "in";
@@ -1565,6 +1608,7 @@ static void destroyShaderObject(GLClientState* clientState, ShaderObject* shader
     clearShaderCode(shader);
     free(shader->source);
     free(shader->compiledSource);
+    free(shader->nativeSource);
     free(shader);
 }
 
@@ -1781,6 +1825,12 @@ static void compileShaderObject(ShaderProgram* program, ShaderObject* shader) {
     printShaderLines(shader->type, shader->id, program->id, shaderSource.buffer, strlen(shaderSource.buffer));
 #endif
 
+    if(shader->nativeSource&&strcmp(shader->nativeSource,shaderSource.buffer)==0){
+        ArrayBuffer_free(&shaderSource);
+        return;
+    }
+    free(shader->nativeSource);
+    shader->nativeSource=strdup(shaderSource.buffer);
     glShaderSource(shader->id, 1, (const GLchar* const*)&shaderSource.buffer, NULL);
     glCompileShader(shader->id);
     GLint compileStatus;

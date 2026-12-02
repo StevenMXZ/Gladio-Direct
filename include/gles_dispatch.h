@@ -261,6 +261,8 @@ extern PFNGLGETSHADERPRECISIONFORMATPROC gd_glGetShaderPrecisionFormat;
 #define glGetShaderPrecisionFormat gd_glGetShaderPrecisionFormat
 extern PFNGLGETSHADERIVPROC gd_glGetShaderiv;
 #define glGetShaderiv gd_glGetShaderiv
+extern PFNGLGETSTRINGPROC gd_glGetString;
+#define glGetString gd_glGetString
 extern PFNGLGETSTRINGIPROC gd_glGetStringi;
 #define glGetStringi gd_glGetStringi
 extern PFNGLGETSYNCIVPROC gd_glGetSynciv;

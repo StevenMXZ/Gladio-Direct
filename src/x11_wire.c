@@ -232,6 +232,48 @@ int gd_wire_barrier(GDWire* w) {
     free(p);
     return 1;
 }
+static uint32_t intern_atom(GDWire* wire, const char* name) {
+    size_t length = strlen(name);
+    unsigned char request[128] = {16};
+    if (length > sizeof(request) - 8)
+        return 0;
+    w16(request + 4, length);
+    memcpy(request + 8, name, length);
+    int sequence = send_request(wire, request, 8 + ((length + 3) & ~3), -1);
+    if (!sequence)
+        return 0;
+    unsigned size;
+    unsigned char* response = reply(wire, sequence - 1, &size);
+    if (!response)
+        return 0;
+    uint32_t atom = r32(response + 8);
+    free(response);
+    return atom;
+}
+
+static int string_property(GDWire* wire, uint32_t window, uint32_t atom, const char* value) {
+    unsigned char request[280] = {18};
+    size_t length = strlen(value);
+    if (length > 256)
+        length = 256;
+    w32(request + 4, window);
+    w32(request + 8, atom);
+    w32(request + 12, 31); /* XA_STRING */
+    request[16] = 8;
+    w32(request + 20, length);
+    memcpy(request + 24, value, length);
+    return send_request(wire, request, 24 + ((length + 3) & ~3), -1) != 0;
+}
+
+int gd_wire_publish_driver(GDWire* wire, uint32_t window, const char* gpu) {
+    uint32_t engine = intern_atom(wire, "_MESA_DRV_ENGINE_NAME");
+    uint32_t device = intern_atom(wire, "_MESA_DRV_GPU_NAME");
+    uint32_t marker = intern_atom(wire, "_MESA_DRV");
+    return engine && device && marker && string_property(wire, window, engine, "Gladio") &&
+           (!gpu || string_property(wire, window, device, gpu)) &&
+           string_property(wire, window, marker, "0") && gd_wire_barrier(wire);
+}
+
 static unsigned extension(GDWire* w, const char* name) {
     size_t len = strlen(name), size = 8 + ((len + 3) & ~3);
     unsigned char req[128] = {98};

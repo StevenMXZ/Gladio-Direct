@@ -33,6 +33,17 @@ int main(int argc,char** argv){
     for(int i=0;i<extension_count;i++)assert(strstr(extension_string,(const char*)get_string_i(GL_EXTENSIONS,i)));
     assert(!get_string_i(GL_EXTENSIONS,extension_count)&&error()==GL_INVALID_VALUE);
     glXSwapIntervalEXT(d,win,1);assert(glXGetSwapIntervalMESA()==1);
+    unsigned long (*intern)(Display*,const char*,Bool)=dlsym(x,"XInternAtom");
+    int (*get_property)(Display*,Window,unsigned long,long,long,Bool,unsigned long,
+                        unsigned long*,int*,unsigned long*,unsigned long*,unsigned char**)=dlsym(x,"XGetWindowProperty");
+    assert(intern&&get_property);
+    unsigned long engine_atom=intern(d,"_MESA_DRV_ENGINE_NAME",0);
+    unsigned long actual_type,count_items,remaining;
+    int actual_format;
+    unsigned char* engine=NULL;
+    assert(!get_property(d,win,engine_atom,0,64,0,31,&actual_type,&actual_format,&count_items,&remaining,&engine));
+    assert(actual_format==8&&count_items==6&&engine&&!memcmp(engine,"Gladio",6));
+    free(engine);
     for(int i=0;i<9;i++){
         color(i%2,!(i%2),0,1);clear(GL_COLOR_BUFFER_BIT);unsigned char pixel[4];
         read(1,1,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[i%2?0:1]>240);
