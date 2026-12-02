@@ -543,6 +543,7 @@ static void extractShaderDataTypes(ShaderCode* shaderCode, char* line) {
                         if (!shaderCode->lastFunction) {
                             ShaderFunction* function = calloc(1, sizeof(ShaderFunction));
                             function->name = substr(line, nameStart, nameEnd-nameStart);
+                            function->returnType = componentType;
                             function->lineStart = shaderCode->lines.size;
                             shaderCode->lastFunction = function;
                             shaderCode->groupCount++;
@@ -1249,6 +1250,337 @@ static char* convertTextureLod(char* line) {
     return line;
 }
 
+/* Desktop GLSL permits mixed numeric expressions that ES overload resolution
+   rejects. Infer operand types before inserting casts; indices, masks and shifts
+   keep integer arithmetic. This pass never changes numeric literal spelling. */
+typedef struct {
+    int begin, end;
+    GLenum type;
+    bool array;
+} NumericValue;
+typedef struct {
+    int begin, end;
+    GLenum type;
+} NumericCast;
+typedef struct {
+    ShaderCode *code;
+    char *line;
+    int cursor, start, end;
+    char token[128];
+    NumericCast *casts;
+    unsigned count, capacity;
+} NumericParser;
+
+static void numeric_next(NumericParser *p) {
+    char *text = p->line;
+    int i = p->cursor;
+    for (;;) {
+        while (isspace((unsigned char)text[i]))
+            i++;
+        if (text[i] == '/' && text[i + 1] == '/') {
+            i += strlen(text + i);
+            break;
+        }
+        if (text[i] != '/' || text[i + 1] != '*')
+            break;
+        i += 2;
+        while (text[i] && !(text[i] == '*' && text[i + 1] == '/'))
+            i++;
+        if (text[i])
+            i += 2;
+    }
+    p->start = i;
+    if (isalpha((unsigned char)text[i]) || text[i] == '_') {
+        do {
+            i++;
+        } while (isalnum((unsigned char)text[i]) || text[i] == '_');
+    } else if (isdigit((unsigned char)text[i]) || (text[i] == '.' && isdigit((unsigned char)text[i + 1]))) {
+        char *end;
+        strtod(text + i, &end);
+        i = end - text;
+        if (text[i] == 'u' || text[i] == 'U' || text[i] == 'f' || text[i] == 'F')
+            i++;
+    } else if (text[i]) {
+        char a = text[i++], b = text[i];
+        if ((b == '=' && strchr("=!<>+-*/%&|^", a)) || (a == b && strchr("<>+&|-", a)))
+            i++;
+    }
+    p->end = p->cursor = i;
+    size_t n = MIN((size_t)(i - p->start), sizeof(p->token) - 1);
+    memcpy(p->token, text + p->start, n);
+    p->token[n] = 0;
+}
+static bool numeric_float(GLenum type) { return type != GL_NONE && IS_GL_FLOAT_TYPE(type); }
+static bool numeric_int(GLenum type) {
+    return type != GL_NONE &&
+           (IS_GL_INT_TYPE(type) || type == GL_UNSIGNED_INT || type == GL_UNSIGNED_INT_VEC2 ||
+            type == GL_UNSIGNED_INT_VEC3 || type == GL_UNSIGNED_INT_VEC4);
+}
+static bool numeric_unsigned(GLenum type) {
+    return type == GL_UNSIGNED_INT || type == GL_UNSIGNED_INT_VEC2 || type == GL_UNSIGNED_INT_VEC3 ||
+           type == GL_UNSIGNED_INT_VEC4;
+}
+static GLenum numeric_promote(NumericValue a, NumericValue b) {
+    if ((!numeric_float(a.type) && !numeric_int(a.type)) ||
+        (!numeric_float(b.type) && !numeric_int(b.type)))
+        return GL_NONE;
+    unsigned width = MAX(getGLTypeComponentCount(a.type), getGLTypeComponentCount(b.type));
+    if (numeric_float(a.type) || numeric_float(b.type))
+        return width > 1 ? GL_FLOAT_VEC2 + width - 2 : GL_FLOAT;
+    if (numeric_unsigned(a.type) || numeric_unsigned(b.type))
+        return width > 1 ? GL_UNSIGNED_INT_VEC2 + width - 2 : GL_UNSIGNED_INT;
+    return a.type;
+}
+static void numeric_cast(NumericParser *p, NumericValue value, GLenum target) {
+    bool convert = (numeric_float(target) && numeric_int(value.type)) ||
+                   (numeric_unsigned(target) && numeric_int(value.type) && !numeric_unsigned(value.type));
+    if (!convert || value.end <= value.begin || p->count == p->capacity)
+        return;
+    unsigned width = getGLTypeComponentCount(value.type);
+    GLenum type = numeric_float(target) ? (width > 1 ? GL_FLOAT_VEC2 + width - 2 : GL_FLOAT)
+                                        : (width > 1 ? GL_UNSIGNED_INT_VEC2 + width - 2 : GL_UNSIGNED_INT);
+    p->casts[p->count++] = (NumericCast){value.begin, value.end, type};
+}
+static int numeric_precedence(const char *token) {
+    if (!strcmp(token, "=") || !strcmp(token, "+=") || !strcmp(token, "-=") || !strcmp(token, "*=") ||
+        !strcmp(token, "/="))
+        return 1;
+    if (!strcmp(token, "?"))
+        return 2;
+    if (!strcmp(token, "||"))
+        return 3;
+    if (!strcmp(token, "&&"))
+        return 4;
+    if (!strcmp(token, "|"))
+        return 5;
+    if (!strcmp(token, "^"))
+        return 6;
+    if (!strcmp(token, "&"))
+        return 7;
+    if (!strcmp(token, "==") || !strcmp(token, "!="))
+        return 8;
+    if (!strcmp(token, "<") || !strcmp(token, ">") || !strcmp(token, "<=") || !strcmp(token, ">="))
+        return 9;
+    if (!strcmp(token, "<<") || !strcmp(token, ">>"))
+        return 10;
+    if (!strcmp(token, "+") || !strcmp(token, "-"))
+        return 11;
+    if (!strcmp(token, "*") || !strcmp(token, "/") || !strcmp(token, "%"))
+        return 12;
+    return 0;
+}
+static NumericValue numeric_expression(NumericParser *, int, unsigned);
+static NumericValue numeric_operand(NumericParser *p, unsigned depth) {
+    NumericValue value = {p->start, p->end, GL_NONE};
+    if (depth > 64 || !p->token[0])
+        return value;
+    char name[128];
+    memcpy(name, p->token, sizeof(name));
+    if (!strcmp(name, "+") || !strcmp(name, "-") || !strcmp(name, "!") || !strcmp(name, "~") ||
+        !strcmp(name, "++") || !strcmp(name, "--")) {
+        int begin = value.begin;
+        numeric_next(p);
+        value = numeric_operand(p, depth + 1);
+        value.begin = begin;
+        return value;
+    }
+    if (!strcmp(name, "(")) {
+        int begin = value.begin;
+        numeric_next(p);
+        value = numeric_expression(p, 1, depth + 1);
+        while (!strcmp(p->token, ",")) {
+            numeric_next(p);
+            value = numeric_expression(p, 1, depth + 1);
+        }
+        value.begin = begin;
+        if (!strcmp(p->token, ")")) {
+            value.end = p->end;
+            numeric_next(p);
+        }
+    } else {
+        GLenum constructor = getGLTypeAsEnum(name);
+        ShaderVariable *variable = ArrayMap_get(&p->code->variables, name);
+        if (variable) {
+            value.type = variable->type;
+            value.array = variable->arraySize > 0;
+        }
+        else if (isdigit((unsigned char)name[0]) || name[0] == '.') {
+            size_t n = strlen(name);
+            value.type =
+                name[n - 1] == 'u' || name[n - 1] == 'U' ? GL_UNSIGNED_INT
+                : (!(n > 1 && name[0] == '0' && (name[1] == 'x' || name[1] == 'X')) && strpbrk(name, ".eEfF"))
+                    ? GL_FLOAT
+                    : GL_INT;
+        }
+        numeric_next(p);
+        if (!strcmp(p->token, "(")) {
+            NumericValue arguments[16];
+            unsigned count = 0;
+            numeric_next(p);
+            while (p->token[0] && strcmp(p->token, ")")) {
+                int before = p->cursor;
+                NumericValue arg = numeric_expression(p, 1, depth + 1);
+                if (count < ARRAY_SIZE(arguments))
+                    arguments[count++] = arg;
+                if (!strcmp(p->token, ","))
+                    numeric_next(p);
+                else if (p->cursor == before)
+                    numeric_next(p);
+                else if (strcmp(p->token, ")"))
+                    break;
+            }
+            if (constructor)
+                value.type = constructor;
+            else if (!strcmp(name, "dot") || !strcmp(name, "length") || !strcmp(name, "distance"))
+                value.type = GL_FLOAT;
+            else if (!strcmp(name, "min") || !strcmp(name, "max") || !strcmp(name, "clamp") ||
+                     !strcmp(name, "mix") || !strcmp(name, "smoothstep") || !strcmp(name, "step") ||
+                     !strcmp(name, "pow") || !strcmp(name, "mod")) {
+                value.type = count ? arguments[0].type : GL_NONE;
+                for (unsigned i = 1; i < count; i++)
+                    value.type = numeric_promote(value, arguments[i]);
+                for (unsigned i = 0; i < count; i++)
+                    numeric_cast(p, arguments[i], value.type);
+            } else if (!strcmp(name, "abs") || !strcmp(name, "floor") || !strcmp(name, "ceil") ||
+                       !strcmp(name, "fract") || !strcmp(name, "normalize") || !strcmp(name, "sign"))
+                value.type = count ? arguments[0].type : GL_NONE;
+            else {
+                value.type = GL_NONE;
+                ShaderFunction *match = NULL;
+                for (int i = 0; i < p->code->functions.size; i++) {
+                    ShaderFunction *function = p->code->functions.elements[i];
+                    if (!strcmp(name, function->name) && count == (unsigned)function->paramTypes.size) {
+                        if (match) {
+                            match = NULL;
+                            break;
+                        }
+                        match = function;
+                    }
+                }
+                if (match) {
+                    value.type = match->returnType;
+                    for (unsigned j = 0; j < count; j++)
+                        numeric_cast(p, arguments[j], match->paramTypes.values[j]);
+                }
+            }
+            if (!strcmp(p->token, ")")) {
+                value.end = p->end;
+                numeric_next(p);
+            }
+        }
+    }
+    while (!strcmp(p->token, "[") || !strcmp(p->token, ".")) {
+        bool index = !strcmp(p->token, "[");
+        numeric_next(p);
+        if (index) {
+            if (value.array) value.array = false;
+            else if (numeric_float(value.type)) value.type = GL_FLOAT;
+            else if (numeric_unsigned(value.type)) value.type = GL_UNSIGNED_INT;
+            else if (numeric_int(value.type)) value.type = GL_INT;
+            numeric_expression(p, 1, depth + 1);
+            if (!strcmp(p->token, "]")) {
+                value.end = p->end;
+                numeric_next(p);
+            }
+        } else {
+            unsigned width = strlen(p->token);
+            if (width >= 1 && width <= 4) {
+                if (numeric_float(value.type))
+                    value.type = width == 1 ? GL_FLOAT : GL_FLOAT_VEC2 + width - 2;
+                else if (numeric_unsigned(value.type))
+                    value.type = width == 1 ? GL_UNSIGNED_INT : GL_UNSIGNED_INT_VEC2 + width - 2;
+                else if (numeric_int(value.type))
+                    value.type = width == 1 ? GL_INT : GL_INT_VEC2 + width - 2;
+            }
+            value.end = p->end;
+            numeric_next(p);
+        }
+    }
+    if (!strcmp(p->token, "++") || !strcmp(p->token, "--")) {
+        value.end = p->end;
+        numeric_next(p);
+    }
+    return value;
+}
+static NumericValue numeric_expression(NumericParser *p, int minimum, unsigned depth) {
+    NumericValue lhs = numeric_operand(p, depth + 1);
+    int precedence;
+    while (depth < 64 && (precedence = numeric_precedence(p->token)) >= minimum && precedence) {
+        bool conditional = precedence == 2;
+        numeric_next(p);
+        NumericValue rhs = numeric_expression(p, precedence == 1 ? 1 : precedence + 1, depth + 1);
+        if (conditional) {
+            if (strcmp(p->token, ":"))
+                break;
+            numeric_next(p);
+            NumericValue other = numeric_expression(p, 2, depth + 1);
+            GLenum result = numeric_promote(rhs, other);
+            numeric_cast(p, rhs, result);
+            numeric_cast(p, other, result);
+            lhs.type = result;
+            lhs.end = other.end;
+            continue;
+        }
+        if (precedence == 1)
+            numeric_cast(p, rhs, lhs.type);
+        else if (precedence == 8 || precedence == 9 || precedence == 11 || precedence == 12) {
+            GLenum result = numeric_promote(lhs, rhs);
+            numeric_cast(p, lhs, result);
+            numeric_cast(p, rhs, result);
+            lhs.type = precedence == 8 || precedence == 9 ? GL_BOOL : result;
+        } else if (precedence == 3 || precedence == 4)
+            lhs.type = GL_BOOL;
+        lhs.end = rhs.end;
+    }
+    return lhs;
+}
+static char *convertNumericExpressions(ShaderCode *code, char *line) {
+    if (line[0] == '#' || !line[0])
+        return line;
+    size_t size = strlen(line);
+    NumericParser parser = {.code = code, .line = line, .capacity = size + 1};
+    parser.casts = calloc(parser.capacity, sizeof(*parser.casts));
+    if (!parser.casts)
+        return line;
+    numeric_next(&parser);
+    while (parser.token[0]) {
+        int before = parser.cursor;
+        bool returns = !strcmp(parser.token, "return");
+        if (returns)
+            numeric_next(&parser);
+        NumericValue value = numeric_expression(&parser, 1, 0);
+        if (returns && code->lastFunction)
+            numeric_cast(&parser, value, code->lastFunction->returnType);
+        if (parser.cursor == before)
+            numeric_next(&parser);
+    }
+    if (parser.count) {
+        ArrayBuffer result = {0};
+        for (size_t i = 0; i <= size; i++) {
+            for (unsigned j = parser.count; j > 0; j--)
+                if (parser.casts[j - 1].end == (int)i)
+                    ArrayBuffer_put(&result, ')');
+            for (unsigned j = parser.count; j > 0; j--)
+                if (parser.casts[j - 1].begin == (int)i) {
+                    NumericCast *cast = &parser.casts[j - 1];
+                    unsigned width = getGLTypeComponentCount(cast->type);
+                    char prefix[16];
+                    if (width > 1)
+                        snprintf(prefix, sizeof(prefix), "%s%u(", numeric_float(cast->type) ? "vec" : "uvec",
+                                 width);
+                    else
+                        snprintf(prefix, sizeof(prefix), "%s(", numeric_float(cast->type) ? "float" : "uint");
+                    ArrayBuffer_putBytes(&result, prefix, strlen(prefix));
+                }
+            ArrayBuffer_put(&result, line[i]);
+        }
+        free(line);
+        line = result.buffer;
+    }
+    free(parser.casts);
+    return line;
+}
+
 static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
     int preprocessorIfCount = 0;
     FOREACH_LINE(code, size,
@@ -1291,6 +1623,7 @@ static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
                 newLine=implicitConvertFunctionParams(&shader->code,newLine);
                 if(shader->code.flags&FLAG_HAS_OPERATORS)newLine=implicitConvertIntToFloat(&shader->code,newLine);
             }
+            if(shader->code.version>=130)newLine=convertNumericExpressions(&shader->code,newLine);
             if ((shader->code.flags & FLAG_SHADER_EXTENSIONS) || strstr(newLine, sampleShadingExtension))
                 newLine = replaceShaderExtensions(newLine);
 
@@ -1366,7 +1699,7 @@ static void injectVariableDecorations(ShaderObject* shader, ShaderProgram* progr
     if (shader->type == GL_FRAGMENT_SHADER) {
         for (int i = 0; i < shader->code.variables.size; i++) {
             ShaderVariable* variable = shader->code.variables.entries[i].value;
-            if (variable->scopeId > 0 || variable->typeQualifier != TYPE_QUALIFIER_OUT)
+            if (cstartswith("gl_", variable->name) || variable->scopeId > 0 || variable->typeQualifier != TYPE_QUALIFIER_OUT)
                 continue;
             int desired =
                 variable->location >= 0 ? variable->location : fragment_binding(program, variable->name);
@@ -1376,7 +1709,7 @@ static void injectVariableDecorations(ShaderObject* shader, ShaderProgram* progr
     }
     for (int i = 0; i < shader->code.variables.size; i++) {
         ShaderVariable* variable = shader->code.variables.entries[i].value;
-        if (variable->scopeId > 0)
+        if (cstartswith("gl_", variable->name) || variable->scopeId > 0)
             continue;
 
         if (variable->typeQualifier == TYPE_QUALIFIER_NONE ||
@@ -1417,6 +1750,17 @@ static void injectVariableDecorations(ShaderObject* shader, ShaderProgram* progr
 }
 
 static void removeReservedBuiltinNames(ShaderObject* shader) {
+    /* Conservative depth declarations are optional optimization promises. ES
+       can keep ordinary depth writes when the desktop qualifier is unavailable. */
+    for (int i = 0; i < shader->code.lines.size; i++) {
+        char* line = shader->code.lines.elements[i];
+        if (strstr(line, "gl_FragDepth") && strstr(line, "layout") &&
+            (strstr(line, "depth_greater") || strstr(line, "depth_less") ||
+             strstr(line, "depth_unchanged") || strstr(line, "depth_any"))) {
+            /* Keep source indices stable for the declaration metadata. */
+            line[0] = '\0';
+        }
+    }
     const char* names[] = {"gl_Position", "gl_VertexID", "gl_InstanceID", "gl_FragCoord"};
     for (int i = 0; i < ARRAY_SIZE(names); i++) {
         ShaderVariable* variable = ArrayMap_get(&shader->code.variables, names[i]);

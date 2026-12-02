@@ -9,6 +9,7 @@
 #define COMPILE_STATUS_SUCCESS 2
 
 typedef struct ShaderFunction {
+    GLenum returnType;
     char* name;
     int lineStart;
     int lineEnd;

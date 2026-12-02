@@ -109,6 +109,37 @@ int main(int argc, char** argv) {
     source(volume,1,&volume_source,NULL);compile(volume);check_shader(volume,get_shader,shader_log);
     compile(volume);check_shader(volume,get_shader,shader_log);
     delete_shader(volume);
+    /* Desktop GLSL implicit conversions must not turn masks/indices into floats. */
+    const char* numeric_source = "#version 150\n"
+        "uniform float uTile;\n"
+        "out vec4 color;\n"
+        "float choose(float v) { if (v>0) return 0; return 1; }\n"
+        "float curve(float v) { return 2*0.5+3*v*v-4*v+5/(1.0+v); }\n"
+        "void main(){ float f=0; f=1; float g=(1+2)/* preserve integer subexpression */*f;\n"
+        "uint mask=0xFFu; uint bits=mask & (1u << 3); int i=1;\n"
+        "float values[2]; values[0]=0; values[i]=1;\n"
+        "ivec2 iv=ivec2(2,4); float elem=iv[1]; float inc=i++; float comma=(1,3);\n"
+        "if(uTile != 0 || choose(f) != 0 || curve(f) != 2.5 || g != 3.0 ||\n"
+        "bits != 8u || values[i-1] != 1.0 || elem != 4.0 || inc != 1.0 || comma != 3.0) color=vec4(1,0,0,1);\n"
+        "else color=vec4(0,1,0,1); }\n";
+    /* Conservative depth is a desktop optimization hint; retain depth writes. */
+    const char* depth_source = "#version 150\n"
+        "layout(depth_greater) out float gl_FragDepth;\n"
+        "out vec4 color;\n"
+        "void main(){gl_FragDepth=0.5; color=vec4(0,1,0,1);}\n";
+    GLuint numeric_vs=create_shader(GL_VERTEX_SHADER),numeric_fs=create_shader(GL_FRAGMENT_SHADER);
+    source(numeric_vs,1,&v330,NULL);compile(numeric_vs);check_shader(numeric_vs,get_shader,shader_log);
+    for(int pass=0;pass<2;pass++){
+        const char* text=pass?depth_source:numeric_source;
+        source(numeric_fs,1,&text,NULL);compile(numeric_fs);check_shader(numeric_fs,get_shader,shader_log);
+        GLuint p=create_program();attach(p,numeric_vs);attach(p,numeric_fs);link(p);
+        get_program(p,GL_LINK_STATUS,&ok);assert(ok);use(p);
+        draw_instanced(GL_TRIANGLES,0,3,1);
+        pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+        assert(pixel[1]>240&&pixel[0]<10&&pixel[2]<10);
+        use(0);delete_program(p);
+    }
+    delete_shader(numeric_vs);delete_shader(numeric_fs);
     gd_context_destroy(ctx); assert(gd_context_release());
     assert(gd_runtime_shutdown());
     return 0;

@@ -183,8 +183,15 @@ reuse wait and image preparation times every two seconds. These metrics describe
 the producing application and exclude physical display latency. The Gladio
 window publishes runtime engine/GPU properties consumed by X++'s existing HUD.
 The translator supplies ES precision for integer volume and cube samplers and
-casts only textureLod's LOD argument for desktop GLSL compatibility. Recompiling
+casts textureLod's LOD argument for desktop GLSL compatibility. A typed numeric
+pass adds ES casts to modern GLSL arithmetic, comparisons, assignments and
+returns while retaining integer mask, shift and index expressions. Desktop
+conservative-depth declarations are dropped while ordinary gl_FragDepth writes
+remain enabled. Recompiling
 an unchanged translated shader reuses the previous driver compile result.
+The HUD follows a tagged window that actually presents, replacing a tagged
+initialization/probe window with no frames or a source idle for at least one
+second; active sources and their children retain the same counter.
 
 ## Sources and generated code
 
