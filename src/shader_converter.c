@@ -2492,6 +2492,16 @@ void ShaderConverter_updateBoundProgram() {
     if (clientState->program) {
         ShaderProgram* program = clientState->program;
 
+        GLint secondary=program->location.attributes[SECONDARY_COLOR_ARRAY_INDEX];
+        GLint fog=program->location.attributes[FOG_COORD_ARRAY_INDEX];
+        if(secondary>=0 && !clientState->vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].state){
+            GLRenderer_disableVertexAttribute(currentRenderer,secondary);
+            glVertexAttrib4fv(secondary,currentRenderer->state.secondaryColor);
+        }
+        if(fog>=0 && !clientState->vao->attribs[FOG_COORD_ARRAY_INDEX].state){
+            GLRenderer_disableVertexAttribute(currentRenderer,fog);
+            glVertexAttrib4f(fog,currentRenderer->state.fogCoord,0,0,1);
+        }
         if (program->hasBuiltinColor && program->location.attributes[COLOR_ARRAY_INDEX] != -1) {
             GLVertexAttrib* colorAttrib = &clientState->vao->attribs[COLOR_ARRAY_INDEX];
             if (!colorAttrib->state && !colorAttrib->boundArrayBuffer) {
