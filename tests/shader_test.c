@@ -122,6 +122,14 @@ int main(int argc, char** argv) {
         "if(uTile != 0 || choose(f) != 0 || curve(f) != 2.5 || g != 3.0 ||\n"
         "bits != 8u || values[i-1] != 1.0 || elem != 4.0 || inc != 1.0 || comma != 3.0) color=vec4(1,0,0,1);\n"
         "else color=vec4(0,1,0,1); }\n";
+    /* Mixed min overloads with integer vectors and member expressions. */
+    const char* min_source="#version 150\n"
+        "struct Params { float bound; };\n"
+        "out vec4 color;\n"
+        "void main(){ Params p; p.bound=2.0; int i=3;\n"
+        "float a=min(p.bound,i); vec2 b=min(vec2(2.0,4.0),ivec2(3,3));\n"
+        "ivec2 c=min(ivec2(2,4),3); uvec2 d=min(uvec2(2u,4u),3u);\n"
+        "color=(a==2.0 && b.y==3.0 && c.y==3 && d.y==3u)?vec4(0,1,0,1):vec4(1,0,0,1); }\n";
     /* Conservative depth is a desktop optimization hint; retain depth writes. */
     const char* depth_source = "#version 150\n"
         "layout(depth_greater) out float gl_FragDepth;\n"
@@ -129,8 +137,8 @@ int main(int argc, char** argv) {
         "void main(){gl_FragDepth=0.5; color=vec4(0,1,0,1);}\n";
     GLuint numeric_vs=create_shader(GL_VERTEX_SHADER),numeric_fs=create_shader(GL_FRAGMENT_SHADER);
     source(numeric_vs,1,&v330,NULL);compile(numeric_vs);check_shader(numeric_vs,get_shader,shader_log);
-    for(int pass=0;pass<2;pass++){
-        const char* text=pass?depth_source:numeric_source;
+    for(int pass=0;pass<3;pass++){
+        const char* text=pass==2?min_source:pass?depth_source:numeric_source;
         source(numeric_fs,1,&text,NULL);compile(numeric_fs);check_shader(numeric_fs,get_shader,shader_log);
         GLuint p=create_program();attach(p,numeric_vs);attach(p,numeric_fs);link(p);
         get_program(p,GL_LINK_STATUS,&ok);assert(ok);use(p);
@@ -218,7 +226,7 @@ int main(int argc, char** argv) {
     clear(GL_COLOR_BUFFER_BIT);draw_instanced(0x0007,0,4,1);
     pixels(10,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);assert(!get_error());
     pixels(2,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[0]>240&&pixel[1]<10);
-    /* Newer GLSL stays on the conservative path and must produce the same image. */
+    /* GLSL version alone must not exclude compatible conventional arrays. */
     const char* conservative_fragment="#version 130\nout vec4 color;void main(){color=vec4(0,1,0,1);}\n";
     source(af,1,&conservative_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
     link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);

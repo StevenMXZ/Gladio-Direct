@@ -124,12 +124,15 @@ static uint8_t getGLTypeComponentCount(GLenum type) {
     switch (type) {
         case GL_FLOAT_VEC2:
         case GL_INT_VEC2:
+        case GL_UNSIGNED_INT_VEC2:
             return 2;
         case GL_FLOAT_VEC3:
         case GL_INT_VEC3:
+        case GL_UNSIGNED_INT_VEC3:
             return 3;
         case GL_FLOAT_VEC4:
         case GL_INT_VEC4:
+        case GL_UNSIGNED_INT_VEC4:
             return 4;
         default:
             return 1;
@@ -1433,6 +1436,20 @@ static NumericValue numeric_operand(NumericParser *p, unsigned depth) {
                 value.type = constructor;
             else if (!strcmp(name, "dot") || !strcmp(name, "length") || !strcmp(name, "distance"))
                 value.type = GL_FLOAT;
+            else if (count && (!strcmp(name,"texture") || !strcmp(name,"textureLod") ||
+                     !strcmp(name,"textureProj") || !strcmp(name,"textureGrad") ||
+                     !strcmp(name,"texelFetch"))) {
+                switch (arguments[0].type) {
+                    case GL_SAMPLER_2D: case GL_SAMPLER_3D: case GL_SAMPLER_CUBE:
+                    case GL_SAMPLER_2D_ARRAY: value.type=GL_FLOAT_VEC4; break;
+                    case GL_INT_SAMPLER_2D: case GL_INT_SAMPLER_3D: case GL_INT_SAMPLER_CUBE:
+                    case GL_INT_SAMPLER_2D_ARRAY: value.type=GL_INT_VEC4; break;
+                    case GL_UNSIGNED_INT_SAMPLER_2D: case GL_UNSIGNED_INT_SAMPLER_3D:
+                    case GL_UNSIGNED_INT_SAMPLER_CUBE: case GL_UNSIGNED_INT_SAMPLER_2D_ARRAY:
+                        value.type=GL_UNSIGNED_INT_VEC4; break;
+                    default: value.type=GL_NONE; break;
+                }
+            }
             else if (!strcmp(name, "min") || !strcmp(name, "max") || !strcmp(name, "clamp") ||
                      !strcmp(name, "mix") || !strcmp(name, "smoothstep") || !strcmp(name, "step") ||
                      !strcmp(name, "pow") || !strcmp(name, "mod")) {
@@ -2161,6 +2178,74 @@ void ShaderConverter_detachShader(GLuint programId, GLuint shaderId) {
     GLX_CONTEXT_UNLOCK();
 }
 
+/* Some desktop overloads allow implicit integer-to-float conversion that
+ * strict GLES compilers reject. Retry only a failed min overload, retaining
+ * native integer overloads and never replacing an application-defined min. */
+static bool retry_min_overload(ShaderObject* shader, const char* source, const char* log) {
+    if (!strstr(log,"min") || !strstr(log,"overload") ||
+        strstr(source,"gd_compat_min") || strstr(source,"#define min") ||
+        strstr(source,"#define\tmin")) return false;
+    for (int i=0;i<shader->code.functions.size;i++) {
+        ShaderFunction* f=shader->code.functions.elements[i];
+        if (!strcmp(f->name,"min")) return false;
+    }
+    /* Place wrappers after the version and precision prologue. */
+    const char* marker="precision highp int;\n";
+    const char* at=strstr(source,marker);
+    if (!at) return false;
+    at+=strlen(marker);
+    ArrayBuffer retry={0};
+    ArrayBuffer_putBytes(&retry,source,at-source);
+    static const char* scalars[]={"float","int","uint"};
+    static const char* vectors[]={"vec","ivec","uvec"};
+    char line[192];
+    for(unsigned k=0;k<3;k++) {
+        const char* s=scalars[k];
+        snprintf(line,sizeof(line),"%s gd_compat_min(%s a,%s b){return min(a,b);}\n",s,s,s);
+        ArrayBuffer_putBytes(&retry,line,strlen(line));
+        for(unsigned n=2;n<=4;n++) {
+            char v[12];snprintf(v,sizeof(v),"%s%u",vectors[k],n);
+            snprintf(line,sizeof(line),"%s gd_compat_min(%s a,%s b){return min(a,b);}\n"
+                "%s gd_compat_min(%s a,%s b){return min(a,b);}\n",v,v,v,v,v,s);
+            ArrayBuffer_putBytes(&retry,line,strlen(line));
+        }
+    }
+    for(unsigned k=1;k<3;k++) {
+        const char* s=scalars[k];
+        snprintf(line,sizeof(line),"float gd_compat_min(float a,%s b){return min(a,float(b));}\n"
+            "float gd_compat_min(%s a,float b){return min(float(a),b);}\n",s,s);
+        ArrayBuffer_putBytes(&retry,line,strlen(line));
+        for(unsigned n=2;n<=4;n++) {
+            char v[12],i[12];snprintf(v,sizeof(v),"vec%u",n);snprintf(i,sizeof(i),"%s%u",vectors[k],n);
+            snprintf(line,sizeof(line),"%s gd_compat_min(%s a,%s b){return min(a,float(b));}\n",v,v,s);
+            ArrayBuffer_putBytes(&retry,line,strlen(line));
+            snprintf(line,sizeof(line),"%s gd_compat_min(%s a,float b){return min(%s(a),b);}\n",v,i,v);
+            ArrayBuffer_putBytes(&retry,line,strlen(line));
+            snprintf(line,sizeof(line),"%s gd_compat_min(%s a,%s b){return min(a,%s(b));}\n",v,v,i,v);
+            ArrayBuffer_putBytes(&retry,line,strlen(line));
+            snprintf(line,sizeof(line),"%s gd_compat_min(%s a,%s b){return min(%s(a),b);}\n",v,i,v,v);
+            ArrayBuffer_putBytes(&retry,line,strlen(line));
+        }
+    }
+    const char* define="#define min gd_compat_min\n";
+    ArrayBuffer_putBytes(&retry,define,strlen(define));
+    ArrayBuffer_putBytes(&retry,at,strlen(at)+1);
+    const GLchar* text=retry.buffer;
+    glShaderSource(shader->id,1,&text,NULL);
+    uint64_t start=gd_profile_start(&currentRenderer->profile);
+    glCompileShader(shader->id);
+    gd_profile_end(&currentRenderer->profile,GD_COMPILE,start,strlen(text));
+    GLint ok=0;glGetShaderiv(shader->id,GL_COMPILE_STATUS,&ok);
+    if(ok)println("gladio: shader %u recovered mixed min overload",shader->id);
+    else {
+        /* Restore the original diagnostic and failed compile state. */
+        glShaderSource(shader->id,1,&source,NULL);
+        glCompileShader(shader->id);
+    }
+    ArrayBuffer_free(&retry);
+    return ok!=0;
+}
+
 static void compileShaderObject(ShaderProgram* program, ShaderObject* shader) {
     ArrayBuffer shaderSource = {0};
     ShaderConverter_getShaderSource(shader, &shaderSource);
@@ -2181,13 +2266,44 @@ static void compileShaderObject(ShaderProgram* program, ShaderObject* shader) {
     gd_profile_end(&currentRenderer->profile,GD_COMPILE,profile,strlen(shaderSource.buffer));
     GLint compileStatus;
     glGetShaderiv(shader->id, GL_COMPILE_STATUS, &compileStatus);
-    shader->compileStatus = compileStatus ? COMPILE_STATUS_SUCCESS : COMPILE_STATUS_ERROR;
     if (!compileStatus) {
         char log[2048] = {0};
         glGetShaderInfoLog(shader->id, sizeof(log), NULL, log);
-        println("gladio: shader %u compile failed: %s", shader->id, log);
-        if (getenv("GLADIO_SHADER_DEBUG")) println("gladio: translated shader %u:\n%s", shader->id, shaderSource.buffer);
+        compileStatus=retry_min_overload(shader,shaderSource.buffer,log);
+        if (!compileStatus) {
+            println("gladio: shader %u compile failed: %s", shader->id, log);
+            if (getenv("GLADIO_SHADER_DEBUG")) println("gladio: translated shader %u:\n%s", shader->id, shaderSource.buffer);
+            else {
+                /* Bounded context around compiler-reported line numbers. */
+                const char* p=log;
+                unsigned printed=0;
+                while (*p && printed<8) {
+                    const char* colon=strchr(p,':');
+                    if(!colon)break;
+                    char* end;
+                    long file=strtol(colon+1,&end,10);
+                    if(end!=colon+1&&*end==':'&&file==0) {
+                        const char* begin=end+1;
+                        long number=strtol(begin,&end,10);
+                        if(end!=begin&&number>0&&number<100000) {
+                            const char* line=shaderSource.buffer;
+                            for(long n=1;n<number&&line;n++) {
+                                line=strchr(line,'\n');if(line)++line;
+                            }
+                            if(line) {
+                                const char* stop=strchr(line,'\n');
+                                int length=(int)(stop?stop-line:strlen(line));
+                                println("gladio: shader %u line %ld: %.*s",shader->id,number,MIN(length,400),line);
+                                ++printed;
+                            }
+                        }
+                    }
+                    p=colon+1;
+                }
+            }
+        }
     }
+    shader->compileStatus = compileStatus ? COMPILE_STATUS_SUCCESS : COMPILE_STATUS_ERROR;
     ArrayBuffer_free(&shaderSource);
 
 #if IS_DEBUG_ENABLED(DEBUG_MODE_SHADER_INFO)
@@ -2326,10 +2442,22 @@ static void linkShaderProgram(ShaderProgram* program) {
     unsigned known=0;
     for(unsigned i=0;i<GENERIC_VERTEX_ARRAY_INDEX;i++)if(program->location.attributes[i]>=0)++known;
     program->conventionalFast=active>0&&(unsigned)active==known&&program->location.attributes[POSITION_ARRAY_INDEX]>=0;
+    const char* rejection=program->conventionalFast?"none":"attributes";
     for(int i=0;i<program->attachedShaders.size;i++){
         ShaderObject* shader=program->attachedShaders.elements[i];
-        const char* source=shader->compiledSource?shader->compiledSource:"";
-        if(shader->code.version>120||strstr(source,"gl_VertexID")||strstr(source,"flat"))program->conventionalFast=false;
+        if(shader->type!=GL_VERTEX_SHADER&&shader->type!=GL_FRAGMENT_SHADER) {
+            program->conventionalFast=false;rejection="stage";continue;
+        }
+        NumericParser lexer={.line=shader->compiledSource?shader->compiledSource:""};
+        numeric_next(&lexer);
+        while(lexer.token[0]) {
+            if(!strcmp(lexer.token,"gl_VertexID")||!strcmp(lexer.token,"gl_PrimitiveID")||
+               !strcmp(lexer.token,"flat")||!strcmp(lexer.token,"gl_BaseVertex")||
+               !strcmp(lexer.token,"gl_BaseInstance")||!strcmp(lexer.token,"gl_DrawID")) {
+                program->conventionalFast=false;rejection="topology";break;
+            }
+            numeric_next(&lexer);
+        }
     }
     program->location.alphaTest = glGetUniformLocation(program->id, "gd_AlphaTest");
     if (hasBuiltinUniforms) {
@@ -2352,8 +2480,8 @@ static void linkShaderProgram(ShaderProgram* program) {
             break;
         }
     }
-    if(currentRenderer->profile.enabled)println("GladioProgram id=%u active_attributes=%d conventional_attributes=%u direct_conventional=%d mvp_location=%d",
-        program->id,active,known,program->conventionalFast,program->location.modelViewProjectionMatrix);
+    if(currentRenderer->profile.enabled)println("GladioProgram id=%u active_attributes=%d conventional_attributes=%u direct_conventional=%d mvp_location=%d reject=%s",
+        program->id,active,known,program->conventionalFast,program->location.modelViewProjectionMatrix,rejection);
 }
 
 void ShaderConverter_linkProgram(GLuint programId) {
