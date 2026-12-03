@@ -169,6 +169,38 @@ int main(int argc, char **argv) {
         }
         assert(!error());
     }
+    /* Force a persistent page/ring wrap on real GLES, with no pointer
+       changes between draws. The payload must be snapshotted at draw time. */
+    if (getenv("GLADIO_TEST_PERSISTENT_WRAP")) {
+        struct PaddedVertex {
+            GLfloat pos[2];
+            unsigned char rgba[4];
+            unsigned char padding[1012];
+        } padded[3] = {
+            {.pos={-1,-1}}, {.pos={3,-1}}, {.pos={-1,3}}
+        };
+        void (*disable_client)(GLenum)=dlsym(lib,"glDisableClientState");
+        assert(disable_client);
+        for(unsigned unit=0;unit<2;unit++) {
+            client(GL_TEXTURE0+unit);
+            disable_client(0x8078);
+        }
+        vertex(2,GL_FLOAT,sizeof(padded[0]),padded[0].pos);
+        color(4,GL_UNSIGNED_BYTE,sizeof(padded[0]),padded[0].rgba);
+        for(unsigned i=0;i<650;i++) {
+            for(unsigned j=0;j<3;j++) {
+                padded[j].rgba[0]=(i&1)?255:0;
+                padded[j].rgba[1]=(i&1)?0:255;
+                padded[j].rgba[2]=0;
+                padded[j].rgba[3]=255;
+            }
+            draw(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,simple);
+            if(i%79==0 || i==649) {
+                pixel(read,(i&1)?255:0,(i&1)?0:255,0,255);
+                assert(!error());
+            }
+        }
+    }
     free(v);
     gd_context_destroy(ctx);
     assert(gd_context_release());

@@ -22,6 +22,7 @@ typedef struct GDRenderProfile {
     bool enabled;
     GDMetric metric[GD_METRICS];
     uint64_t reject[GD_REASONS], orphans, driverErrors, mappedUploads, mapFailures;
+    uint64_t persistentUploads, persistentStores, persistentBusy, persistentFailures, persistentPages;
 } GDRenderProfile;
 static inline uint64_t gd_profile_now(void) {
     struct timespec t;
