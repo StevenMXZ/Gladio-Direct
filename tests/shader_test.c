@@ -1,5 +1,6 @@
 #include "direct.h"
 #include <GLES3/gl32.h>
+#include <GLES2/gl2ext.h>
 #include <assert.h>
 #include <dlfcn.h>
 #include <stdio.h>
@@ -319,6 +320,20 @@ int main(int argc, char** argv) {
     for(int i=1;i<4;i++){tints[i*4+1]=0;tints[i*4+2]=1;}
     clear(GL_COLOR_BUFFER_BIT);draw_restart(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,(const void*)sizeof(GLushort));
     pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[2]>240&&pixel[0]<10);assert(!get_error());
+    /* A sparse but valid range must never require reading a GPU-only EBO.
+       Its immutable storage intentionally omits MAP_READ. */
+    LOAD(PFNGLBUFFERSTORAGEEXTPROC,storage,"glBufferStorage");
+    const GLfloat wide_positions[64]={0,0,-1,-1,3,-1,-1,3};
+    GLfloat wide_tints[128]={0};
+    for(int i=0;i<32;i++) {wide_tints[i*4+1]=1;wide_tints[i*4+3]=1;}
+    bind_buffer(GL_ARRAY_BUFFER,ab);buffer_data(GL_ARRAY_BUFFER,sizeof(wide_positions),wide_positions,GL_STATIC_DRAW);
+    legacy_pointer(2,GL_FLOAT,0,0);
+    bind_buffer(GL_ARRAY_BUFFER,0);attrib_pointer(tint,4,GL_FLOAT,GL_FALSE,0,wide_tints);
+    GLuint immutable_indices;gen_buffers(1,&immutable_indices);
+    bind_buffer(GL_ELEMENT_ARRAY_BUFFER,immutable_indices);
+    storage(GL_ELEMENT_ARRAY_BUFFER,sizeof(original_indices),original_indices,0);assert(!get_error());
+    clear(GL_COLOR_BUFFER_BIT);draw_range(GL_TRIANGLES,0,31,3,GL_UNSIGNED_SHORT,(const void*)sizeof(GLushort));
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);assert(!get_error());
     disable_generic(tint);
     use(0);delete_program(ap);delete_shader(av);delete_shader(af);
     gd_context_destroy(ctx); assert(gd_context_release());

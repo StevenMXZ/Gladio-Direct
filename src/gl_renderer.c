@@ -325,7 +325,7 @@ void GLRenderer_profileReport(GLRenderer *r) {
     GDRenderProfile *p = &r->profile;
     if (!p->enabled)
         return;
-    const char *names[] = {"fast", "fallback", "modern", "stream", "upload", "compile", "link", "finish", "framebuffer_bind", "framebuffer_blit", "readback"};
+    const char *names[] = {"fast", "fallback", "modern", "stream", "upload", "compile", "link", "finish", "framebuffer_bind", "framebuffer_blit", "readback", "index_scan"};
     for (unsigned i = 0; i < GD_METRICS; i++) {
         GDMetric *m = &p->metric[i];
         if (!m->calls)
@@ -724,8 +724,11 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             extent = 0;
             if (client) {
                 uint32_t low=rangeStart, high=rangeEnd;
-                if (rangeEnd==UINT32_MAX || rangeStart>rangeEnd ||
-                    (uint64_t)rangeEnd-rangeStart+1>(uint64_t)count*4) {
+                /* A valid DrawRangeElements range is an API guarantee, not a
+                   density heuristic. Mapping an immutable GPU-only EBO here
+                   can be both synchronizing and illegal without MAP_READ. */
+                if (rangeEnd==UINT32_MAX || rangeStart>rangeEnd) {
+                    uint64_t scanStart=gd_profile_start(&r->profile);
                     GLint previous=0;
                     glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&previous);
                     glBindBuffer(GL_COPY_READ_BUFFER,ebo->id);
@@ -742,6 +745,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
                     }
                     bool ok=mapped&&glUnmapBuffer(GL_COPY_READ_BUFFER);
                     glBindBuffer(GL_COPY_READ_BUFFER,previous);
+                    gd_profile_end(&r->profile,GD_INDEX_SCAN,scanStart,indexBytes);
                     if(!ok)return reject_legacy(r,GD_INDICES);
                 }
                 if(low>INT_MAX||high>INT_MAX||high<low)

@@ -2460,7 +2460,36 @@ static void linkShaderProgram(ShaderProgram* program) {
     glLinkProgram(program->id);
     gd_profile_end(&currentRenderer->profile,GD_LINK,profile,0);
     GLint linked;glGetProgramiv(program->id,GL_LINK_STATUS,&linked);
-    if(!linked){char log[2048]={0};glGetProgramInfoLog(program->id,sizeof(log),NULL,log);println("gladio: program %u link failed: %s",program->id,log);return;}
+    if(!linked) {
+        char log[2048]={0};glGetProgramInfoLog(program->id,sizeof(log),NULL,log);
+        println("gladio: program %u link failed: %s",program->id,log);
+        if(currentRenderer->profile.enabled) {
+            GLint outputs=0,inputs=0;
+            glGetIntegerv(GL_MAX_VERTEX_OUTPUT_COMPONENTS,&outputs);
+            glGetIntegerv(GL_MAX_FRAGMENT_INPUT_COMPONENTS,&inputs);
+            println("GladioLinkFailure program=%u vertex_output_limit=%d fragment_input_limit=%d attachments=%d",
+                program->id,outputs,inputs,program->attachedShaders.size);
+            for(int i=0;i<program->attachedShaders.size;i++) {
+                ShaderObject* shader=program->attachedShaders.elements[i];
+                GLint compiled=0;glGetShaderiv(shader->id,GL_COMPILE_STATUS,&compiled);
+                println("GladioLinkShader program=%u shader=%u stage=0x%x compiled=%d flags=0x%x",
+                    program->id,shader->id,shader->type,compiled,shader->code.flags);
+                /* Preserve bounded translated sources when a driver returns
+                   an empty link log. Emit only on failure with profiling on. */
+                if(!log[0] && shader->nativeSource) {
+                    const char* line=shader->nativeSource;
+                    for(unsigned number=1;*line&&number<=160;number++) {
+                        const char* end=strchr(line,'\n');
+                        size_t length=end?(size_t)(end-line):strlen(line);
+                        println("GladioLinkSource shader=%u line=%u: %.*s",shader->id,number,(int)MIN(length,320),line);
+                        if(!end)break;
+                        line=end+1;
+                    }
+                }
+            }
+        }
+        return;
+    }
     program->hasBuiltinUniforms=false;program->hasBuiltinColor=false;
     program->directUnsafe=false;
     /* Coordinate-dependent fragment inputs and derivatives need additional
