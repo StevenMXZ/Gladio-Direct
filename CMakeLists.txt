@@ -53,6 +53,9 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
             add_test(NAME ${name} COMMAND ${source}_test $<TARGET_FILE:GL>)
             set_tests_properties(${name} PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
         endforeach()
+        add_test(NAME legacy_stream_batched COMMAND legacy_test $<TARGET_FILE:GL>)
+        set_tests_properties(legacy_stream_batched PROPERTIES ENVIRONMENT
+            "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_BATCH_SMALL=1")
         add_test(NAME legacy_stream_append COMMAND legacy_test $<TARGET_FILE:GL>)
         set_tests_properties(legacy_stream_append PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_LEGACY_STREAM=1")
