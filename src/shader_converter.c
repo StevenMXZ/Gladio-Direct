@@ -2418,6 +2418,19 @@ static void linkShaderProgram(ShaderProgram* program) {
     GLint linked;glGetProgramiv(program->id,GL_LINK_STATUS,&linked);
     if(!linked){char log[2048]={0};glGetProgramInfoLog(program->id,sizeof(log),NULL,log);println("gladio: program %u link failed: %s",program->id,log);return;}
     program->hasBuiltinUniforms=false;program->hasBuiltinColor=false;
+    program->directUnsafe=false;
+    /* Coordinate-dependent fragment inputs and derivatives need additional
+       shader translation. Keep the conventional path for these programs. */
+    for(int i=0;i<program->attachedShaders.size;i++){
+        ShaderObject* shader=program->attachedShaders.elements[i];
+        const char* source=shader->compiledSource?shader->compiledSource:"";
+        const char* original=shader->source?shader->source:"";
+        const char* names[]={"gl_FragCoord","gl_PointCoord","dFdy","fwidth","interpolateAtOffset",
+                            "interpolateAtSample","gl_SamplePosition","##"};
+        if(shader->type!=GL_VERTEX_SHADER&&shader->type!=GL_FRAGMENT_SHADER)program->directUnsafe=true;
+        for(unsigned j=0;j<ARRAY_SIZE(names);j++)
+            if(strstr(source,names[j])||strstr(original,names[j]))program->directUnsafe=true;
+    }
     memset(&program->location,0xff,sizeof(program->location));
 
 #if IS_DEBUG_ENABLED(DEBUG_MODE_SHADER_INFO)

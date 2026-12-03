@@ -139,6 +139,7 @@ typedef struct GLState {
 
 typedef struct GDHostExtensions {
     PFNGLBUFFERSTORAGEEXTPROC bufferStorage;
+    void (*clipControl)(GLenum,GLenum);
     PFNGLBEGINQUERYEXTPROC beginQuery;
     PFNGLENDQUERYEXTPROC endQuery;
     PFNGLGETQUERYIVEXTPROC getQuery;
@@ -179,6 +180,7 @@ typedef struct GLRenderer {
     char* extensions;
     bool defaultBlitPending;
     bool drawFront,doubleBuffered;
+    int clipHeight; /* zero for ordinary lower-left draw targets */
     short displaySize[2];
     GLuint displayBuffer;
     GLuint legacyFastVAO;

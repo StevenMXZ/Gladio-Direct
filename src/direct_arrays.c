@@ -401,6 +401,9 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
     if(!gd_api_state_change())return;
     if(first<0||count<0||instances<0||mode>GL_POLYGON){gd_api_error(GL_INVALID_VALUE);return;}
     if(!count||!instances)return;
+    if(currentRenderer->clipHeight&&(mode==GL_POINTS||
+       (currentRenderer->clientState.program&&currentRenderer->clientState.program->directUnsafe)||
+       ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB)||ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB))&&!gd_glx_require_unflipped("shader-coordinates"))return;
     if(type&&type!=GL_UNSIGNED_BYTE&&type!=GL_UNSIGNED_SHORT&&type!=GL_UNSIGNED_INT){gd_api_error(GL_INVALID_ENUM);return;}
     if(!GLRenderer_shouldDraw(currentRenderer))return;
     if(processRestart&&type&&(currentRenderer->state.primitiveRestart||currentRenderer->state.primitiveRestartFixed)){
