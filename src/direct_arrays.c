@@ -500,6 +500,14 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
         GLRenderer_profileError(currentRenderer,"legacy-fallback");return;
     }
     if(!currentRenderer->clientState.program&&!ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB))return;
+    /* Share packed interleaved uploads and native attribute-state caching with
+       conventional draws. Inputs still come exclusively from generic arrays. */
+    if(instances==1&&!basevertex&&currentRenderer->clientState.program&&
+       currentRenderer->clientState.program->genericFast&&
+       GLRenderer_drawLegacyFast(currentRenderer,mode,first,count,type,indices,rangeStart,rangeEnd)) {
+        gd_profile_end(&currentRenderer->profile,GD_MODERN,profile,0);
+        GLRenderer_profileError(currentRenderer,"generic-packed");return;
+    }
     bool client_generic=false;
     for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++){GLVertexAttrib* a=attribute(GENERIC_VERTEX_ARRAY_INDEX+i);if(a->state&&!a->boundArrayBuffer)client_generic=true;}
     uint64_t extent=(uint64_t)first+count;

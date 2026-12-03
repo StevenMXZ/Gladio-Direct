@@ -2569,37 +2569,39 @@ static void linkShaderProgram(ShaderProgram* program) {
         }
     }
     program->genericFastMask=0;
+    program->genericInputMask=0;
     program->flatAttributes=false;
     program->conventionalFast=active>0&&program->location.attributes[POSITION_ARRAY_INDEX]>=0;
-    if(program->conventionalFast && (unsigned)active!=known) {
-        GLint maxName=0;glGetProgramiv(program->id,GL_ACTIVE_ATTRIBUTE_MAX_LENGTH,&maxName);
-        char* name=maxName>0?malloc((size_t)maxName):NULL;
-        unsigned resolved=0;
-        if(!name)program->conventionalFast=false;
-        for(GLint i=0;name&&i<active;i++) {
-            GLint size=0;GLenum type=0;
-            glGetActiveAttrib(program->id,i,maxName,NULL,&size,&type,name);
-            GLint loc=glGetAttribLocation(program->id,name);
-            if(loc>=0&&loc<32&&(conventionalMask&(1u<<loc)))continue;
-            bool vector=type==GL_FLOAT||type==GL_FLOAT_VEC2||type==GL_FLOAT_VEC3||type==GL_FLOAT_VEC4||
-                type==GL_INT||type==GL_INT_VEC2||type==GL_INT_VEC3||type==GL_INT_VEC4||
-                type==GL_UNSIGNED_INT||type==GL_UNSIGNED_INT_VEC2||type==GL_UNSIGNED_INT_VEC3||type==GL_UNSIGNED_INT_VEC4;
-            if(loc<0||loc>=MAX_GENERIC_VERTEX_ATTRIBS||size!=1||!vector||
-               (program->genericFastMask&(1u<<loc))) {
-                program->conventionalFast=false;
-                break;
-            }
+    program->genericFast=active>0;
+    GLint maxName=0;glGetProgramiv(program->id,GL_ACTIVE_ATTRIBUTE_MAX_LENGTH,&maxName);
+    char* name=maxName>0?malloc((size_t)maxName):NULL;
+    unsigned resolved=0;
+    if(!name)program->conventionalFast=program->genericFast=false;
+    for(GLint i=0;name&&i<active;i++) {
+        GLint size=0;GLenum type=0;
+        glGetActiveAttrib(program->id,i,maxName,NULL,&size,&type,name);
+        GLint loc=glGetAttribLocation(program->id,name);
+        bool vector=type==GL_FLOAT||type==GL_FLOAT_VEC2||type==GL_FLOAT_VEC3||type==GL_FLOAT_VEC4||
+            type==GL_INT||type==GL_INT_VEC2||type==GL_INT_VEC3||type==GL_INT_VEC4||
+            type==GL_UNSIGNED_INT||type==GL_UNSIGNED_INT_VEC2||type==GL_UNSIGNED_INT_VEC3||type==GL_UNSIGNED_INT_VEC4;
+        if(loc<0||loc>=MAX_GENERIC_VERTEX_ATTRIBS||size!=1||!vector||
+           (program->genericInputMask&(1u<<loc))) {
+            program->conventionalFast=program->genericFast=false;
+            break;
+        }
+        program->genericInputMask|=1u<<loc;
+        if(!(conventionalMask&(1u<<loc))) {
             program->genericFastMask|=1u<<loc;
             ++resolved;
         }
-        free(name);
-        if(known+resolved!=(unsigned)active)program->conventionalFast=false;
     }
+    free(name);
+    if(known+resolved!=(unsigned)active)program->conventionalFast=false;
     const char* rejection=program->conventionalFast?"none":"attributes";
     for(int i=0;i<program->attachedShaders.size;i++){
         ShaderObject* shader=program->attachedShaders.elements[i];
         if(shader->type!=GL_VERTEX_SHADER&&shader->type!=GL_FRAGMENT_SHADER) {
-            program->conventionalFast=false;rejection="stage";continue;
+            program->conventionalFast=program->genericFast=false;rejection="stage";continue;
         }
         NumericParser lexer={.line=shader->compiledSource?shader->compiledSource:""};
         numeric_next(&lexer);
@@ -2609,7 +2611,7 @@ static void linkShaderProgram(ShaderProgram* program) {
                !strcmp(lexer.token,"flat")||!strcmp(lexer.token,"gl_BaseVertex")||
                !strcmp(lexer.token,"gl_BaseInstance")||!strcmp(lexer.token,"gl_DrawID")||
                (lexer.token[0]=='#' && lexer.line[lexer.end]=='#')) {
-                program->conventionalFast=false;rejection="topology";
+                program->conventionalFast=program->genericFast=false;rejection="topology";
             }
             numeric_next(&lexer);
         }

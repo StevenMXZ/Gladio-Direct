@@ -634,7 +634,9 @@ static bool bind_quad_indices(GLRenderer *r, unsigned count) {
 bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei count, GLenum type,
                                const void *indices, GLuint rangeStart, GLuint rangeEnd) {
     GLClientState *s = &r->clientState;
-    if ((s->program&&!s->program->conventionalFast) || ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
+    bool genericOnly=s->program && (!s->vao->attribs[POSITION_ARRAY_INDEX].state ||
+                                    !s->program->hasBuiltinAttributes);
+    if ((s->program&&!(genericOnly?s->program->genericFast:s->program->conventionalFast)) || ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
         ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB))
         return reject_legacy(r, GD_PROGRAM);
     if (r->state.polygonMode != GL_FILL)
@@ -660,7 +662,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     if (!quads && mode > GL_TRIANGLE_FAN)
         return reject_legacy(r, GD_LAYOUT);
     GLVertexAttrib *arrays = s->vao->attribs;
-    if (!arrays[POSITION_ARRAY_INDEX].state)
+    if (!genericOnly && !arrays[POSITION_ARRAY_INDEX].state)
         return reject_legacy(r, GD_LAYOUT);
     uint8_t textures = 0;
     for (unsigned i = 0; i < MAX_TEXTURES; i++)
@@ -682,8 +684,9 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     if(s->program){
         GLRenderer_bindProgram(r,s->program->id);
         ShaderConverter_updateBoundProgram();
-        memcpy(locations,s->program->location.attributes,GENERIC_VERTEX_ARRAY_INDEX*sizeof(GLint));
-        uint32_t mask=s->program->genericFastMask;
+        if(!genericOnly)
+            memcpy(locations,s->program->location.attributes,GENERIC_VERTEX_ARRAY_INDEX*sizeof(GLint));
+        uint32_t mask=genericOnly?s->program->genericInputMask:s->program->genericFastMask;
         if(mask)numArrays=VERTEX_ATTRIB_COUNT;
         for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++)
             if(mask&(1u<<i))locations[GENERIC_VERTEX_ARRAY_INDEX+i]=(GLint)i;

@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <dlfcn.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 #define LOAD(type, var, name) type var = (type)dlsym(library,name); assert(var)
 static void check_shader(GLuint id, PFNGLGETSHADERIVPROC get, PFNGLGETSHADERINFOLOGPROC log) {
@@ -335,6 +336,32 @@ int main(int argc, char** argv) {
     clear(GL_COLOR_BUFFER_BIT);draw_range(GL_TRIANGLES,0,31,3,GL_UNSIGNED_SHORT,(const void*)sizeof(GLushort));
     pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);assert(!get_error());
     disable_generic(tint);
+    /* Generic-only interleaved attributes share one packed upload without
+       borrowing a stale conventional vertex array or converting integer colors. */
+    const char* packed_vertex="#version 330\nlayout(location=0) in vec2 pos;\nlayout(location=3) in uvec4 rgba;\nout vec4 c;\nvoid main(){gl_Position=vec4(pos,0,1);c=vec4(rgba)/255.0;}\n";
+    const char* packed_fragment="#version 330\nin vec4 c;\nout vec4 color;\nvoid main(){color=c;}\n";
+    source(av,1,&packed_vertex,NULL);compile(av);check_shader(av,get_shader,shader_log);
+    source(af,1,&packed_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
+    link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
+    LOAD(PFNGLVERTEXATTRIBIPOINTERPROC,integer_pointer,"glVertexAttribIPointer");
+    LOAD(PFNGLVERTEXATTRIBI4UIPROC,integer_constant,"glVertexAttribI4ui");
+    struct PackedInput {GLfloat pos[2];GLubyte color[4];} packed[16]={
+        {{0,0},{0,0,0,255}},{{-1,-1},{64,128,255,255}},
+        {{3,-1},{64,128,255,255}},{{-1,3},{64,128,255,255}}
+    };
+    bind_buffer(GL_ARRAY_BUFFER,0);bind_buffer(GL_ELEMENT_ARRAY_BUFFER,0);
+    attrib_pointer(0,2,GL_FLOAT,GL_FALSE,sizeof(packed[0]),packed[0].pos);enable_attrib(0);
+    integer_pointer(3,4,GL_UNSIGNED_BYTE,sizeof(packed[0]),packed[0].color);enable_attrib(3);
+    clear(GL_COLOR_BUFFER_BIT);draw_instanced(GL_TRIANGLES,1,3,1);
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+    assert(pixel[0]>=63&&pixel[0]<=65&&pixel[1]>=127&&pixel[1]<=129&&pixel[2]==255);assert(!get_error());
+    for(int i=1;i<4;i++){packed[i].color[0]=0;packed[i].color[1]=255;packed[i].color[2]=0;}
+    bind_buffer(GL_ELEMENT_ARRAY_BUFFER,immutable_indices);
+    clear(GL_COLOR_BUFFER_BIT);draw_range(GL_TRIANGLES,0,15,3,GL_UNSIGNED_SHORT,(const void*)sizeof(GLushort));
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>250&&pixel[0]==0&&pixel[2]==0);assert(!get_error());
+    disable_generic(3);integer_constant(3,255,0,255,255);
+    clear(GL_COLOR_BUFFER_BIT);draw_range(GL_TRIANGLES,0,15,3,GL_UNSIGNED_SHORT,(const void*)sizeof(GLushort));
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[0]==255&&pixel[1]==0&&pixel[2]==255);assert(!get_error());
     use(0);delete_program(ap);delete_shader(av);delete_shader(af);
     gd_context_destroy(ctx); assert(gd_context_release());
     assert(gd_runtime_shutdown());
