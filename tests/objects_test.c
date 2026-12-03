@@ -22,6 +22,21 @@ int main(int argc,char** argv){
     void (*get_buffer)(GLenum,GLintptr,GLsizeiptr,void*)=dlsym(gl,"glGetBufferSubData");
     void (*get_tex)(GLenum,GLint,GLenum,GLenum,void*)=dlsym(gl,"glGetTexImage");
     GDContext* ctx=gd_context_create(32,32,NULL);assert(ctx&&gd_context_make_current(ctx));viewport(0,0,32,32);
+    /* WineD3D's PBO check uses BGRA packed 8888 reversed for both upload
+       and readback. Compare every component, including non-opaque alpha. */
+    GLuint probeTexture, probePbo;
+    gen_texture(1,&probeTexture);bind_texture(GL_TEXTURE_2D,probeTexture);
+    parameter(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,0);
+    const GLuint pattern[4]={0x12345678,0x80ff00aa,0x4000ff55,0xffabcdef};
+    image(GL_TEXTURE_2D,0,GL_RGBA8,2,2,0,0x80e1,0x8367,NULL);
+    gen_buffer(1,&probePbo);bind_buffer(GL_PIXEL_UNPACK_BUFFER,probePbo);
+    buffer_data(GL_PIXEL_UNPACK_BUFFER,sizeof(pattern),pattern,GL_STREAM_DRAW);
+    LOAD(PFNGLTEXSUBIMAGE2DPROC,sub_image,"glTexSubImage2D");
+    sub_image(GL_TEXTURE_2D,0,0,0,2,2,0x80e1,0x8367,NULL);
+    bind_buffer(GL_PIXEL_UNPACK_BUFFER,0);
+    GLuint check[4]={0};get_tex(GL_TEXTURE_2D,0,0x80e1,0x8367,check);
+    assert(!error()&&!memcmp(check,pattern,sizeof(check)));
+    delete_textures(1,&probeTexture);delete_buffers(1,&probePbo);
     GLfloat vertices[]={-1,-1,1,-1,0,1};
     enable_client(0x8074);vertex_pointer(2,GL_FLOAT,0,vertices);color3(1,0,0);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);
     GLfloat offset_vertices[]={99,99,99,99,-1,-1,1,-1,0,1};

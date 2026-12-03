@@ -293,14 +293,6 @@ static bool prepare_upload(GLsizei w, GLsizei h, GLint* internal, GLenum* format
                            const void* pixels, GLint saved[5], void** staging) {
     if (*format != GL_BGR && *format != GL_BGRA)
         return true;
-    if (*format == GL_BGRA && currentRenderer->hostBGRA &&
-        (*type == GL_UNSIGNED_BYTE || *type == GL_UNSIGNED_INT_8_8_8_8_REV) &&
-        (!internal || *internal == GL_RGBA || *internal == GL_RGBA8)) {
-        if (internal)
-            *internal = GL_BGRA;
-        *type = GL_UNSIGNED_BYTE;
-        return true;
-    }
     return convert_bgr(w, h, format, type, pixels, saved, staging);
 }
 API(void, glTexImage2D,

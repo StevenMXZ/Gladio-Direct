@@ -54,6 +54,12 @@ API(void,glReadPixels,(GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum 
     if(!gd_api_state_change())return;
     if(w<0||h<0){gd_api_error(GL_INVALID_VALUE);return;}if(!w||!h)return;
     if(gd_context_direct_height(GL_READ_FRAMEBUFFER)&&!gd_glx_require_unflipped("read-pixels"))return;
+    /* On little-endian Android, reversed 8888 has the same byte layout as
+       UNSIGNED_BYTE. GLES does not accept the desktop packed readback enum. */
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    if ((format == GL_BGRA || format == GL_RGBA) && type == GL_UNSIGNED_INT_8_8_8_8_REV)
+        type = GL_UNSIGNED_BYTE;
+#endif
     int components=0;
     switch(format){case GL_BGRA:components=4;break;case GL_RGB:case GL_BGR:components=3;break;
         case GL_RED:case GL_GREEN:case GL_BLUE:case GL_ALPHA:case GL_LUMINANCE:components=1;break;

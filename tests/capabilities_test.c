@@ -54,6 +54,14 @@ int main(int argc, char** argv) {
     clamp_color(0x891c,GL_FALSE);get_integer(0x891c,&clamp_value);assert(clamp_value==GL_FALSE);
     clamp_color(0x891c,0x891d);assert(!error());
 
+    /* GLES sample-count queries use renderbuffer storage. Desktop multisample
+       texture targets expose the same format's supported sample counts. */
+    LOAD(PFNGLGETINTERNALFORMATIVPROC, internal_format, "glGetInternalformativ");
+    GLint rb_samples=-1, texture_samples=-2;
+    internal_format(GL_RENDERBUFFER, GL_RGBA8, GL_NUM_SAMPLE_COUNTS, 1, &rb_samples);
+    internal_format(GL_TEXTURE_2D_MULTISAMPLE, GL_RGBA8, GL_NUM_SAMPLE_COUNTS, 1, &texture_samples);
+    assert(!error() && rb_samples==texture_samples && rb_samples>=0);
+
     /* Indexed enumeration and the string expose the same capability set. */
     const char* list = (const char*)string(GL_EXTENSIONS);
     GLint count;

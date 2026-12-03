@@ -35,7 +35,7 @@ API(void, glGetInternalformativ, (GLenum target, GLenum format, GLenum pname, GL
         gd_api_error(GL_INVALID_ENUM);
         return;
     }
-    glGetInternalformativ(target, format, pname, count, params);
+    glGetInternalformativ(multisample ? GL_RENDERBUFFER : target, format, pname, count, params);
 }
 
 API(void, glGetActiveUniformName, (GLuint program, GLuint index, GLsizei size, GLsizei* length, GLchar* name)) {
