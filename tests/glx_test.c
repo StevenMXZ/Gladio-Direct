@@ -7,6 +7,24 @@
 #include <string.h>
 #include <time.h>
 #define FN(type,var,name) type var=(type)dlsym(gl,name);assert(var)
+/* SDL's desktop GL 3+ attachment names and legacy GL 2.x bit queries. */
+static void check_default_bits(PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC attachment,
+                               PFNGLGETINTEGERVPROC get,PFNGLGETERRORPROC error){
+    const GLenum legacy[]={0x0D52,0x0D53,0x0D54,0x0D55,0x0D56,0x0D57};
+    const GLenum names[]={0x0402,0x0402,0x0402,0x0402,GL_DEPTH,GL_STENCIL};
+    const GLenum sizes[]={GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE,GL_FRAMEBUFFER_ATTACHMENT_GREEN_SIZE,
+        GL_FRAMEBUFFER_ATTACHMENT_BLUE_SIZE,GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE,
+        GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE,GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE};
+    const GLint minimum[]={8,8,8,8,24,8};
+    for(unsigned i=0;i<6;i++){
+        GLint bits=-1,value=-1,read_bits=-1;
+        attachment(GL_FRAMEBUFFER,names[i],sizes[i],&bits);
+        assert(!error()&&bits>=minimum[i]);
+        attachment(GL_READ_FRAMEBUFFER,names[i],sizes[i],&read_bits);
+        assert(!error()&&read_bits>=minimum[i]);
+        get(legacy[i],&value);assert(!error()&&value==bits);
+    }
+}
 int main(int argc,char** argv){
     assert(argc==2);void* x=dlopen("libX11.so.6",RTLD_NOW|RTLD_LOCAL);assert(x);
     Display* (*open)(const char*)=dlsym(x,"XOpenDisplay");
@@ -42,6 +60,8 @@ int main(int argc,char** argv){
     void* gl=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);assert(gl);
     FN(PFNGLCLEARCOLORPROC,color,"glClearColor");FN(PFNGLCLEARPROC,clear,"glClear");
     FN(PFNGLREADPIXELSPROC,read,"glReadPixels");FN(PFNGLGETERRORPROC,error,"glGetError");FN(PFNGLGETINTEGERVPROC,get,"glGetIntegerv");FN(PFNGLFLUSHPROC,flush,"glFlush");
+    FN(PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC,attachment_bits,"glGetFramebufferAttachmentParameteriv");
+    check_default_bits(attachment_bits,get,error);
     void (*draw_buffer)(GLenum)=dlsym(gl,"glDrawBuffer");assert(draw_buffer);
     draw_buffer(0x0405);assert(!error()); /* BACK on translated default FBO */
     draw_buffer(0x0404);assert(!error()); /* FRONT may migrate the target */
@@ -86,6 +106,7 @@ int main(int argc,char** argv){
             FN(PFNGLENABLEPROC,enable_direct,"glEnable");FN(PFNGLDISABLEPROC,disable_direct,"glDisable");
             FN(PFNGLSCISSORPROC,scissor_direct,"glScissor");FN(PFNGLVIEWPORTPROC,viewport_direct,"glViewport");
             color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);glXSwapBuffers(d,win);assert(is_direct());
+            check_default_bits(attachment_bits,get,error);
             /* Rejected make-current requests leave the current backbuffer alone. */
             assert(!glXMakeContextCurrent(d, win, win, NULL));
             assert(!glXMakeContextCurrent(d, 0, win, ctx));
@@ -130,6 +151,9 @@ int main(int argc,char** argv){
             GLuint fb,rb;gen_fbo(1,&fb);gen_rb(1,&rb);
             bind_rb(GL_RENDERBUFFER,rb);storage_rb(GL_RENDERBUFFER,GL_RGBA8,4,4);
             bind_fbo(GL_FRAMEBUFFER,fb);attach_rb(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,rb);
+            GLint attachment_size=-1;
+            attachment_bits(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE,&attachment_size);
+            assert(!error()&&attachment_size==8);
             color(0,1,0,1);clear(GL_COLOR_BUFFER_BIT);
             bind_fbo(GL_DRAW_FRAMEBUFFER,0);color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
             blit_direct(0,0,4,4,0,0,4,4,GL_COLOR_BUFFER_BIT,GL_NEAREST);

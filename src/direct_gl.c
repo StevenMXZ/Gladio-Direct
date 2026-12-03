@@ -301,6 +301,23 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
         case GL_TEXTURE_BINDING_1D:case GL_TEXTURE_BINDING_2D:case GL_TEXTURE_BINDING_3D:case GL_TEXTURE_BINDING_CUBE_MAP:
             *params=GLTexture_getBindingId(getTexTargetForBinding(pname));return;
         case GL_VIEWPORT:case GL_SCISSOR_BOX:glGetIntegerv(pname,params);params[1]=gd_clip_y(currentRenderer->clipHeight,params[1],params[3]);return;
+        case GL_RED_BITS:case GL_GREEN_BITS:case GL_BLUE_BITS:case GL_ALPHA_BITS:
+        case GL_DEPTH_BITS:case GL_STENCIL_BITS:{
+            GLuint bound=currentRenderer->clientState.framebuffer[1];
+            if(bound!=gd_default_framebuffer(GL_DRAW_FRAMEBUFFER)){glGetIntegerv(pname,params);return;}
+            GLenum attachment=bound?GL_COLOR_ATTACHMENT0:GL_BACK;
+            GLenum size;
+            switch(pname){
+            case GL_RED_BITS:size=GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE;break;
+            case GL_GREEN_BITS:size=GL_FRAMEBUFFER_ATTACHMENT_GREEN_SIZE;break;
+            case GL_BLUE_BITS:size=GL_FRAMEBUFFER_ATTACHMENT_BLUE_SIZE;break;
+            case GL_ALPHA_BITS:size=GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE;break;
+            case GL_DEPTH_BITS:attachment=bound?GL_DEPTH_ATTACHMENT:GL_DEPTH;size=GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE;break;
+            default:attachment=bound?GL_STENCIL_ATTACHMENT:GL_STENCIL;size=GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE;break;
+            }
+            glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,attachment,size,params);
+            return;
+        }
         case GL_DRAW_FRAMEBUFFER_BINDING:glGetIntegerv(pname,params);if((GLuint)*params==gd_default_framebuffer(GL_DRAW_FRAMEBUFFER))*params=0;return;
         case GL_READ_FRAMEBUFFER_BINDING:glGetIntegerv(pname,params);if((GLuint)*params==gd_default_framebuffer(GL_READ_FRAMEBUFFER))*params=0;return;
         default: glGetIntegerv(pname, params); return;

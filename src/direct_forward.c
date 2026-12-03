@@ -211,10 +211,6 @@ API(void,glGetBufferPointerv,(GLenum target,GLenum pname,void **params)){
     if(!gd_api_state_change()){return;}
     glGetBufferPointerv(target,pname,params);
 }
-API(void,glGetFramebufferAttachmentParameteriv,(GLenum target,GLenum attachment,GLenum pname,GLint *params)){
-    if(!gd_api_state_change()){return;}
-    glGetFramebufferAttachmentParameteriv(target,attachment,pname,params);
-}
 API(void,glGetInteger64i_v,(GLenum target,GLuint index,GLint64 *data)){
     if(!gd_api_state_change()){return;}
     glGetInteger64i_v(target,index,data);

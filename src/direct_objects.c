@@ -649,6 +649,28 @@ API(void,glFramebufferTextureLayer,(GLenum target,GLenum attachment,GLuint id,GL
     if(!gd_api_state_change())return;GLTexture* t=id?GLTexture_get(id):NULL;
     glFramebufferTextureLayer(target,attachment,t?t->id:0,level,layer);
 }
+API(void,glGetFramebufferAttachmentParameteriv,(GLenum target,GLenum attachment,GLenum pname,GLint* params)){
+    if(!gd_api_state_change())return;
+    if(target==GL_FRAMEBUFFER||target==GL_DRAW_FRAMEBUFFER||target==GL_READ_FRAMEBUFFER){
+        GLuint bound=currentRenderer->clientState.framebuffer[target==GL_READ_FRAMEBUFFER?2:1];
+        if(bound==gd_default_framebuffer(target)){
+            /* Desktop framebuffer zero is either an EGL surface or a private FBO. */
+            switch(attachment){
+            case GL_FRONT_LEFT:case GL_BACK_LEFT:attachment=bound?GL_COLOR_ATTACHMENT0:GL_BACK;break;
+            case GL_DEPTH:if(bound)attachment=GL_DEPTH_ATTACHMENT;break;
+            case GL_STENCIL:if(bound)attachment=GL_STENCIL_ATTACHMENT;break;
+            default:glGetFramebufferAttachmentParameteriv(target,attachment,pname,params);return;
+            }
+            if(bound&&pname==GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE){
+                GLint type=GL_NONE;
+                glGetFramebufferAttachmentParameteriv(target,attachment,pname,&type);
+                *params=type==GL_NONE?GL_NONE:GL_FRAMEBUFFER_DEFAULT;
+                return;
+            }
+        }
+    }
+    glGetFramebufferAttachmentParameteriv(target,attachment,pname,params);
+}
 API(void,glBindRenderbuffer,(GLenum target,GLuint id)){
     if(!gd_api_state_change())return;currentRenderer->clientState.renderbuffer=id;glBindRenderbuffer(target,id);
 }
