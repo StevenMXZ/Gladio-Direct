@@ -41,6 +41,48 @@ int main(int argc, char **argv) {
     assert(client && vertex && color && texcoord && enable_client && env);
     GDContext *ctx = gd_context_create(32, 32, NULL);
     assert(ctx && gd_context_make_current(ctx));
+    /* Video planes: allocation normalizes legacy formats; subsequent updates
+       must use the same native channel layout, for client data and PBOs. */
+    {
+        LOAD(PFNGLTEXSUBIMAGE2DPROC, sub_video, "glTexSubImage2D");
+        LOAD(PFNGLPIXELSTOREIPROC, store_video, "glPixelStorei");
+        LOAD(PFNGLGENBUFFERSPROC, gen_video, "glGenBuffers");
+        LOAD(PFNGLBINDBUFFERPROC, bind_video, "glBindBuffer");
+        LOAD(PFNGLBUFFERDATAPROC, data_video, "glBufferData");
+        void (*start_video)(GLenum)=dlsym(lib,"glBegin");
+        void (*end_video)(void)=dlsym(lib,"glEnd");
+        void (*vertex_video)(GLfloat,GLfloat)=dlsym(lib,"glVertex2f");
+        void (*coord_video)(GLfloat,GLfloat)=dlsym(lib,"glTexCoord2f");
+        assert(start_video&&end_video&&vertex_video&&coord_video);
+        GLuint video, buffer;gen(1,&video);gen_video(1,&buffer);
+        bind(GL_TEXTURE_2D,video);enable(GL_TEXTURE_2D);
+        param(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        param(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        env(0x2300,0x2200,0x1e01);store_video(GL_UNPACK_ALIGNMENT,1);
+        const GLenum formats[]={0x1909,GL_ALPHA,0x190a};
+        for(unsigned f=0;f<3;f++)for(unsigned level=0;level<2;level++) {
+            param(GL_TEXTURE_2D,GL_TEXTURE_BASE_LEVEL,level);
+            param(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,level);
+            image(GL_TEXTURE_2D,level,formats[f],1,1,0,formats[f],GL_UNSIGNED_BYTE,NULL);
+            for(unsigned pbo=0;pbo<2;pbo++) {
+                unsigned char bytes[]={0,0,0,pbo?160:64,pbo?192:128};
+                if(pbo){bind_video(GL_PIXEL_UNPACK_BUFFER,buffer);data_video(GL_PIXEL_UNPACK_BUFFER,sizeof(bytes),bytes,GL_STREAM_DRAW);}
+                sub_video(GL_TEXTURE_2D,level,0,0,1,1,formats[f],GL_UNSIGNED_BYTE,pbo?(void*)3:bytes+3);
+                assert(!error());
+                bind_video(GL_PIXEL_UNPACK_BUFFER,0);
+                coord_video(.5f,.5f);start_video(GL_TRIANGLES);
+                vertex_video(-1,-1);vertex_video(3,-1);vertex_video(-1,3);end_video();
+                /* REPLACE with an alpha-only texture preserves incoming white RGB. */
+                int luminance=f==1?255:bytes[3];
+                pixel(read,luminance,luminance,luminance,f==0?255:f==1?bytes[3]:bytes[4]);
+                assert(!error());
+            }
+        }
+        void (*delete_video)(GLsizei,const GLuint*)=dlsym(lib,"glDeleteTextures");
+        void (*delete_buffer_video)(GLsizei,const GLuint*)=dlsym(lib,"glDeleteBuffers");
+        delete_video(1,&video);delete_buffer_video(1,&buffer);
+        disable(GL_TEXTURE_2D);store_video(GL_UNPACK_ALIGNMENT,4);
+    }
     struct Vertex {
         float pos[2], uv[2];
         unsigned char rgba[4];

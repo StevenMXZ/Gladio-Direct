@@ -476,6 +476,16 @@ API(void, glTexImage2D,
     texture_size(target, level, original, width, height);
     gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,upload_size(width,height,format,type));
 }
+/* Legacy allocation already chose R/RG storage and the texture swizzle.
+ * Subimage updates translate the transfer enum only: never rewrite that
+ * swizzle or walk PBO data for these byte-compatible channel layouts. */
+static GLenum subimage_format(GLenum format) {
+    switch(format) {
+    case GL_ALPHA: case GL_LUMINANCE: case GL_INTENSITY: return GL_RED;
+    case GL_LUMINANCE_ALPHA: return GL_RG;
+    default: return format;
+    }
+}
 API(void, glTexSubImage2D,
     (GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type,
      const void* data)) { GD_STARTUP_WATCH();
@@ -499,7 +509,7 @@ API(void, glTexSubImage2D,
        subimage uploads valid independently of the original upload path. */
     if (!prepare_upload(w,h,NULL,&format,&type,data,saved,&staging))
         return;
-    glTexSubImage2D(parseTexTarget(target), level, x, y, w, h, format, type, staging ? staging : data);
+    glTexSubImage2D(parseTexTarget(target), level, x, y, w, h, subimage_format(format), type, staging ? staging : data);
     gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,upload_size(w,h,format,type));
     if (staging) {
         unpack_dense(saved, true);
@@ -522,7 +532,7 @@ API(void,glTexImage3D,(GLenum target,GLint level,GLint internal,GLsizei w,GLsize
 API(void,glTexSubImage3D,(GLenum target,GLint level,GLint x,GLint y,GLint z,GLsizei w,GLsizei h,GLsizei d,GLenum format,GLenum type,const void* pixels)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;GLint saved[7];void* staging=NULL;
     if(!swap_unpack(w,h,d,true,format,type,pixels,saved,&staging))return;
-    glTexSubImage3D(parseTexTarget(target),level,x,y,z,w,h,d,format,type,staging?staging:pixels);
+    glTexSubImage3D(parseTexTarget(target),level,x,y,z,w,h,d,subimage_format(format),type,staging?staging:pixels);
     if(staging){unpack_dense(saved,true);free(staging);}
 }
 static bool native_s3tc(GLenum format) {
