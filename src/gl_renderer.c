@@ -125,6 +125,8 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
     renderer->streamDisabled=!stream||strcmp(stream,"1")!=0;
     const char* batch = getenv("GLADIO_BATCH_SMALL");
     renderer->batchSmallUploads = batch && !strcmp(batch, "1");
+    const char* persistent = getenv("GLADIO_PERSISTENT_STREAM");
+    renderer->persistentStreams = renderer->streamDisabled && persistent && !strcmp(persistent, "1");
     const char* profile=getenv("GLADIO_PROFILE");
     renderer->profile.enabled=profile&&!strcmp(profile,"1");
     if (renderer->profile.enabled) {
@@ -170,8 +172,115 @@ static size_t reserve_stream(GLRenderer *r, GLenum target, unsigned slot, size_t
     r->streamOffset[slot] = offset + bytes;
     return offset;
 }
-size_t GLRenderer_stream(GLRenderer *r, GLenum target, unsigned slot, size_t bytes, const void *data) {
+static void persistent_fail(GLRenderer* r, GDPersistentStream* s) {
+    s->disabled = true;
+    if (r->profile.enabled) ++r->profile.persistentFailures;
+}
+
+static bool persistent_upload(GLRenderer* r, GLenum target, unsigned slot,
+                              size_t bytes, const void* data, GDStreamUpload* result) {
+    GDPersistentStream* s = &r->persistent[slot];
+    if (!r->persistentStreams || !r->host.bufferStorage || s->disabled ||
+        !data || !bytes || bytes > 64u * 1024u)
+        return false;
+    if (!s->name) {
+        /* Preserve an application error before probing an optional path. */
+        GLenum prior = glGetError();
+        if (prior && !r->apiError) r->apiError = prior;
+        glGenBuffers(1, &s->name);
+        if (!s->name) {
+            (void)glGetError();
+            persistent_fail(r, s);
+            return false;
+        }
+        glBindBuffer(target, s->name);
+        const GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT_EXT |
+                                 GL_MAP_COHERENT_BIT_EXT;
+        const size_t capacity = GD_STREAM_PAGES * GD_STREAM_PAGE_BYTES;
+        r->host.bufferStorage(target, capacity, NULL, flags);
+        GLenum err = glGetError();
+        if (!err) {
+            s->map = glMapBufferRange(target, 0, capacity, flags);
+            err = glGetError();
+        }
+        if (err || !s->map) {
+            if (s->map) glUnmapBuffer(target);
+            glDeleteBuffers(1, &s->name);
+            s->name = 0;
+            s->map = NULL;
+            persistent_fail(r, s);
+            return false;
+        }
+        if (r->profile.enabled) ++r->profile.persistentStores;
+    }
+    size_t offset = (s->offset + 15u) & ~(size_t)15u;
+    if (s->sealed || offset > GD_STREAM_PAGE_BYTES - bytes) {
+        /* All prior calls for this slot have already submitted their draws.
+         * Seal once; an unsignalled next page falls back without blocking.
+         * No range of the current store is overwritten before its fence. */
+        if (!s->sealed) {
+            s->fences[s->page] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            if (!s->fences[s->page]) {
+                (void)glGetError();
+                persistent_fail(r, s);
+                return false;
+            }
+            s->sealed = true;
+        }
+        unsigned next = (s->page + 1) % GD_STREAM_PAGES;
+        if (s->fences[next]) {
+            GLenum status = glClientWaitSync(s->fences[next], 0, 0);
+            if (status == GL_TIMEOUT_EXPIRED) {
+                if (r->profile.enabled) ++r->profile.persistentBusy;
+                return false;
+            }
+            if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED) {
+                (void)glGetError();
+                persistent_fail(r, s);
+                return false;
+            }
+            glDeleteSync(s->fences[next]);
+            s->fences[next] = NULL;
+        }
+        s->page = next;
+        s->offset = offset = 0;
+        s->sealed = false;
+        if (r->profile.enabled) ++r->profile.persistentPages;
+    }
+    const size_t absolute = s->page * (size_t)GD_STREAM_PAGE_BYTES + offset;
+    /* Coherent persistent mappings make CPU writes visible to subsequently
+     * issued GL commands without a per-draw map, unmap or flush. */
+    memcpy(s->map + absolute, data, bytes);
+    s->offset = offset + bytes;
+    glBindBuffer(target, s->name);
+    *result = (GDStreamUpload){s->name, absolute};
+    if (r->profile.enabled) ++r->profile.persistentUploads;
+    return true;
+}
+
+void GLRenderer_destroyPersistentStreams(GLRenderer* r) {
+    for (unsigned i = 0; i < ARRAY_SIZE(r->persistent); ++i) {
+        GDPersistentStream* s = &r->persistent[i];
+        if (s->name) {
+            for (unsigned page = 0; page < GD_STREAM_PAGES; ++page)
+                if (s->fences[page]) glDeleteSync(s->fences[page]);
+            if (s->map) {
+                glBindBuffer(GL_COPY_WRITE_BUFFER, s->name);
+                glUnmapBuffer(GL_COPY_WRITE_BUFFER);
+            }
+            glDeleteBuffers(1, &s->name);
+        }
+        memset(s, 0, sizeof(*s));
+    }
+}
+
+GDStreamUpload GLRenderer_stream(GLRenderer *r, GLenum target, unsigned slot, size_t bytes, const void *data) {
     uint64_t start = gd_profile_start(&r->profile);
+    GDStreamUpload upload;
+    if (persistent_upload(r, target, slot, bytes, data, &upload)) {
+        gd_profile_end(&r->profile, GD_STREAM, start, bytes);
+        return upload;
+    }
     size_t offset;
     if(r->streamDisabled){
         /* One allocation with its payload avoids updating storage already in use.
@@ -186,7 +295,7 @@ size_t GLRenderer_stream(GLRenderer *r, GLenum target, unsigned slot, size_t byt
         glBufferSubData(target,offset,bytes,data);
     }
     gd_profile_end(&r->profile, GD_STREAM, start, bytes);
-    return offset;
+    return (GDStreamUpload){r->bufferIds[slot], offset};
 }
 void GLRenderer_bindProgram(GLRenderer *r, GLuint program) {
     if (!r->programApplied || r->appliedProgram != program) {
@@ -227,6 +336,11 @@ void GLRenderer_profileReport(GLRenderer *r) {
             (unsigned long long)p->reject[4], (unsigned long long)p->reject[5],
             (unsigned long long)p->reject[6], (unsigned long long)p->reject[7],
             (unsigned long long)p->orphans, (unsigned long long)p->driverErrors);
+    if (r->persistentStreams)
+        println("GladioStream persistent_uploads=%llu stores=%llu pages=%llu busy=%llu failures=%llu",
+                (unsigned long long)p->persistentUploads, (unsigned long long)p->persistentStores,
+                (unsigned long long)p->persistentPages, (unsigned long long)p->persistentBusy,
+                (unsigned long long)p->persistentFailures);
     memset(p, 0, sizeof(*p));
     p->enabled = true;
 }
@@ -235,9 +349,9 @@ static void bindVertexBuffer(GLRenderer* renderer, GLuint bufferId, GLint locati
     unsigned slot=0;
     while(slot<ARRAY_SIZE(renderer->bufferIds)&&renderer->bufferIds[slot]!=bufferId)++slot;
     if(slot==ARRAY_SIZE(renderer->bufferIds))return;
-    size_t offset=GLRenderer_stream(renderer,GL_ARRAY_BUFFER,slot,size,data);
+    GDStreamUpload upload=GLRenderer_stream(renderer,GL_ARRAY_BUFFER,slot,size,data);
     GLRenderer_enableVertexAttribute(renderer, location);
-    glVertexAttribPointer(location, itemSize, GL_FLOAT, GL_FALSE, 0, (void*)(uintptr_t)offset);
+    glVertexAttribPointer(location, itemSize, GL_FLOAT, GL_FALSE, 0, (void*)(uintptr_t)upload.offset);
 }
 
 static void normalizeTexCoords(GLTexture* texture, ArrayBuffer* texCoords) {
@@ -252,7 +366,7 @@ static void normalizeTexCoords(GLTexture* texture, ArrayBuffer* texCoords) {
 
 static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
     Geometry* geometry = &renderer->geometry;
-    renderer->immediateIndexOffset=GLRenderer_stream(renderer,GL_ELEMENT_ARRAY_BUFFER,0,geometry->indices.size,geometry->indices.buffer);
+    renderer->immediateIndexOffset=GLRenderer_stream(renderer,GL_ELEMENT_ARRAY_BUFFER,0,geometry->indices.size,geometry->indices.buffer).offset;
 
     if (attribLocations[POSITION_ARRAY_INDEX] != -1) {
         bindVertexBuffer(renderer, renderer->bufferIds[1], attribLocations[POSITION_ARRAY_INDEX], 4, geometry->vertices.size, geometry->vertices.buffer);
@@ -709,6 +823,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     // Batch the client index payload with the vertex payload in the same store.
     // GLES buffers can serve both targets; the VAO still owns the index binding.
     // Keep the known upload strategy for larger draws and experimental streams.
+    GLuint vertexBuffer = r->bufferIds[1];
     size_t combinedIndexOffset = 0;
     bool combineIndices = r->batchSmallUploads && r->streamDisabled &&
         total && total <= 4096 && type && !ebo && !compact &&
@@ -744,16 +859,20 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             memcpy(r->vertexScratch + combinedIndexOffset, indices, indexBytes);
         }
         size_t base;
-        if(packed)base=GLRenderer_stream(r,GL_ARRAY_BUFFER,1,uploadBytes,r->vertexScratch);
-        else if(r->streamDisabled)base=GLRenderer_stream(r,GL_ARRAY_BUFFER,1,total,
-            (const void*)(groups[0].low+begin*groups[0].stride));
-        else{
+        if (packed || r->streamDisabled) {
+            const void* data = packed ? r->vertexScratch :
+                (const void*)(groups[0].low + begin * groups[0].stride);
+            GDStreamUpload upload = GLRenderer_stream(r, GL_ARRAY_BUFFER, 1, uploadBytes, data);
+            vertexBuffer = upload.buffer;
+            base = upload.offset;
+        } else {
             uint64_t start=gd_profile_start(&r->profile);
             base=reserve_stream(r,GL_ARRAY_BUFFER,1,total);
             for(unsigned g=0;g<groupCount;g++)glBufferSubData(GL_ARRAY_BUFFER,base+groups[g].offset,
                 groups[g].bytes,(const void*)(groups[g].low+begin*groups[g].stride));
             gd_profile_end(&r->profile,GD_STREAM,start,total);
         }
+        if (combineIndices) combinedIndexOffset += base;
         for(unsigned g=0;g<groupCount;g++)for(unsigned j=0;j<GENERIC_VERTEX_ARRAY_INDEX;j++)
             if(groups[g].mask&(1u<<j))pointers[j]=(const void*)(uintptr_t)(base+groups[g].offset+
                 (uintptr_t)arrays[j].pointer-groups[g].low);
@@ -766,7 +885,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         GLVertexAttrib *a = &arrays[i];
         uint32_t bit = 1u << loc;
         if (a->state) {
-            GLuint buffer = a->boundArrayBuffer ? a->boundArrayBuffer : r->bufferIds[1];
+            GLuint buffer = a->boundArrayBuffer ? a->boundArrayBuffer : vertexBuffer;
             const void *ptr =
                 a->boundArrayBuffer ? (const void *)((uintptr_t)a->pointer + begin * a->stride) : pointers[i];
             GLVertexAttrib desired = *a;
@@ -834,7 +953,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             const uint32_t quad[] = {v, v + 1, v + 2, v + 3, v, v + 2};
             memcpy(output + q * 6, quad, sizeof(quad));
         }
-        size_t offset = GLRenderer_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, bytes, output);
+        size_t offset = GLRenderer_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, bytes, output).offset;
         glDrawElements(GL_TRIANGLES, count / 4 * 6, GL_UNSIGNED_INT, (const void *)(uintptr_t)offset);
     } else if (compact)
         glDrawArrays(mode, 0, count);
@@ -842,11 +961,11 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         if (ebo) {
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo->id);
         } else if (combineIndices) {
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, r->bufferIds[1]);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, vertexBuffer);
             indices = (const void *)(uintptr_t)combinedIndexOffset;
         } else
             indices = (const void *)(uintptr_t)GLRenderer_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, indexBytes,
-                                                                 indices);
+                                                                 indices).offset;
         glDrawElements(mode, count, type, indices);
     } else
         glDrawArrays(mode, client ? 0 : first, count);
@@ -1468,6 +1587,7 @@ void GLRenderer_destroy(GLRenderer* renderer) {
     free(renderer->vertexScratch);
     if(renderer->legacyFastVAO)glDeleteVertexArrays(1,&renderer->legacyFastVAO);
     if(renderer->quadIndexBuffer)glDeleteBuffers(1,&renderer->quadIndexBuffer);
+    GLRenderer_destroyPersistentStreams(renderer);
     glDeleteBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
     glDeleteBuffers(MAX_GENERIC_VERTEX_ATTRIBS,renderer->streamBuffers);
 

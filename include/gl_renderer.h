@@ -153,6 +153,22 @@ typedef struct GDHostExtensions {
     bool textureBorderClamp;
 } GDHostExtensions;
 
+/* Per-slot immutable upload store, with disjoint fenced pages. */
+enum { GD_STREAM_PAGES = 4, GD_STREAM_PAGE_BYTES = 256 * 1024 };
+typedef struct GDPersistentStream {
+    GLuint name;
+    unsigned char* map;
+    size_t offset;
+    unsigned page;
+    bool sealed, disabled;
+    GLsync fences[GD_STREAM_PAGES];
+} GDPersistentStream;
+
+typedef struct {
+    GLuint buffer;
+    size_t offset;
+} GDStreamUpload;
+
 typedef struct GLRenderer {
     int contextId;
     GLenum apiError;
@@ -179,6 +195,8 @@ typedef struct GLRenderer {
     GDRenderProfile profile;
     size_t streamCapacity[VERTEX_ATTRIB_COUNT+1], streamOffset[VERTEX_ATTRIB_COUNT+1];
     bool streamDisabled, batchSmallUploads, programApplied;
+    bool persistentStreams;
+    GDPersistentStream persistent[VERTEX_ATTRIB_COUNT + 1];
     GLuint quadIndexBuffer;
     unsigned quadIndexCapacity;
     GLuint appliedProgram;
@@ -222,7 +240,8 @@ static inline bool GLRenderer_shouldDraw(const GLRenderer* r) {
 }
 
 extern void GLRenderer_bindProgram(GLRenderer*, GLuint);
-extern size_t GLRenderer_stream(GLRenderer*, GLenum, unsigned, size_t, const void*);
+extern GDStreamUpload GLRenderer_stream(GLRenderer*, GLenum, unsigned, size_t, const void*);
+extern void GLRenderer_destroyPersistentStreams(GLRenderer*);
 extern void GLRenderer_profileReport(GLRenderer*);
 extern void GLRenderer_profileError(GLRenderer*, const char*);
 extern void GLRenderer_initOnEGLContext(GLRenderer* renderer);

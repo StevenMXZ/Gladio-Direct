@@ -324,8 +324,8 @@ static void native_attributes(unsigned vertices,unsigned instances){
         if(a->state){glEnableVertexAttribArray(i);GLuint buffer=a->boundArrayBuffer;const void* ptr=a->pointer;
             if(!buffer){size_t n=a->divisor?(instances+a->divisor-1)/a->divisor:vertices;size_t bytes=n?(n-1)*a->stride+type_size(a->type)*a->size:0;
                 unsigned slot=GENERIC_VERTEX_ARRAY_INDEX+i+1;
-                size_t offset=GLRenderer_stream(currentRenderer,GL_ARRAY_BUFFER,slot,bytes,ptr);
-                buffer=currentRenderer->bufferIds[slot];ptr=(const void*)(uintptr_t)offset;}
+                GDStreamUpload upload=GLRenderer_stream(currentRenderer,GL_ARRAY_BUFFER,slot,bytes,ptr);
+                buffer=upload.buffer;ptr=(const void*)(uintptr_t)upload.offset;}
             else glBindBuffer(GL_ARRAY_BUFFER,buffer);
             if(a->integer)glVertexAttribIPointer(i,a->size,a->type,a->stride,ptr);
             else glVertexAttribPointer(i,a->size,a->type,a->normalized,a->stride,ptr);
@@ -443,7 +443,7 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
     if(mapped){GLint old;glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&old);glBindBuffer(GL_COPY_READ_BUFFER,ebo->id);glUnmapBuffer(GL_COPY_READ_BUFFER);glBindBuffer(GL_COPY_READ_BUFFER,old);}
     GLuint temporary=0;
     if(type&&!ebo){
-        indices=(const void*)(uintptr_t)GLRenderer_stream(currentRenderer,GL_ELEMENT_ARRAY_BUFFER,0,(size_t)count*type_size(type),indices);
+        indices=(const void*)(uintptr_t)GLRenderer_stream(currentRenderer,GL_ELEMENT_ARRAY_BUFFER,0,(size_t)count*type_size(type),indices).offset;
         temporary=1;
     }
     if(type){if(basevertex)glDrawElementsInstancedBaseVertex(mode,count,type,indices,instances,basevertex);else glDrawElementsInstanced(mode,count,type,indices,instances);}

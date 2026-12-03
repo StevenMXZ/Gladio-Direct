@@ -434,7 +434,7 @@ int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
         GDView *dv=view(c,draw),*rv=draw==read?dv:view(c,read);
         if((draw&&draw->kind&&!dv)||(read&&read->kind&&!rv))goto failed_current;
         GLuint df=dv?dv->fbo:0,rf=rv?rv->fbo:0;
-        if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);detect_host_capabilities(&c->renderer);c->initialized=true;for(int k=0;k<MAX_GENERIC_VERTEX_ATTRIBS;k++)c->renderer.genericValues[k][3]=1;
+        if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);detect_host_capabilities(&c->renderer);if(c->renderer.profile.enabled)println("GladioPersistent enabled=%d supported=%d",c->renderer.persistentStreams,c->renderer.host.bufferStorage!=NULL);c->initialized=true;for(int k=0;k<MAX_GENERIC_VERTEX_ATTRIBS;k++)c->renderer.genericValues[k][3]=1;
             if(draw){glViewport(0,0,draw->width,draw->height);glScissor(0,0,draw->width,draw->height);}}
         if(draw)++draw->refs;if(read)++read->refs;
         target_unref(c->draw);target_unref(c->read);c->draw=draw;c->read=read;
