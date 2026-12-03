@@ -184,16 +184,27 @@ int main(int argc, char** argv) {
         "layout(depth_greater) out float gl_FragDepth;\n"
         "out vec4 color;\n"
         "void main(){gl_FragDepth=0.5; color=vec4(0,1,0,1);}\n";
+    const char* plain_depth_source="#version 150\nout float gl_FragDepth;\nout vec4 color;\nvoid main(){gl_FragDepth=0.25;color=vec4(0,1,0,1);}";
     GLuint numeric_vs=create_shader(GL_VERTEX_SHADER),numeric_fs=create_shader(GL_FRAGMENT_SHADER);
     source(numeric_vs,1,&v330,NULL);compile(numeric_vs);check_shader(numeric_vs,get_shader,shader_log);
-    for(int pass=0;pass<4;pass++){
-        const char* text=pass==3?nested_source:pass==2?min_source:pass?depth_source:numeric_source;
+    for(int pass=0;pass<5;pass++){
+        const char* text=pass==4?plain_depth_source:pass==3?nested_source:pass==2?min_source:pass?depth_source:numeric_source;
         source(numeric_fs,1,&text,NULL);compile(numeric_fs);check_shader(numeric_fs,get_shader,shader_log);
         GLuint p=create_program();attach(p,numeric_vs);attach(p,numeric_fs);link(p);
         get_program(p,GL_LINK_STATUS,&ok);assert(ok);use(p);
+        if(pass==4){
+            void (*depth_clear)(double)=dlsym(library,"glClearDepth");assert(depth_clear);
+            LOAD(PFNGLENABLEPROC,depth_enable,"glEnable");
+            LOAD(PFNGLDEPTHFUNCPROC,depth_func,"glDepthFunc");
+            LOAD(PFNGLCLEARCOLORPROC,depth_color,"glClearColor");
+            LOAD(PFNGLCLEARPROC,depth_clear_buffers,"glClear");
+            depth_enable(GL_DEPTH_TEST);depth_func(GL_LESS);depth_clear(0.4);
+            depth_color(1,0,0,1);depth_clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        }
         draw_instanced(GL_TRIANGLES,0,3,1);
         pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
         assert(pixel[1]>240&&pixel[0]<10&&pixel[2]<10);
+        if(pass==4){LOAD(PFNGLDISABLEPROC,depth_disable,"glDisable");depth_disable(GL_DEPTH_TEST);}
         use(0);delete_program(p);
     }
     delete_shader(numeric_vs);delete_shader(numeric_fs);

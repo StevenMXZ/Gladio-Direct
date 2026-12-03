@@ -1846,6 +1846,13 @@ static void removeReservedBuiltinNames(ShaderObject* shader) {
             line[0] = '\0';
         }
     }
+    /* ES supplies gl_FragDepth and forbids the desktop output redeclaration.
+       Keep every reference and assignment to the native depth builtin. */
+    if (shader->type == GL_FRAGMENT_SHADER) {
+        ShaderVariable* depth = ArrayMap_get(&shader->code.variables,"gl_FragDepth");
+        if (depth && depth->type == GL_FLOAT && depth->typeQualifier == TYPE_QUALIFIER_OUT)
+            removeCodeLine(shader,depth->lineStart);
+    }
     const char* names[] = {"gl_Position", "gl_VertexID", "gl_InstanceID", "gl_FragCoord"};
     for (int i = 0; i < ARRAY_SIZE(names); i++) {
         ShaderVariable* variable = ArrayMap_get(&shader->code.variables, names[i]);
