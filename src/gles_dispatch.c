@@ -58,6 +58,9 @@ PFNGLCOPYTEXSUBIMAGE3DPROC gd_glCopyTexSubImage3D;
 PFNGLCREATEPROGRAMPROC gd_glCreateProgram;
 PFNGLCREATESHADERPROC gd_glCreateShader;
 PFNGLCULLFACEPROC gd_glCullFace;
+PFNGLDEBUGMESSAGECALLBACKPROC gd_glDebugMessageCallback;
+PFNGLDEBUGMESSAGECONTROLPROC gd_glDebugMessageControl;
+PFNGLDEBUGMESSAGEINSERTPROC gd_glDebugMessageInsert;
 PFNGLDELETEBUFFERSPROC gd_glDeleteBuffers;
 PFNGLDELETEFRAMEBUFFERSPROC gd_glDeleteFramebuffers;
 PFNGLDELETEPROGRAMPROC gd_glDeleteProgram;
@@ -117,6 +120,7 @@ PFNGLGETBOOLEANVPROC gd_glGetBooleanv;
 PFNGLGETBUFFERPARAMETERI64VPROC gd_glGetBufferParameteri64v;
 PFNGLGETBUFFERPARAMETERIVPROC gd_glGetBufferParameteriv;
 PFNGLGETBUFFERPOINTERVPROC gd_glGetBufferPointerv;
+PFNGLGETDEBUGMESSAGELOGPROC gd_glGetDebugMessageLog;
 PFNGLGETERRORPROC gd_glGetError;
 PFNGLGETFLOATVPROC gd_glGetFloatv;
 PFNGLGETFRAGDATALOCATIONPROC gd_glGetFragDataLocation;
@@ -127,6 +131,9 @@ PFNGLGETINTEGERI_VPROC gd_glGetIntegeri_v;
 PFNGLGETINTEGERVPROC gd_glGetIntegerv;
 PFNGLGETINTERNALFORMATIVPROC gd_glGetInternalformativ;
 PFNGLGETMULTISAMPLEFVPROC gd_glGetMultisamplefv;
+PFNGLGETOBJECTLABELPROC gd_glGetObjectLabel;
+PFNGLGETOBJECTPTRLABELPROC gd_glGetObjectPtrLabel;
+PFNGLGETPOINTERVPROC gd_glGetPointerv;
 PFNGLGETPROGRAMINFOLOGPROC gd_glGetProgramInfoLog;
 PFNGLGETPROGRAMIVPROC gd_glGetProgramiv;
 PFNGLGETQUERYOBJECTUIVPROC gd_glGetQueryObjectuiv;
@@ -175,9 +182,13 @@ PFNGLLINEWIDTHPROC gd_glLineWidth;
 PFNGLLINKPROGRAMPROC gd_glLinkProgram;
 PFNGLMAPBUFFERRANGEPROC gd_glMapBufferRange;
 PFNGLMINSAMPLESHADINGPROC gd_glMinSampleShading;
+PFNGLOBJECTLABELPROC gd_glObjectLabel;
+PFNGLOBJECTPTRLABELPROC gd_glObjectPtrLabel;
 PFNGLPAUSETRANSFORMFEEDBACKPROC gd_glPauseTransformFeedback;
 PFNGLPIXELSTOREIPROC gd_glPixelStorei;
 PFNGLPOLYGONOFFSETPROC gd_glPolygonOffset;
+PFNGLPOPDEBUGGROUPPROC gd_glPopDebugGroup;
+PFNGLPUSHDEBUGGROUPPROC gd_glPushDebugGroup;
 PFNGLREADBUFFERPROC gd_glReadBuffer;
 PFNGLREADPIXELSPROC gd_glReadPixels;
 PFNGLRELEASESHADERCOMPILERPROC gd_glReleaseShaderCompiler;
@@ -513,6 +524,21 @@ static void GL_APIENTRY watch_glCullFace(GLenum arg0) {
     GD_CALL_WATCH("gles:glCullFace", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glCullFace(arg0);
 }
+static PFNGLDEBUGMESSAGECALLBACKPROC native_glDebugMessageCallback;
+static void GL_APIENTRY watch_glDebugMessageCallback(GLDEBUGPROC arg0,  const void *arg1) {
+    GD_CALL_WATCH("gles:glDebugMessageCallback", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDebugMessageCallback(arg0, arg1);
+}
+static PFNGLDEBUGMESSAGECONTROLPROC native_glDebugMessageControl;
+static void GL_APIENTRY watch_glDebugMessageControl(GLenum arg0,  GLenum arg1,  GLenum arg2,  GLsizei arg3,  const GLuint *arg4,  GLboolean arg5) {
+    GD_CALL_WATCH("gles:glDebugMessageControl", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDebugMessageControl(arg0, arg1, arg2, arg3, arg4, arg5);
+}
+static PFNGLDEBUGMESSAGEINSERTPROC native_glDebugMessageInsert;
+static void GL_APIENTRY watch_glDebugMessageInsert(GLenum arg0,  GLenum arg1,  GLuint arg2,  GLenum arg3,  GLsizei arg4,  const GLchar *arg5) {
+    GD_CALL_WATCH("gles:glDebugMessageInsert", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDebugMessageInsert(arg0, arg1, arg2, arg3, arg4, arg5);
+}
 static PFNGLDELETEBUFFERSPROC native_glDeleteBuffers;
 static void GL_APIENTRY watch_glDeleteBuffers(GLsizei arg0,  const GLuint *arg1) {
     GD_CALL_WATCH("gles:glDeleteBuffers", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
@@ -808,6 +834,11 @@ static void GL_APIENTRY watch_glGetBufferPointerv(GLenum arg0,  GLenum arg1,  vo
     GD_CALL_WATCH("gles:glGetBufferPointerv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glGetBufferPointerv(arg0, arg1, arg2);
 }
+static PFNGLGETDEBUGMESSAGELOGPROC native_glGetDebugMessageLog;
+static GLuint GL_APIENTRY watch_glGetDebugMessageLog(GLuint arg0,  GLsizei arg1,  GLenum *arg2,  GLenum *arg3,  GLuint *arg4,  GLenum *arg5,  GLsizei *arg6,  GLchar *arg7) {
+    GD_CALL_WATCH("gles:glGetDebugMessageLog", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glGetDebugMessageLog(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7);
+}
 static PFNGLGETERRORPROC native_glGetError;
 static GLenum GL_APIENTRY watch_glGetError(void) {
     GD_CALL_WATCH("gles:glGetError", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
@@ -857,6 +888,21 @@ static PFNGLGETMULTISAMPLEFVPROC native_glGetMultisamplefv;
 static void GL_APIENTRY watch_glGetMultisamplefv(GLenum arg0,  GLuint arg1,  GLfloat *arg2) {
     GD_CALL_WATCH("gles:glGetMultisamplefv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glGetMultisamplefv(arg0, arg1, arg2);
+}
+static PFNGLGETOBJECTLABELPROC native_glGetObjectLabel;
+static void GL_APIENTRY watch_glGetObjectLabel(GLenum arg0,  GLuint arg1,  GLsizei arg2,  GLsizei *arg3,  GLchar *arg4) {
+    GD_CALL_WATCH("gles:glGetObjectLabel", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetObjectLabel(arg0, arg1, arg2, arg3, arg4);
+}
+static PFNGLGETOBJECTPTRLABELPROC native_glGetObjectPtrLabel;
+static void GL_APIENTRY watch_glGetObjectPtrLabel(const void *arg0,  GLsizei arg1,  GLsizei *arg2,  GLchar *arg3) {
+    GD_CALL_WATCH("gles:glGetObjectPtrLabel", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetObjectPtrLabel(arg0, arg1, arg2, arg3);
+}
+static PFNGLGETPOINTERVPROC native_glGetPointerv;
+static void GL_APIENTRY watch_glGetPointerv(GLenum arg0,  void **arg1) {
+    GD_CALL_WATCH("gles:glGetPointerv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetPointerv(arg0, arg1);
 }
 static PFNGLGETPROGRAMINFOLOGPROC native_glGetProgramInfoLog;
 static void GL_APIENTRY watch_glGetProgramInfoLog(GLuint arg0,  GLsizei arg1,  GLsizei *arg2,  GLchar *arg3) {
@@ -1098,6 +1144,16 @@ static void GL_APIENTRY watch_glMinSampleShading(GLfloat arg0) {
     GD_CALL_WATCH("gles:glMinSampleShading", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glMinSampleShading(arg0);
 }
+static PFNGLOBJECTLABELPROC native_glObjectLabel;
+static void GL_APIENTRY watch_glObjectLabel(GLenum arg0,  GLuint arg1,  GLsizei arg2,  const GLchar *arg3) {
+    GD_CALL_WATCH("gles:glObjectLabel", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glObjectLabel(arg0, arg1, arg2, arg3);
+}
+static PFNGLOBJECTPTRLABELPROC native_glObjectPtrLabel;
+static void GL_APIENTRY watch_glObjectPtrLabel(const void *arg0,  GLsizei arg1,  const GLchar *arg2) {
+    GD_CALL_WATCH("gles:glObjectPtrLabel", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glObjectPtrLabel(arg0, arg1, arg2);
+}
 static PFNGLPAUSETRANSFORMFEEDBACKPROC native_glPauseTransformFeedback;
 static void GL_APIENTRY watch_glPauseTransformFeedback(void) {
     GD_CALL_WATCH("gles:glPauseTransformFeedback", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
@@ -1112,6 +1168,16 @@ static PFNGLPOLYGONOFFSETPROC native_glPolygonOffset;
 static void GL_APIENTRY watch_glPolygonOffset(GLfloat arg0,  GLfloat arg1) {
     GD_CALL_WATCH("gles:glPolygonOffset", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glPolygonOffset(arg0, arg1);
+}
+static PFNGLPOPDEBUGGROUPPROC native_glPopDebugGroup;
+static void GL_APIENTRY watch_glPopDebugGroup(void) {
+    GD_CALL_WATCH("gles:glPopDebugGroup", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glPopDebugGroup();
+}
+static PFNGLPUSHDEBUGGROUPPROC native_glPushDebugGroup;
+static void GL_APIENTRY watch_glPushDebugGroup(GLenum arg0,  GLuint arg1,  GLsizei arg2,  const GLchar *arg3) {
+    GD_CALL_WATCH("gles:glPushDebugGroup", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glPushDebugGroup(arg0, arg1, arg2, arg3);
 }
 static PFNGLREADBUFFERPROC native_glReadBuffer;
 static void GL_APIENTRY watch_glReadBuffer(GLenum arg0) {
@@ -1643,6 +1709,12 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glCreateShader) { if (missing) *missing = "glCreateShader"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLCULLFACEPROC p_glCullFace = (PFNGLCULLFACEPROC)resolver("glCullFace", user);
     if (!p_glCullFace) { if (missing) *missing = "glCullFace"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLDEBUGMESSAGECALLBACKPROC p_glDebugMessageCallback = (PFNGLDEBUGMESSAGECALLBACKPROC)resolver("glDebugMessageCallback", user);
+    if (!p_glDebugMessageCallback) { if (missing) *missing = "glDebugMessageCallback"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLDEBUGMESSAGECONTROLPROC p_glDebugMessageControl = (PFNGLDEBUGMESSAGECONTROLPROC)resolver("glDebugMessageControl", user);
+    if (!p_glDebugMessageControl) { if (missing) *missing = "glDebugMessageControl"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLDEBUGMESSAGEINSERTPROC p_glDebugMessageInsert = (PFNGLDEBUGMESSAGEINSERTPROC)resolver("glDebugMessageInsert", user);
+    if (!p_glDebugMessageInsert) { if (missing) *missing = "glDebugMessageInsert"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLDELETEBUFFERSPROC p_glDeleteBuffers = (PFNGLDELETEBUFFERSPROC)resolver("glDeleteBuffers", user);
     if (!p_glDeleteBuffers) { if (missing) *missing = "glDeleteBuffers"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLDELETEFRAMEBUFFERSPROC p_glDeleteFramebuffers = (PFNGLDELETEFRAMEBUFFERSPROC)resolver("glDeleteFramebuffers", user);
@@ -1761,6 +1833,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glGetBufferParameteriv) { if (missing) *missing = "glGetBufferParameteriv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETBUFFERPOINTERVPROC p_glGetBufferPointerv = (PFNGLGETBUFFERPOINTERVPROC)resolver("glGetBufferPointerv", user);
     if (!p_glGetBufferPointerv) { if (missing) *missing = "glGetBufferPointerv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLGETDEBUGMESSAGELOGPROC p_glGetDebugMessageLog = (PFNGLGETDEBUGMESSAGELOGPROC)resolver("glGetDebugMessageLog", user);
+    if (!p_glGetDebugMessageLog) { if (missing) *missing = "glGetDebugMessageLog"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETERRORPROC p_glGetError = (PFNGLGETERRORPROC)resolver("glGetError", user);
     if (!p_glGetError) { if (missing) *missing = "glGetError"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETFLOATVPROC p_glGetFloatv = (PFNGLGETFLOATVPROC)resolver("glGetFloatv", user);
@@ -1781,6 +1855,12 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glGetInternalformativ) { if (missing) *missing = "glGetInternalformativ"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETMULTISAMPLEFVPROC p_glGetMultisamplefv = (PFNGLGETMULTISAMPLEFVPROC)resolver("glGetMultisamplefv", user);
     if (!p_glGetMultisamplefv) { if (missing) *missing = "glGetMultisamplefv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLGETOBJECTLABELPROC p_glGetObjectLabel = (PFNGLGETOBJECTLABELPROC)resolver("glGetObjectLabel", user);
+    if (!p_glGetObjectLabel) { if (missing) *missing = "glGetObjectLabel"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLGETOBJECTPTRLABELPROC p_glGetObjectPtrLabel = (PFNGLGETOBJECTPTRLABELPROC)resolver("glGetObjectPtrLabel", user);
+    if (!p_glGetObjectPtrLabel) { if (missing) *missing = "glGetObjectPtrLabel"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLGETPOINTERVPROC p_glGetPointerv = (PFNGLGETPOINTERVPROC)resolver("glGetPointerv", user);
+    if (!p_glGetPointerv) { if (missing) *missing = "glGetPointerv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETPROGRAMINFOLOGPROC p_glGetProgramInfoLog = (PFNGLGETPROGRAMINFOLOGPROC)resolver("glGetProgramInfoLog", user);
     if (!p_glGetProgramInfoLog) { if (missing) *missing = "glGetProgramInfoLog"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETPROGRAMIVPROC p_glGetProgramiv = (PFNGLGETPROGRAMIVPROC)resolver("glGetProgramiv", user);
@@ -1877,12 +1957,20 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glMapBufferRange) { if (missing) *missing = "glMapBufferRange"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLMINSAMPLESHADINGPROC p_glMinSampleShading = (PFNGLMINSAMPLESHADINGPROC)resolver("glMinSampleShading", user);
     if (!p_glMinSampleShading) { if (missing) *missing = "glMinSampleShading"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLOBJECTLABELPROC p_glObjectLabel = (PFNGLOBJECTLABELPROC)resolver("glObjectLabel", user);
+    if (!p_glObjectLabel) { if (missing) *missing = "glObjectLabel"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLOBJECTPTRLABELPROC p_glObjectPtrLabel = (PFNGLOBJECTPTRLABELPROC)resolver("glObjectPtrLabel", user);
+    if (!p_glObjectPtrLabel) { if (missing) *missing = "glObjectPtrLabel"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLPAUSETRANSFORMFEEDBACKPROC p_glPauseTransformFeedback = (PFNGLPAUSETRANSFORMFEEDBACKPROC)resolver("glPauseTransformFeedback", user);
     if (!p_glPauseTransformFeedback) { if (missing) *missing = "glPauseTransformFeedback"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLPIXELSTOREIPROC p_glPixelStorei = (PFNGLPIXELSTOREIPROC)resolver("glPixelStorei", user);
     if (!p_glPixelStorei) { if (missing) *missing = "glPixelStorei"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLPOLYGONOFFSETPROC p_glPolygonOffset = (PFNGLPOLYGONOFFSETPROC)resolver("glPolygonOffset", user);
     if (!p_glPolygonOffset) { if (missing) *missing = "glPolygonOffset"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLPOPDEBUGGROUPPROC p_glPopDebugGroup = (PFNGLPOPDEBUGGROUPPROC)resolver("glPopDebugGroup", user);
+    if (!p_glPopDebugGroup) { if (missing) *missing = "glPopDebugGroup"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLPUSHDEBUGGROUPPROC p_glPushDebugGroup = (PFNGLPUSHDEBUGGROUPPROC)resolver("glPushDebugGroup", user);
+    if (!p_glPushDebugGroup) { if (missing) *missing = "glPushDebugGroup"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLREADBUFFERPROC p_glReadBuffer = (PFNGLREADBUFFERPROC)resolver("glReadBuffer", user);
     if (!p_glReadBuffer) { if (missing) *missing = "glReadBuffer"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLREADPIXELSPROC p_glReadPixels = (PFNGLREADPIXELSPROC)resolver("glReadPixels", user);
@@ -2155,6 +2243,12 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glCreateShader = watch ? watch_glCreateShader : p_glCreateShader;
     native_glCullFace = p_glCullFace;
     gd_glCullFace = watch ? watch_glCullFace : p_glCullFace;
+    native_glDebugMessageCallback = p_glDebugMessageCallback;
+    gd_glDebugMessageCallback = watch ? watch_glDebugMessageCallback : p_glDebugMessageCallback;
+    native_glDebugMessageControl = p_glDebugMessageControl;
+    gd_glDebugMessageControl = watch ? watch_glDebugMessageControl : p_glDebugMessageControl;
+    native_glDebugMessageInsert = p_glDebugMessageInsert;
+    gd_glDebugMessageInsert = watch ? watch_glDebugMessageInsert : p_glDebugMessageInsert;
     native_glDeleteBuffers = p_glDeleteBuffers;
     gd_glDeleteBuffers = watch ? watch_glDeleteBuffers : p_glDeleteBuffers;
     native_glDeleteFramebuffers = p_glDeleteFramebuffers;
@@ -2273,6 +2367,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glGetBufferParameteriv = watch ? watch_glGetBufferParameteriv : p_glGetBufferParameteriv;
     native_glGetBufferPointerv = p_glGetBufferPointerv;
     gd_glGetBufferPointerv = watch ? watch_glGetBufferPointerv : p_glGetBufferPointerv;
+    native_glGetDebugMessageLog = p_glGetDebugMessageLog;
+    gd_glGetDebugMessageLog = watch ? watch_glGetDebugMessageLog : p_glGetDebugMessageLog;
     native_glGetError = p_glGetError;
     gd_glGetError = watch ? watch_glGetError : p_glGetError;
     native_glGetFloatv = p_glGetFloatv;
@@ -2293,6 +2389,12 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glGetInternalformativ = watch ? watch_glGetInternalformativ : p_glGetInternalformativ;
     native_glGetMultisamplefv = p_glGetMultisamplefv;
     gd_glGetMultisamplefv = watch ? watch_glGetMultisamplefv : p_glGetMultisamplefv;
+    native_glGetObjectLabel = p_glGetObjectLabel;
+    gd_glGetObjectLabel = watch ? watch_glGetObjectLabel : p_glGetObjectLabel;
+    native_glGetObjectPtrLabel = p_glGetObjectPtrLabel;
+    gd_glGetObjectPtrLabel = watch ? watch_glGetObjectPtrLabel : p_glGetObjectPtrLabel;
+    native_glGetPointerv = p_glGetPointerv;
+    gd_glGetPointerv = watch ? watch_glGetPointerv : p_glGetPointerv;
     native_glGetProgramInfoLog = p_glGetProgramInfoLog;
     gd_glGetProgramInfoLog = watch ? watch_glGetProgramInfoLog : p_glGetProgramInfoLog;
     native_glGetProgramiv = p_glGetProgramiv;
@@ -2389,12 +2491,20 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glMapBufferRange = watch ? watch_glMapBufferRange : p_glMapBufferRange;
     native_glMinSampleShading = p_glMinSampleShading;
     gd_glMinSampleShading = watch ? watch_glMinSampleShading : p_glMinSampleShading;
+    native_glObjectLabel = p_glObjectLabel;
+    gd_glObjectLabel = watch ? watch_glObjectLabel : p_glObjectLabel;
+    native_glObjectPtrLabel = p_glObjectPtrLabel;
+    gd_glObjectPtrLabel = watch ? watch_glObjectPtrLabel : p_glObjectPtrLabel;
     native_glPauseTransformFeedback = p_glPauseTransformFeedback;
     gd_glPauseTransformFeedback = watch ? watch_glPauseTransformFeedback : p_glPauseTransformFeedback;
     native_glPixelStorei = p_glPixelStorei;
     gd_glPixelStorei = watch ? watch_glPixelStorei : p_glPixelStorei;
     native_glPolygonOffset = p_glPolygonOffset;
     gd_glPolygonOffset = watch ? watch_glPolygonOffset : p_glPolygonOffset;
+    native_glPopDebugGroup = p_glPopDebugGroup;
+    gd_glPopDebugGroup = watch ? watch_glPopDebugGroup : p_glPopDebugGroup;
+    native_glPushDebugGroup = p_glPushDebugGroup;
+    gd_glPushDebugGroup = watch ? watch_glPushDebugGroup : p_glPushDebugGroup;
     native_glReadBuffer = p_glReadBuffer;
     gd_glReadBuffer = watch ? watch_glReadBuffer : p_glReadBuffer;
     native_glReadPixels = p_glReadPixels;

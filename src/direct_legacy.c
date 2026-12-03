@@ -320,6 +320,7 @@ API(GLboolean,glAreTexturesResident,(GLsizei n,const GLuint* ids,GLboolean* valu
 API(void,glPrioritizeTextures,(GLsizei n,const GLuint* ids,const GLclampf* priorities)){(void)ids;(void)priorities;if(n<0)gd_api_error(GL_INVALID_VALUE);}
 API(void,glGetPointerv,(GLenum pname,void** p)){
     if(!gd_api_state_change())return;unsigned index;
+    if(pname==GL_DEBUG_CALLBACK_FUNCTION || pname==GL_DEBUG_CALLBACK_USER_PARAM){glGetPointerv(pname,p);return;}
     switch(pname){case GL_VERTEX_ARRAY_POINTER:index=POSITION_ARRAY_INDEX;break;case GL_COLOR_ARRAY_POINTER:index=COLOR_ARRAY_INDEX;break;case GL_NORMAL_ARRAY_POINTER:index=NORMAL_ARRAY_INDEX;break;case GL_SECONDARY_COLOR_ARRAY_POINTER:index=SECONDARY_COLOR_ARRAY_INDEX;break;case GL_FOG_COORDINATE_ARRAY_POINTER:index=FOG_COORD_ARRAY_INDEX;break;case GL_TEXTURE_COORD_ARRAY_POINTER:index=TEXCOORD_ARRAY_INDEX+currentRenderer->clientState.activeTexCoord;break;default:gd_api_error(GL_INVALID_ENUM);return;}
     *p=currentRenderer->clientState.vao->attribs[index].pointer;
 }
@@ -349,3 +350,5 @@ API(void, glProgramLocalParameters4fvEXT,
         ARBProgram_setLocalParameter(p, index + i, v[0], v[1], v[2], v[3]);
     }
 }
+
+API(void,glGetPointervKHR,(GLenum pname,void** params)){api_glGetPointerv(pname,params);}
