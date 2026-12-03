@@ -28,6 +28,12 @@ for n in names: c += [f'PFN{n.upper()}PROC gd_{n};']
 for n in names:
     ret, params = prototypes[n]
     arguments = [] if params == 'void' else [re.search(r'(\w+)\s*$', p).group(1) for p in params.split(',')]
+    # Header revisions rename parameters without changing their ABI.
+    # Emit positional names so generation is identical across SDK versions.
+    if arguments:
+        params = ', '.join(re.sub(r'\b' + re.escape(name) + r'\s*$', f'arg{i}', declaration)
+                           for i, (name, declaration) in enumerate(zip(arguments, params.split(','))))
+        arguments = [f'arg{i}' for i in range(len(arguments))]
     call = f'native_{n}({", ".join(arguments)})'
     c += [f'static PFN{n.upper()}PROC native_{n};',
           f'static {ret} GL_APIENTRY watch_{n}({params}) {{',
