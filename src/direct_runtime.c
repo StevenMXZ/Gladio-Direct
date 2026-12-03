@@ -356,7 +356,7 @@ int gd_clip_y(int height, int y, int extent) {
 }
 bool gd_context_can_direct(void) {
     const char* opt=getenv("GLADIO_DIRECT_PRESENT");
-    return currentRenderer&&currentRenderer->host.clipControl&&opt&&!strcmp(opt,"1");
+    return currentRenderer&&currentRenderer->host.clipControl&&(!opt||strcmp(opt,"0")!=0);
 }
 bool gd_context_has_direct(void) {
     GDContext* c=gd_context_current();
