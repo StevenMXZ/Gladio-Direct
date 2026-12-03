@@ -486,7 +486,7 @@ API(void,glNormal3sv,(const GLshort* v)){alias_glNormal3f((GLfloat)v[0], (GLfloa
 void alias_glNormalPointer(GLenum type, GLsizei stride, const void* pointer) __asm__("glNormalPointer");
 API(void,glNormalPointerEXT,(GLenum type, GLsizei stride, GLsizei count, const void* pointer)){alias_glNormalPointer(type, stride, pointer);}
 void alias_glPixelStorei(GLenum pname, GLint param) __asm__("glPixelStorei");
-API(void,glPixelStoref,(GLenum pname, GLfloat param)){alias_glPixelStorei(pname, (GLint)param);}
+API(void,glPixelStoref,(GLenum pname, GLfloat param)){alias_glPixelStorei(pname, pname==GL_UNPACK_SWAP_BYTES?param!=0:(GLint)param);}
 void alias_glPointParameterf(GLenum pname, GLfloat param) __asm__("glPointParameterf");
 API(void,glPointParameterfARB,(GLenum pname, GLfloat param)){alias_glPointParameterf(pname, param);}
 void alias_glPointParameterf(GLenum pname, GLfloat param) __asm__("glPointParameterf");

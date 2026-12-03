@@ -211,6 +211,7 @@ typedef struct GLRenderer {
     bool conditionalActive, conditionalPass;
     GLuint conditionalQuery;
 
+    bool unpackSwapBytes;
     GDRenderProfile profile;
     unsigned driverErrorMessages, apiErrorMessages, errorOriginMessages;
     uint32_t driverErrorHashes[16];

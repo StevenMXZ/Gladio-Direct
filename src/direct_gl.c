@@ -57,7 +57,11 @@ API(void, glBlendEquation, (GLenum mode)) { if (state_change()) glBlendEquation(
 API(void, glCullFace, (GLenum mode)) { if (state_change()) glCullFace(mode); }
 API(void, glFrontFace, (GLenum mode)) { if (state_change()) glFrontFace(mode); }
 API(void, glLineWidth, (GLfloat width)) { if (state_change()) glLineWidth(width); }
-API(void, glPixelStorei, (GLenum pname, GLint param)) { if (state_change()) glPixelStorei(pname,param); }
+API(void, glPixelStorei, (GLenum pname, GLint param)) {
+    if (!state_change()) return;
+    if (pname==GL_UNPACK_SWAP_BYTES) {currentRenderer->unpackSwapBytes=param!=0;return;}
+    glPixelStorei(pname,param);
+}
 API(void, glFinish, (void)) {
     if(!state_change())return;
     uint64_t start=gd_profile_start(&currentRenderer->profile);
@@ -249,6 +253,7 @@ API(void, glUniform4f, (GLint location, GLfloat x, GLfloat y, GLfloat z, GLfloat
 }
 API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
     if (!state_change()) return;
+    if(currentRenderer && pname==GL_UNPACK_SWAP_BYTES){*params=currentRenderer->unpackSwapBytes;return;}
     if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q){*params=!!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));return;}
     switch (pname) {
         case GL_TEXTURE_1D: case GL_TEXTURE_2D: case GL_TEXTURE_3D:
@@ -325,6 +330,7 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
 }
 API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
     if(!state_change())return;
+    if(currentRenderer && pname==GL_UNPACK_SWAP_BYTES){*params=currentRenderer->unpackSwapBytes;return;}
     if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q){*params=!!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));return;}
     switch(pname){
     case GL_TEXTURE_1D: case GL_TEXTURE_2D: case GL_TEXTURE_3D:
@@ -352,6 +358,7 @@ API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
 }
 API(void, glGetFloatv, (GLenum pname, GLfloat* params)) {
     if (!state_change()) return;
+    if(currentRenderer && pname==GL_UNPACK_SWAP_BYTES){*params=currentRenderer->unpackSwapBytes;return;}
     if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q){*params=!!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));return;}
     switch (pname) {
         case GL_TEXTURE_1D: case GL_TEXTURE_2D: case GL_TEXTURE_3D:
