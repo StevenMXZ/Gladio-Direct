@@ -224,6 +224,25 @@ int main(int argc, char** argv) {
 
     if (has_extension(list, "GL_ARB_timer_query")) {
         fprintf(stderr, "Testing native timer query\n");
+        /* BFG's first splash: exact extension token, ARB query entry points,
+           native TIME_ELAPSED, then 64-bit EXT result fallback. */
+        assert(strstr(list,"GL_ARB_occlusion_query"));
+        assert(has_extension(list,"GL_ARB_occlusion_query"));
+        LOAD(PFNGLGENQUERIESPROC, gen_arb, "glGenQueriesARB");
+        LOAD(PFNGLBEGINQUERYPROC, begin_arb, "glBeginQueryARB");
+        LOAD(PFNGLENDQUERYPROC, end_arb, "glEndQueryARB");
+        LOAD(PFNGLDELETEQUERIESPROC, delete_arb, "glDeleteQueriesARB");
+        LOAD(PFNGLFLUSHPROC, flush_bfg, "glFlush");
+        LOAD(PFNGLCLEARPROC, clear_bfg, "glClear");
+        LOAD(GetQueryObject64, result_bfg, "glGetQueryObjectui64vEXT");
+        GLuint bfgQuery;gen_arb(1,&bfgQuery);
+        begin_arb(0x88bf,bfgQuery); /* GL_TIME_ELAPSED */
+        clear_bfg(GL_COLOR_BUFFER_BIT);
+        end_arb(0x88bf);flush_bfg();
+        GLuint64 elapsed_bfg=0;
+        result_bfg(bfgQuery,GL_QUERY_RESULT,&elapsed_bfg);
+        delete_arb(1,&bfgQuery);
+        assert(error()==GL_NO_ERROR);
         LOAD(QueryCounter, counter, "glQueryCounter");
         LOAD(GetQueryObject64, query64, "glGetQueryObjectui64vEXT");
         LOAD(GetQueryObject64, query64_arb, "glGetQueryObjectui64vARB");
