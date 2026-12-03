@@ -340,6 +340,12 @@ API(void,glPrimitiveRestartIndex,(GLuint index)){
     if(gd_api_state_change())currentRenderer->state.restartIndex=index;
 }
 
+#if defined(GLADIO_HOST_X11_TEST) && !defined(__ANDROID__)
+/* Exercise index remapping even on hosts with a native provoking extension. */
+GD_PUBLIC void gd_test_disable_native_provoking(void) {
+    if(currentRenderer)currentRenderer->host.provokingVertex=NULL;
+}
+#endif
 API(void,glProvokingVertex,(GLenum convention)) {
     if(!gd_api_state_change())return;
     if(convention!=0x8e4d && convention!=0x8e4e) { gd_api_error(GL_INVALID_ENUM); return; }

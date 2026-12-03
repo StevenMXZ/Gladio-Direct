@@ -58,6 +58,8 @@ int main(int argc, char **argv) {
   glDrawArrays(GL_TRIANGLES, 0, 3);
   glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
   assert(pixel[2] == 255 && !glGetError());
+  void (*disable_native)(void)=dlsym(lib,"gd_test_disable_native_provoking");
+  assert(disable_native);disable_native();
   glProvokingVertex(0x8e4d);
   GLint convention = 0;
   glGetIntegerv(0x8e4f, &convention);
