@@ -44,6 +44,75 @@ int main(int argc,char** argv){
     assert(!get_property(d,win,engine_atom,0,64,0,31,&actual_type,&actual_format,&count_items,&remaining,&engine));
     assert(actual_format==8&&count_items==6&&engine&&!memcmp(engine,"Gladio",6));
     free(engine);
+    if(getenv("GLADIO_TEST_DIRECT")){
+        int (*supported)(void)=dlsym(gl,"gd_test_direct_supported");
+        int (*is_direct)(void)=dlsym(gl,"gd_test_direct_active");
+        int (*present)(int,int,void*)=dlsym(gl,"gd_test_present_pixel");
+        assert(supported&&is_direct&&present);
+        if(supported()){
+            FN(PFNGLENABLEPROC,enable_direct,"glEnable");FN(PFNGLDISABLEPROC,disable_direct,"glDisable");
+            FN(PFNGLSCISSORPROC,scissor_direct,"glScissor");FN(PFNGLVIEWPORTPROC,viewport_direct,"glViewport");
+            color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);glXSwapBuffers(d,win);assert(is_direct());
+            /* Rejected make-current requests leave the current backbuffer alone. */
+            assert(!glXMakeContextCurrent(d, win, win, NULL));
+            assert(!glXMakeContextCurrent(d, 0, win, ctx));
+            assert(is_direct());
+            for(int i=0;i<8;i++){
+                disable_direct(GL_SCISSOR_TEST);color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
+                enable_direct(GL_SCISSOR_TEST);scissor_direct(0,0,4,4);
+                viewport_direct(1,2,20,24);
+                GLint v[4];get(GL_VIEWPORT,v);assert(v[0]==1&&v[1]==2&&v[2]==20&&v[3]==24);
+                get(GL_SCISSOR_BOX,v);assert(v[1]==0&&v[3]==4);
+                color(0,0,1,1);clear(GL_COLOR_BUFFER_BIT);glXSwapBuffers(d,win);
+                assert(is_direct()&&!error());
+                unsigned char p[4];assert(present(1,0,p)&&p[0]>240&&p[2]<10);
+                assert(present(1,31,p)&&p[2]>240&&p[0]<10);
+            }
+            /* Clip-control must preserve CCW front faces and rasterize
+               legacy vertices into the correct physical image rows. */
+            void (*begin)(GLenum)=dlsym(gl,"glBegin");void (*end)(void)=dlsym(gl,"glEnd");
+            void (*vertex)(GLfloat,GLfloat)=dlsym(gl,"glVertex2f");
+            void (*vertexColor)(GLfloat,GLfloat,GLfloat,GLfloat)=dlsym(gl,"glColor4f");
+            assert(begin&&end&&vertex&&vertexColor);
+            disable_direct(GL_SCISSOR_TEST);viewport_direct(0,0,32,32);
+            color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
+            enable_direct(GL_CULL_FACE);vertexColor(0,0,1,1);
+            begin(GL_TRIANGLES);vertex(-1,-1);vertex(1,-1);vertex(-1,-0.5f);end();
+            glXSwapBuffers(d,win);
+            unsigned char p[4];assert(is_direct()&&!error());
+            assert(present(1,31,p)&&p[2]>240&&p[0]<10);
+            assert(present(1,0,p)&&p[0]>240&&p[2]<10);
+            disable_direct(GL_CULL_FACE);
+            /* Offscreen FBO remains lower-left; mixed blit reverses only
+               the destination endpoints. */
+            FN(PFNGLGENFRAMEBUFFERSPROC,gen_fbo,"glGenFramebuffers");
+            FN(PFNGLBINDFRAMEBUFFERPROC,bind_fbo,"glBindFramebuffer");
+            FN(PFNGLGENRENDERBUFFERSPROC,gen_rb,"glGenRenderbuffers");
+            FN(PFNGLBINDRENDERBUFFERPROC,bind_rb,"glBindRenderbuffer");
+            FN(PFNGLRENDERBUFFERSTORAGEPROC,storage_rb,"glRenderbufferStorage");
+            FN(PFNGLFRAMEBUFFERRENDERBUFFERPROC,attach_rb,"glFramebufferRenderbuffer");
+            FN(PFNGLBLITFRAMEBUFFERPROC,blit_direct,"glBlitFramebuffer");
+            FN(PFNGLDELETEFRAMEBUFFERSPROC,delete_fbo,"glDeleteFramebuffers");
+            FN(PFNGLDELETERENDERBUFFERSPROC,delete_rb,"glDeleteRenderbuffers");
+            GLuint fb,rb;gen_fbo(1,&fb);gen_rb(1,&rb);
+            bind_rb(GL_RENDERBUFFER,rb);storage_rb(GL_RENDERBUFFER,GL_RGBA8,4,4);
+            bind_fbo(GL_FRAMEBUFFER,fb);attach_rb(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,rb);
+            color(0,1,0,1);clear(GL_COLOR_BUFFER_BIT);
+            bind_fbo(GL_DRAW_FRAMEBUFFER,0);color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
+            blit_direct(0,0,4,4,0,0,4,4,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+            bind_fbo(GL_FRAMEBUFFER,0);delete_fbo(1,&fb);delete_rb(1,&rb);
+            glXSwapBuffers(d,win);assert(is_direct()&&!error());
+            assert(present(1,31,p)&&p[1]>240&&p[0]<10);
+            assert(present(1,0,p)&&p[0]>240&&p[1]<10);
+            /* ReadPixels escapes while preserving the logical orientation. */
+            color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
+            enable_direct(GL_SCISSOR_TEST);scissor_direct(0,0,4,4);color(0,0,1,1);clear(GL_COLOR_BUFFER_BIT);
+            read(1,1,1,1,GL_RGBA,GL_UNSIGNED_BYTE,p);
+            assert(!is_direct()&&p[2]>240&&p[0]<10&&!error());
+            read(1,31,1,1,GL_RGBA,GL_UNSIGNED_BYTE,p);assert(p[0]>240&&p[2]<10);
+            disable_direct(GL_SCISSOR_TEST);viewport_direct(0,0,32,32);
+        }else fprintf(stderr,"GL_EXT_clip_control unavailable; direct test skipped\n");
+    }
     for(int i=0;i<9;i++){
         color(i%2,!(i%2),0,1);clear(GL_COLOR_BUFFER_BIT);unsigned char pixel[4];
         read(1,1,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[i%2?0:1]>240);

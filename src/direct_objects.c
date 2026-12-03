@@ -607,6 +607,7 @@ API(void,glBindFramebuffer,(GLenum target,GLuint id)){
     GLClientState* s=&currentRenderer->clientState;
     if(target==GL_FRAMEBUFFER||target==GL_DRAW_FRAMEBUFFER){GLuint f=id?id:gd_default_framebuffer(GL_DRAW_FRAMEBUFFER);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,f);s->framebuffer[0]=s->framebuffer[1]=f;}
     if(target==GL_FRAMEBUFFER||target==GL_READ_FRAMEBUFFER){GLuint f=id?id:gd_default_framebuffer(GL_READ_FRAMEBUFFER);glBindFramebuffer(GL_READ_FRAMEBUFFER,f);s->framebuffer[2]=f;}
+    gd_context_update_clip();
 }
 API(void,glDeleteFramebuffers,(GLsizei n,const GLuint* ids)){
     if(!gd_api_state_change())return;if(n<0){gd_api_error(GL_INVALID_VALUE);return;}
@@ -638,6 +639,9 @@ API(void,glRenderbufferStorage,(GLenum target,GLenum format,GLsizei w,GLsizei h)
 API(void,glDrawBuffer,(GLenum buffer)){
     if(!gd_api_state_change())return;GLuint bound=currentRenderer->clientState.framebuffer[1];
     if(bound==gd_default_framebuffer(GL_DRAW_FRAMEBUFFER)){
+        if((buffer==GL_FRONT||buffer==GL_FRONT_LEFT||buffer==GL_FRONT_AND_BACK)&&
+           !gd_glx_require_unflipped("draw-front"))return;
+        bound=gd_default_framebuffer(GL_DRAW_FRAMEBUFFER);
         if(buffer==GL_FRONT||buffer==GL_FRONT_LEFT||buffer==GL_BACK||buffer==GL_BACK_LEFT||buffer==GL_FRONT_AND_BACK){currentRenderer->drawFront=buffer==GL_FRONT||buffer==GL_FRONT_LEFT||buffer==GL_FRONT_AND_BACK;buffer=bound?GL_COLOR_ATTACHMENT0:GL_BACK;}
     }glDrawBuffers(1,&buffer);
 }
@@ -667,7 +671,9 @@ API(void,glBlitFramebuffer,(GLint srcX0,GLint srcY0,GLint srcX1,GLint srcY1,
     GLint dstX0,GLint dstY0,GLint dstX1,GLint dstY1,GLbitfield mask,GLenum filter)){
     if(!gd_api_state_change())return;
     if(!GLRenderer_shouldDraw(currentRenderer))return;
-    glBlitFramebuffer(srcX0,srcY0,srcX1,srcY1,dstX0,dstY0,dstX1,dstY1,mask,filter);
+    int srcHeight=gd_context_direct_height(GL_READ_FRAMEBUFFER),dstHeight=gd_context_direct_height(GL_DRAW_FRAMEBUFFER);
+    glBlitFramebuffer(srcX0,gd_clip_y(srcHeight,srcY0,0),srcX1,gd_clip_y(srcHeight,srcY1,0),
+                      dstX0,gd_clip_y(dstHeight,dstY0,0),dstX1,gd_clip_y(dstHeight,dstY1,0),mask,filter);
     GLuint target=gd_default_framebuffer(GL_DRAW_FRAMEBUFFER);
     if(target&&(mask&GL_COLOR_BUFFER_BIT)&&currentRenderer->clientState.framebuffer[1]==target)
         currentRenderer->defaultBlitPending=true;

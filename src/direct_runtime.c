@@ -7,6 +7,7 @@
 #include <dlfcn.h>
 #include <stdarg.h>
 #include <sys/socket.h>
+#include <limits.h>
 #ifdef __ANDROID__
 #include <android/hardware_buffer.h>
 #endif
@@ -14,7 +15,7 @@
 typedef struct GDShare { unsigned refs;ArrayList retiredTextures,retiredBuffers; } GDShare;
 struct GDTarget {
     int width, height, refs, kind;
-    bool deleted;
+    bool deleted, direct;
     EGLSurface surface;
     EGLImageKHR image;
 #ifdef __ANDROID__
@@ -199,6 +200,13 @@ fail:
 out:
     pthread_mutex_unlock(&runtime_mutex); return t;
 }
+bool gd_target_enable_direct(GDTarget* t) {
+    pthread_mutex_lock(&runtime_mutex);
+    bool enabled = target_valid(t) && t->kind > 0;
+    if (enabled) t->direct = true;
+    pthread_mutex_unlock(&runtime_mutex);
+    return enabled;
+}
 void gd_target_destroy(GDTarget* t) {
     pthread_mutex_lock(&runtime_mutex);
     if (target_valid(t)) { t->deleted=true; target_unref(t); }
@@ -262,7 +270,7 @@ static GDView* view(GDContext* c, GDTarget* t) {
     glGenFramebuffers(1,&v->fbo);
     glBindFramebuffer(GL_FRAMEBUFFER,v->fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,v->texture,0);
-    if(t->kind<0){
+    if(t->kind<0||t->direct){
         glGenRenderbuffers(1,&v->depth);
         glBindRenderbuffer(GL_RENDERBUFFER,v->depth);
         glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,t->width,t->height);
@@ -334,6 +342,43 @@ GDContext* gd_context_current(void) { pthread_once(&key_once,make_key);return pt
 unsigned gd_default_framebuffer(unsigned target) {
     GDContext* c=gd_context_current();return !c?0:target==GL_READ_FRAMEBUFFER?c->default_read:c->default_draw;
 }
+int gd_clip_y(int height, int y, int extent) {
+    if(!height)return y;
+    int64_t flipped=(int64_t)height-y-extent;
+    return flipped<INT_MIN?INT_MIN:flipped>INT_MAX?INT_MAX:(int)flipped;
+}
+bool gd_context_can_direct(void) {
+    const char* opt=getenv("GLADIO_DIRECT_PRESENT");
+    return currentRenderer&&currentRenderer->host.clipControl&&opt&&!strcmp(opt,"1");
+}
+bool gd_context_has_direct(void) {
+    GDContext* c=gd_context_current();
+    return c&&((c->draw&&c->draw->direct)||(c->read&&c->read->direct));
+}
+int gd_context_direct_height(unsigned target) {
+    GDContext* c=gd_context_current();
+    if(!c)return 0;
+    bool read=target==GL_READ_FRAMEBUFFER;
+    GDTarget* t=read?c->read:c->draw;
+    GLuint bound=c->renderer.clientState.framebuffer[read?2:1];
+    return t&&t->direct&&bound==(read?c->default_read:c->default_draw)?t->height:0;
+}
+static void update_clip(GDContext* c) {
+    GLRenderer* r=&c->renderer;
+    int height=c->draw&&c->draw->direct&&r->clientState.framebuffer[1]==c->default_draw?c->draw->height:0;
+    if(height==r->clipHeight)return;
+    GLint vp[4],scissor[4];
+    glGetIntegerv(GL_VIEWPORT,vp);glGetIntegerv(GL_SCISSOR_BOX,scissor);
+    vp[1]=gd_clip_y(r->clipHeight,vp[1],vp[3]);
+    scissor[1]=gd_clip_y(r->clipHeight,scissor[1],scissor[3]);
+    r->host.clipControl(height?0x8CA2:0x8CA1,0x935E); /* UPPER/LOWER_LEFT, NEGATIVE_ONE_TO_ONE */
+    r->clipHeight=height;
+    glViewport(vp[0],gd_clip_y(height,vp[1],vp[3]),vp[2],vp[3]);
+    glScissor(scissor[0],gd_clip_y(height,scissor[1],scissor[3]),scissor[2],scissor[3]);
+}
+void gd_context_update_clip(void) {
+    GDContext* c=gd_context_current();if(c)update_clip(c);
+}
 static void detect_host_capabilities(GLRenderer* renderer) {
     GLint count = 0;
     bool disjointTimerQuery = false;
@@ -351,6 +396,8 @@ static void detect_host_capabilities(GLRenderer* renderer) {
             renderer->hostColorFloat = true;
         else if (strcmp(name, "GL_EXT_color_buffer_half_float") == 0)
             renderer->hostColorHalfFloat = true;
+        else if (strcmp(name, "GL_EXT_clip_control") == 0)
+            host->clipControl = (void (*)(GLenum,GLenum))resolve_gles("glClipControlEXT", NULL);
         else if (strcmp(name, "GL_EXT_buffer_storage") == 0)
             host->bufferStorage = (PFNGLBUFFERSTORAGEEXTPROC)resolve_gles("glBufferStorageEXT", NULL);
         else if (strcmp(name, "GL_EXT_depth_clamp") == 0)
@@ -433,15 +480,27 @@ int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
         currentRenderer=&c->renderer;
         GDView *dv=view(c,draw),*rv=draw==read?dv:view(c,read);
         if((draw&&draw->kind&&!dv)||(read&&read->kind&&!rv))goto failed_current;
+        if(((draw&&draw->direct)||(read&&read->direct))&&
+           (!c->initialized||!c->renderer.host.clipControl))goto failed_current;
         GLuint df=dv?dv->fbo:0,rf=rv?rv->fbo:0;
         if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);detect_host_capabilities(&c->renderer);if(c->renderer.profile.enabled)println("GladioPersistent enabled=%d supported=%d",c->renderer.persistentStreams,c->renderer.host.bufferStorage!=NULL);c->initialized=true;for(int k=0;k<MAX_GENERIC_VERTEX_ATTRIBS;k++)c->renderer.genericValues[k][3]=1;
             if(draw){glViewport(0,0,draw->width,draw->height);glScissor(0,0,draw->width,draw->height);}}
+        bool preserveDraw=c->draw&&draw&&(c->draw->direct||draw->direct)&&
+            c->renderer.clientState.framebuffer[1]==c->default_draw;
+        bool preserveRead=c->read&&read&&(c->read->direct||read->direct)&&
+            c->renderer.clientState.framebuffer[2]==c->default_read;
+        GLint oldDraw=GL_COLOR_ATTACHMENT0,oldRead=GL_COLOR_ATTACHMENT0;
+        if(preserveDraw)glGetIntegerv(GL_DRAW_BUFFER0,&oldDraw);
+        if(preserveRead)glGetIntegerv(GL_READ_BUFFER,&oldRead);
         if(draw)++draw->refs;if(read)++read->refs;
         target_unref(c->draw);target_unref(c->read);c->draw=draw;c->read=read;
         GLClientState* s=&c->renderer.clientState;
         if(s->framebuffer[1]==c->default_draw){glBindFramebuffer(GL_DRAW_FRAMEBUFFER,df);s->framebuffer[1]=df;s->framebuffer[0]=df;}
         if(s->framebuffer[2]==c->default_read){glBindFramebuffer(GL_READ_FRAMEBUFFER,rf);s->framebuffer[2]=rf;}
         c->default_draw=df;c->default_read=rf;c->renderer.displayBuffer=df;
+        if(preserveDraw){GLenum value=oldDraw==GL_NONE?GL_NONE:df?GL_COLOR_ATTACHMENT0:GL_BACK;glDrawBuffers(1,&value);}
+        if(preserveRead)glReadBuffer(oldRead==GL_NONE?GL_NONE:rf?GL_COLOR_ATTACHMENT0:GL_BACK);
+        update_clip(c);
         if(draw){c->renderer.displaySize[0]=draw->width;c->renderer.displaySize[1]=draw->height;}
         sweep_views(c,false);collect_shared_locked(c);c->owned=true;c->owner=pthread_self();
     }
@@ -470,7 +529,7 @@ void gd_context_destroy(GDContext* c){
             old->owned=false;pthread_setspecific(current_key,NULL);currentRenderer=NULL;}
     }}pthread_mutex_unlock(&runtime_mutex);
 }
-static void thread_exit(void* value){pthread_setspecific(current_key,value);gd_context_release();}
+static void thread_exit(void* value){pthread_setspecific(current_key,value);gd_glx_release_thread();}
 int gd_runtime_shutdown(void){
     pthread_mutex_lock(&runtime_mutex);
     if(contexts||targets){error("Contexts or targets still exist");pthread_mutex_unlock(&runtime_mutex);return 0;}
@@ -542,6 +601,34 @@ void gd_delete_shared_texture(unsigned id){
 out:pthread_mutex_unlock(&runtime_mutex);
 }
 
+/* Preserve logical color, depth and stencil when leaving direct rendering. */
+int gd_context_copy_unflipped(GDTarget* target) {
+    pthread_mutex_lock(&runtime_mutex);
+    GDContext* c=gd_context_current();int ok=0;
+    if(!c||!c->draw||!c->draw->direct||!target_valid(target))goto out;
+    GDView* src=view(c,c->draw);GDView* dst=view(c,target);
+    if(!src||!dst||!src->depth||!dst->depth||target->width!=c->draw->width||target->height!=c->draw->height)goto out;
+    GLenum prior=glGetError();if(prior&&!c->renderer.apiError)c->renderer.apiError=prior;
+    GLint draw=c->renderer.clientState.framebuffer[1],read=c->renderer.clientState.framebuffer[2];
+    GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST);
+    if(scissor)glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,src->fbo);
+    GLint oldRead;glGetIntegerv(GL_READ_BUFFER,&oldRead);glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dst->fbo);
+    GLint oldDraw;glGetIntegerv(GL_DRAW_BUFFER0,&oldDraw);
+    const GLenum color=GL_COLOR_ATTACHMENT0;glDrawBuffers(1,&color);
+    int w=target->width,h=target->height;
+    glBlitFramebuffer(0,h,w,0,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+    glBlitFramebuffer(0,h,w,0,0,0,w,h,GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT,GL_NEAREST);
+    const GLenum restore=oldDraw;glDrawBuffers(1,&restore);glReadBuffer(oldRead);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+    if(scissor)glEnable(GL_SCISSOR_TEST);
+    GLenum errorCode=glGetError();ok=errorCode==GL_NO_ERROR;
+    if(!ok)println("gladio: direct migration failed: 0x%x",errorCode);
+out:
+    pthread_mutex_unlock(&runtime_mutex);return ok;
+}
+
 /* One stable render attachment per drawable. Only the exported color image
    rotates, so steady-state presentation never rebinds the EGL context. */
 int gd_context_prepare_present(GDTarget* output) {
@@ -550,6 +637,7 @@ int gd_context_prepare_present(GDTarget* output) {
     int ok = 0;
     if (!c || !c->draw || !target_valid(output))
         goto out;
+    if(c->draw==output&&output->direct){ok=1;goto out;}
     sweep_views(c, false);
     GDView* src = view(c, c->draw);
     GDView* dst = view(c, output);

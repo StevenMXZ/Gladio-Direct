@@ -6,7 +6,7 @@
 #include <time.h>
 
 typedef struct GDDisplay GDDisplay;
-typedef struct GDFrame {GDTarget* target;uint32_t pixmap,serial,waitFence;bool busy;struct GDFrame* next;} GDFrame;
+typedef struct GDFrame {GDTarget* target;uint32_t pixmap,serial,waitFence;bool busy,direct;struct GDFrame* next;} GDFrame;
 typedef struct GDDrawable {
     GLXDrawable id;uint32_t window,eid;unsigned width,height,depth;
     bool pbuffer,hudPublished,profile;int interval;
@@ -15,6 +15,7 @@ typedef struct GDDrawable {
     unsigned profileGaps[17],profileGapCount;
     unsigned profileFrames;GDWire* wire;GDTarget* render;
     GDFrame* frames[3];GDFrame* retired;unsigned nextSlot;uint32_t serial,complete;
+    GDFrame* active;unsigned directOwner,profileDirectFrames;bool directDisabled;
     unsigned pendingWidth,pendingHeight;
     bool recheckGeometry;
     uint64_t msc,ust;unsigned long events;
@@ -187,16 +188,18 @@ static int resize(GDDrawable* p, unsigned width, unsigned height, unsigned depth
     p->height = height;
     p->depth = depth;
     p->nextSlot = 0;
+    p->active=NULL;p->directOwner=0;
     return 1;
 }
-static GDFrame* frame_for_present(GDDrawable* p) {
-    unsigned slot = p->nextSlot;
+static GDFrame* frame_for_slot(GDDrawable* p,unsigned slot) {
     GDFrame* frame = p->frames[slot];
     if (!frame) {
         frame = calloc(1, sizeof(*frame));
         if (!frame)
             return NULL;
         frame->target = gd_target_create(p->width, p->height, p->depth);
+        if (frame->target && !p->directDisabled && gd_context_can_direct())
+            frame->direct = gd_target_enable_direct(frame->target);
         uint32_t pixmap = gd_wire_id(p->wire);
         if (!frame->target || !pixmap ||
             !gd_wire_import(p->wire, p->window, pixmap, p->width, p->height, p->depth, frame->target)) {
@@ -227,12 +230,61 @@ static GDDrawable* window(GDDisplay* d,GLXDrawable id){
 fail:
     if(p->wire)gd_wire_close(p->wire);free(p);return NULL;
 }
-static GDTarget* back(GDDrawable* p){return p->render;}
+static GDTarget* back(GDDrawable* p){return p->active?p->active->target:p->render;}
+static int leave_direct(GLXContext c,GDDrawable* p,const char* reason) {
+    if(!p||!p->active)return 1;
+    if(p->directOwner!=c->token)return 0;
+    GLRenderer_drawImmediate(currentRenderer);
+    if(!gd_context_copy_unflipped(p->render)||!gd_context_bind(c->backend,p->render,p->render))return 0;
+    p->active=NULL;p->directOwner=0;p->directDisabled=true;
+    if(p->profile)println("GladioPresent fallback=%s",reason);
+    return 1;
+}
+int gd_glx_require_unflipped(const char* reason) {
+    if(!gd_context_has_direct())return 1;
+    pthread_mutex_lock(&mutex);
+    GLXContext c=current();
+    int ok=c&&leave_direct(c,find_drawable(c->display,c->draw),reason);
+    pthread_mutex_unlock(&mutex);
+    if(!ok&&currentRenderer&&!currentRenderer->apiError)currentRenderer->apiError=GL_INVALID_OPERATION;
+    return ok;
+}
+void gd_glx_release_thread(void) {
+    pthread_mutex_lock(&mutex);
+    GLXContext c = current();
+    GDDrawable* p = c ? find_drawable(c->display, c->draw) : NULL;
+    if (p && p->active && p->directOwner == c->token && !leave_direct(c, p, "thread-release")) {
+        /* The owner is exiting even when migration fails. Do not leave a
+           drawable pinned to a context that can no longer update it. */
+        p->active = NULL;
+        p->directOwner = 0;
+        p->directDisabled = true;
+    }
+    gd_context_release();
+    reap_contexts();
+    pthread_mutex_unlock(&mutex);
+}
 Bool glXMakeContextCurrent(Display* dpy,GLXDrawable draw,GLXDrawable read,GLXContext c){
     pthread_mutex_lock(&mutex);int ok=0;
-    if(!c){ok=!draw&&!read&&gd_context_release();goto out;}
-    if(!valid_context(c)||c->deleted||c->display->dpy!=dpy)goto out;
-    GDDrawable *d=window(c->display,draw),*r=draw==read?d:window(c->display,read);if(!d||!r)goto out;
+    if (c ? (!valid_context(c) || c->deleted || c->display->dpy != dpy || !draw || !read)
+          : (draw || read)) goto out;
+    GDDrawable *d = NULL, *r = NULL;
+    if (c) {
+        d = window(c->display, draw);
+        r = draw == read ? d : window(c->display, read);
+        if (!d || !r) goto out;
+    }
+    GLXContext old=current();
+    if(old&&(old!=c||old->draw!=draw||old->read!=read)){
+        GDDrawable* previous=find_drawable(old->display,old->draw);
+        if(previous&&previous->active){
+            if(old->deleted){previous->active=NULL;previous->directOwner=0;previous->directDisabled=true;}
+            else if(!leave_direct(old,previous,"context-switch"))goto out;
+        }
+    }
+    if(!c){ok=gd_context_release();goto out;}
+    if((d->active&&(d->directOwner!=c->token||d!=r))||
+       (r->active&&(r->directOwner!=c->token||d!=r)))goto out;
     ok=gd_context_bind(c->backend,back(d),back(r));if(ok){c->draw=draw;c->read=read;
         currentRenderer->apiMajor=c->major;currentRenderer->apiMinor=c->minor;currentRenderer->apiProfile=c->profile;currentRenderer->apiFlags=c->flags;currentRenderer->doubleBuffered=!d->pbuffer&&c->config->doubleBuffered;
         if(!c->everBound){currentRenderer->drawFront=!c->config->doubleBuffered;c->everBound=true;}
@@ -269,7 +321,9 @@ static void destroy_drawable(Display* dpy,GLXDrawable id){
 void glXDestroyPbuffer(Display* dpy,GLXPbuffer id){destroy_drawable(dpy,id);}
 void glXDestroyWindow(Display* dpy,GLXWindow id){destroy_drawable(dpy,id);}
 void glXDestroyContext(Display* dpy,GLXContext c){
-    pthread_mutex_lock(&mutex);if(valid_context(c)&&c->display->dpy==dpy){c->deleted=true;if(gd_context_id(c->backend)==c->token)gd_context_destroy(c->backend);}
+    pthread_mutex_lock(&mutex);if(valid_context(c)&&c->display->dpy==dpy){
+        if(current()==c)(void)leave_direct(c,find_drawable(c->display,c->draw),"context-destroy");
+        c->deleted=true;if(gd_context_id(c->backend)==c->token)gd_context_destroy(c->backend);}
     reap_contexts();pthread_mutex_unlock(&mutex);
 }
 static uint64_t profile_time(void) {
@@ -280,11 +334,12 @@ static uint64_t profile_time(void) {
 
 /* Opt-in producer metrics. Reuse includes waiting for a previous GPU job and
    Present Idle, while submit measures CPU time in SwapBuffers itself. */
-static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint64_t prepare,bool async) {
+static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint64_t prepare,bool async,bool direct) {
     if(!start)return;
     uint64_t now=profile_time();
     if(!window->profileStart)window->profileStart=start;
     window->profileFrames++;
+    window->profileDirectFrames+=direct;
     window->profileSwapNs+=now-start;
     if(now-start>window->profileMaxSwap)window->profileMaxSwap=now-start;
     if(window->profileLastSwap){
@@ -311,6 +366,9 @@ static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint6
     }
     println("GladioFrameGap max_ms=%.3f p95_bucket_ms=%u p99_bucket_ms=%u max_swap_ms=%.3f",
         window->profileMaxGap/1e6,1u<<p95,1u<<p99,window->profileMaxSwap/1e6);
+    println("GladioPresent direct_frames=%u copied_frames=%u",window->profileDirectFrames,
+        window->profileFrames-window->profileDirectFrames);
+    window->profileDirectFrames=0;
     if(currentRenderer)GLRenderer_profileReport(currentRenderer);
     window->profileMaxGap=window->profileMaxSwap=window->profileGapCount=0;
     memset(window->profileGaps,0,sizeof(window->profileGaps));
@@ -319,7 +377,7 @@ static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint6
     window->profileStart=now;
 }
 
-static int swap_buffers(Display* dpy, GLXDrawable id, bool finish) {
+static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
     pthread_mutex_lock(&mutex);
     int submitted = 0;
     GLXContext c = current();
@@ -345,7 +403,8 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish) {
             goto out;
     }
     uint64_t reuse_start=p->profile?profile_time():0;
-    GDFrame* frame = frame_for_present(p);
+    GDFrame* frame = p->active?p->active:frame_for_slot(p,p->nextSlot);
+    bool direct=p->active!=NULL;
     uint64_t reuse_ns=p->profile?profile_time()-reuse_start:0;
     uint64_t prepare_start=p->profile?profile_time():0;
     if (!frame)
@@ -358,23 +417,51 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish) {
     void* gpu_fence = frame->waitFence && !finish ? gd_present_create_fence() : NULL;
     if (!gpu_fence)
         glFinish();
+    /* Bind the next idle image before handing the current one to X11. */
+    bool resize_pending=width!=p->width||height!=p->height||depth!=p->depth;
+    bool eligible=!p->directDisabled&&gd_context_can_direct()&&c->draw==c->read&&
+        c->config->doubleBuffered&&!currentRenderer->drawFront&&!front&&!finish;
+    bool rotate=eligible&&!resize_pending;
+    unsigned next=(p->nextSlot+1)%3;
+    if(rotate){
+        uint64_t acquire=p->profile?profile_time():0;
+        GDFrame* candidate=frame_for_slot(p,next);
+        if(candidate && candidate->direct &&
+           gd_context_bind(c->backend, candidate->target, candidate->target)){
+            p->active=candidate;p->directOwner=c->token;
+        }else rotate=false;
+        if(p->profile)reuse_ns+=profile_time()-acquire;
+    }
+    if(!rotate&&direct){
+        /* Explicit swaps do not promise preserved back-buffer contents. */
+        if(!gd_context_bind(c->backend,p->render,p->render)){
+            gd_present_destroy_fence(gpu_fence);goto out;
+        }
+        p->active=NULL;p->directOwner=0;
+    }
+    if(eligible&&!rotate&&!resize_pending){
+        p->directDisabled=true;
+        if(p->profile)println("GladioPresent fallback=target-allocation");
+    }
     uint32_t serial = ++p->serial;
     if (!gd_wire_present(p->wire, p->window, frame->pixmap, serial, p->interval, p->msc, frame->waitFence,
-                         gpu_fence))
+                         gpu_fence)){
+        p->nextSlot=next;
         goto out;
+    }
 
     submitted = 1;
     currentRenderer->defaultBlitPending = false;
     frame->serial = serial;
     frame->busy = true;
-    p->nextSlot = (p->nextSlot + 1) % 3;
+    p->nextSlot = next;
     if (p->interval) {
         while (p->complete != serial)
             if (events(p, 5000) <= 0)
                 goto out;
     }
-    profile_frame(p,swap_start,reuse_ns,prepare_ns,gpu_fence!=NULL);
-    if (width != p->width || height != p->height) {
+    profile_frame(p,swap_start,reuse_ns,prepare_ns,gpu_fence!=NULL,direct);
+    if (resize_pending) {
         /* Present the rendered image first, then update the GL default target. */
         if (!resize(p, width, height, depth, c)) {
             p->pendingWidth = width;
@@ -388,9 +475,16 @@ out:
     return submitted;
 }
 void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
-    (void)swap_buffers(dpy, drawable, false);
+    (void)swap_buffers(dpy, drawable, false, false);
 }
 #if defined(GLADIO_HOST_X11_TEST) && !defined(__ANDROID__)
+GD_PUBLIC int gd_test_direct_active(void) {
+    pthread_mutex_lock(&mutex);
+    GLXContext c=current();GDDrawable* p=c?find_drawable(c->display,c->draw):NULL;
+    int active=p&&p->active&&gd_context_has_direct();
+    pthread_mutex_unlock(&mutex);return active;
+}
+GD_PUBLIC int gd_test_direct_supported(void) {return gd_context_can_direct();}
 GD_PUBLIC int gd_test_uses_present_fence(void) {
     pthread_mutex_lock(&mutex);
     GLXContext c = current();
@@ -465,5 +559,6 @@ int gd_glx_flush_front(bool finish){
     if(!currentRenderer||(!currentRenderer->drawFront&&!currentRenderer->defaultBlitPending))return 0;
     if(currentRenderer->clientState.framebuffer[1]!=gd_default_framebuffer(GL_DRAW_FRAMEBUFFER))return 0;
     GLXContext c=glXGetCurrentContext();
-    return c?swap_buffers(c->display->dpy,c->draw,finish):0;
+    if(c&&!gd_glx_require_unflipped("front-flush"))return 0;
+    return c?swap_buffers(c->display->dpy,c->draw,finish,true):0;
 }

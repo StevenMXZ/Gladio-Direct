@@ -90,6 +90,11 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_glx.py
                 $<TARGET_FILE:ludashix11_host> $<TARGET_FILE:glx_test> $<TARGET_FILE:GL>)
             set_tests_properties(direct_glx_sync_present PROPERTIES ENVIRONMENT "GLADIO_SYNC_PRESENT=1")
+            add_test(NAME direct_glx_clip_present COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_glx.py
+                $<TARGET_FILE:ludashix11_host> $<TARGET_FILE:glx_test> $<TARGET_FILE:GL>)
+            set_tests_properties(direct_glx_clip_present PROPERTIES ENVIRONMENT
+                "GLADIO_DIRECT_PRESENT=1;GLADIO_TEST_DIRECT=1" TIMEOUT 75)
             set_tests_properties(direct_glx_present direct_glx_sync_present PROPERTIES TIMEOUT 75)
         endif()
     elseif(GLADIO_X11_TESTS)

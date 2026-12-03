@@ -94,14 +94,17 @@ API(void,glCopyBufferSubData,(GLenum readTarget,GLenum writeTarget,GLintptr read
 }
 API(void,glCopyTexImage2D,(GLenum target,GLint level,GLenum internalformat,GLint x,GLint y,GLsizei width,GLsizei height,GLint border)){
     if(!gd_api_state_change()){return;}
+    if(gd_context_direct_height(GL_READ_FRAMEBUFFER)&&!gd_glx_require_unflipped("copy-texture"))return;
     glCopyTexImage2D(target,level,internalformat,x,y,width,height,border);
 }
 API(void,glCopyTexSubImage2D,(GLenum target,GLint level,GLint xoffset,GLint yoffset,GLint x,GLint y,GLsizei width,GLsizei height)){
     if(!gd_api_state_change()){return;}
+    if(gd_context_direct_height(GL_READ_FRAMEBUFFER)&&!gd_glx_require_unflipped("copy-texture"))return;
     glCopyTexSubImage2D(target,level,xoffset,yoffset,x,y,width,height);
 }
 API(void,glCopyTexSubImage3D,(GLenum target,GLint level,GLint xoffset,GLint yoffset,GLint zoffset,GLint x,GLint y,GLsizei width,GLsizei height)){
     if(!gd_api_state_change()){return;}
+    if(gd_context_direct_height(GL_READ_FRAMEBUFFER)&&!gd_glx_require_unflipped("copy-texture"))return;
     glCopyTexSubImage3D(target,level,xoffset,yoffset,zoffset,x,y,width,height);
 }
 API(void,glDeleteQueries,(GLsizei n,const GLuint *ids)){
