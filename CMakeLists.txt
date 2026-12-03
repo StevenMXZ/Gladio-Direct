@@ -48,7 +48,7 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
     if(GLADIO_GPU_TESTS)
         # The host wire fixture carries AHB descriptions, never Android handles.
         target_compile_definitions(GL PRIVATE GLADIO_HOST_X11_TEST=1)
-        foreach(pair "godot;godot_storage_bootstrap" "provoking;desktop_provoking_vertex" "lists;desktop_display_lists" "legacy;legacy_lightmaps" "shader;direct_shaders" "runtime;direct_runtime" "objects;direct_objects" "shared;shared_lifetime" "capabilities;direct_capabilities")
+        foreach(pair "shadow;desktop_vertex_only" "godot;godot_storage_bootstrap" "provoking;desktop_provoking_vertex" "lists;desktop_display_lists" "legacy;legacy_lightmaps" "shader;direct_shaders" "runtime;direct_runtime" "objects;direct_objects" "shared;shared_lifetime" "capabilities;direct_capabilities")
             list(GET pair 0 source)
             list(GET pair 1 name)
             add_executable(${source}_test tests/${source}_test.c)

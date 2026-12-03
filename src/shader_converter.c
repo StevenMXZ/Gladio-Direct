@@ -2723,11 +2723,14 @@ void ShaderConverter_linkProgram(GLuint programId) {
        directly. Program-specific fragment bindings and split legacy stages
        still need the translation and merge pass. */
     bool reuse=program->fragDataLocations.size==0;
+    bool modernVertexOnly=true;
     unsigned stages=0;
     for(int i=0;i<program->attachedShaders.size;i++){
         ShaderObject* shader=program->attachedShaders.elements[i];
         unsigned stage=shader->type==GL_VERTEX_SHADER?1:shader->type==GL_FRAGMENT_SHADER?2:4;
         if(!shader->standaloneNative||shader->code.version<140||shader->compileStatus!=COMPILE_STATUS_SUCCESS||(stages&stage)||countMainFunctions(shader)!=1)reuse=false;
+        if(shader->type!=GL_VERTEX_SHADER || shader->code.version<140 ||
+           shader->compileStatus!=COMPILE_STATUS_SUCCESS)modernVertexOnly=false;
         stages|=stage;
     }
     if(!reuse){
@@ -2748,7 +2751,27 @@ void ShaderConverter_linkProgram(GLuint programId) {
         glAttachShader(programId,shader->id); /* uncompiled attachments must fail the link */
     }
 
+    /* Desktop depth/stencil programs can omit the fragment stage. ES requires
+       one for linking, even with color writes masked off (BFG shadow volumes).
+       Keep this native-only stage outside desktop object/attachment tracking. */
+    GLuint depthFragment=0;
+    if(stages==1 && modernVertexOnly) {
+        static const char* source="#version 320 es\nprecision highp float;\nvoid main(){}\n";
+        depthFragment=glCreateShader(GL_FRAGMENT_SHADER);
+        if(depthFragment) {
+            glShaderSource(depthFragment,1,&source,NULL);glCompileShader(depthFragment);
+            GLint compiled=0;glGetShaderiv(depthFragment,GL_COMPILE_STATUS,&compiled);
+            if(compiled)glAttachShader(programId,depthFragment);
+            if(currentRenderer->profile.enabled)
+                println("GladioCompatibility program=%u depth_stencil_fragment=%d",programId,compiled);
+        }
+    }
     linkShaderProgram(program);
+    if(depthFragment) {
+        GLint compiled=0;glGetShaderiv(depthFragment,GL_COMPILE_STATUS,&compiled);
+        if(compiled)glDetachShader(programId,depthFragment);
+        glDeleteShader(depthFragment);
+    }
     GLX_CONTEXT_UNLOCK();
 }
 
