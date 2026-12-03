@@ -688,7 +688,18 @@ API(void,glDrawBuffer,(GLenum buffer)){
     }glDrawBuffers(1,&buffer);
 }
 API(void,glDrawBuffers,(GLsizei count,const GLenum* buffers)){
-    if(!gd_api_state_change())return;if(count==1){api_glDrawBuffer(buffers[0]);return;}glDrawBuffers(count,buffers);
+    if(!gd_api_state_change())return;
+    if(count<0){gd_api_error(GL_INVALID_VALUE);return;}
+    if(count>0 && currentRenderer->clientState.framebuffer[1]==gd_default_framebuffer(GL_DRAW_FRAMEBUFFER)) {
+        GLint maximum=0;glGetIntegerv(GL_MAX_DRAW_BUFFERS,&maximum);
+        if(count>maximum){gd_api_error(GL_INVALID_VALUE);return;}
+        /* Wine supplies BACK followed by NONE for all remaining draw slots.
+           The virtual default framebuffer is a GLES FBO, which rejects BACK. */
+        for(GLsizei i=1;i<count;i++)if(buffers[i]!=GL_NONE){gd_api_error(GL_INVALID_OPERATION);return;}
+        api_glDrawBuffer(buffers[0]);return;
+    }
+    if(count==1){api_glDrawBuffer(buffers[0]);return;}
+    glDrawBuffers(count,buffers);
 }
 API(void,glReadBuffer,(GLenum buffer)){
     if(!gd_api_state_change())return;GLuint bound=currentRenderer->clientState.framebuffer[2];

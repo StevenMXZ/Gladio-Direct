@@ -186,8 +186,8 @@ static GLenum getGLTypeAsEnum(char* name) {
     else if (strcmp(name, "mat2") == 0) return GL_FLOAT_MAT2;
     else if (strcmp(name, "mat3") == 0) return GL_FLOAT_MAT3;
     else if (strcmp(name, "mat4") == 0) return GL_FLOAT_MAT4;
-    else if (strcmp(name, "sampler1D") == 0 ||
-             strcmp(name, "sampler2D") == 0) return GL_SAMPLER_2D;
+    else if (strcmp(name,"sampler1D")==0) return GL_SAMPLER_1D;
+    else if (strcmp(name, "sampler2D") == 0) return GL_SAMPLER_2D;
     else if (strcmp(name, "sampler3D") == 0) return GL_SAMPLER_3D;
     else if (strcmp(name, "sampler2DShadow") == 0) return GL_SAMPLER_2D_SHADOW;
     else if (strcmp(name, "samplerCube") == 0) return GL_SAMPLER_CUBE;
@@ -1132,7 +1132,29 @@ static char* replaceReservedWords(ShaderObject* shader, char* line) {
             int len = i - nameStart;
             char* replace = NULL;
 
-            if (len > 3 && name[0] == 'g' && name[1] == 'l' && name[2] == '_') {
+            char token[128]={0};
+            bool explicitColor = false;
+            if (len < (int)sizeof(token)) {
+                memcpy(token,name,len);token[len]=0;
+                ShaderVariable* declared=ArrayMap_get(&shader->code.variables,token);
+                explicitColor=declared && (declared->typeQualifier==TYPE_QUALIFIER_IN ||
+                    declared->typeQualifier==TYPE_QUALIFIER_OUT || declared->typeQualifier==TYPE_QUALIFIER_VARYING) &&
+                    (!strcmp(token,"gl_Color") || !strcmp(token,"gl_FrontColor") || !strcmp(token,"gl_BackColor"));
+            }
+            bool oneDCall=false;
+            char samplerName[128];int used=0;
+            if ((!strcmp(token,"texture") || !strcmp(token,"textureProj") || !strcmp(token,"textureLod")) &&
+                sscanf(line+i," ( %127[A-Za-z0-9_] %n",samplerName,&used)==1) {
+                ShaderVariable* sampler=ArrayMap_get(&shader->code.variables,samplerName);
+                oneDCall=sampler && sampler->type==GL_SAMPLER_1D;
+            }
+            if(oneDCall) {
+                replace=strjoin('_',2,"gd_1D",token);
+            }
+            else if(explicitColor) {
+                replace=strdup(!strcmp(token,"gl_BackColor") ? "gd_Explicit_BackColor" : "gd_Explicit_Color");
+            }
+            else if (len > 3 && name[0] == 'g' && name[1] == 'l' && name[2] == '_') {
                 for (j = 0; j < ARRAY_SIZE(reservedBuiltinWords); j++) {
                     if ((reservedBuiltinWords[j].shaderType == GL_NONE || reservedBuiltinWords[j].shaderType == shader->type) && matchesBuiltin(reservedBuiltinWords[j].name,name,len)) {
                         if (len < strlen(reservedBuiltinWords[j].name)) i = nameStart + strlen(reservedBuiltinWords[j].name);
@@ -1856,6 +1878,12 @@ static void injectBuiltinVariables(ShaderProgram* program, ShaderObject* shader)
         insertCodeLine(shader,head++,strdup(declaration));
     }
 
+    if (shader->compiledSource && strstr(shader->compiledSource,"sampler1D")) {
+        insertCodeLine(shader,head++,strdup("vec4 gd_1D_texture(sampler2D s, float x) { return texture(s, vec2(x,0.5)); }"));
+        insertCodeLine(shader,head++,strdup("vec4 gd_1D_texture(sampler2D s, float x, float b) { return texture(s, vec2(x,0.5),b); }"));
+        insertCodeLine(shader,head++,strdup("vec4 gd_1D_textureLod(sampler2D s, float x, float l) { return textureLod(s,vec2(x,0.5),l); }"));
+        insertCodeLine(shader,head++,strdup("vec4 gd_1D_textureProj(sampler2D s, vec2 p) { return texture(s,vec2(p.x/p.y,0.5)); }"));
+    }
     const char* prefix = shader->type == GL_VERTEX_SHADER ? "out" : "in";
 
     if (shader->type == GL_VERTEX_SHADER) {

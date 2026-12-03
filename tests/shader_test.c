@@ -36,6 +36,30 @@ int main(int argc, char** argv) {
     void (*end)(void) = dlsym(library,"glEnd");
     GDContext* ctx = gd_context_create(16,16,NULL); assert(ctx);
     assert(gd_context_make_current(ctx));
+    {
+        const char* v="#version 150\nout vec4 gl_FrontColor;\nvoid main(){gl_Position=gl_Vertex;gl_FrontColor=vec4(1);}";
+        const char* f="#version 150\nin vec4 gl_Color;\nuniform sampler1D samp;\nout vec4 resultColor;\nvec4 helper(sampler1D s,vec2 p){return textureProj(s,p)+texture(s,p.x,0.0)+textureLod(s,p.x,0.0); }\nvoid main(){resultColor=gl_Color*helper(samp,vec2(0.5,1.0))/3.0;}";
+        GLuint a=create_shader(GL_VERTEX_SHADER),b=create_shader(GL_FRAGMENT_SHADER);
+        source(a,1,&v,NULL);compile(a);check_shader(a,get_shader,shader_log);
+        source(b,1,&f,NULL);compile(b);check_shader(b,get_shader,shader_log);
+        GLuint gui=create_program();attach(gui,a);attach(gui,b);link(gui);
+        GLint linked;get_program(gui,GL_LINK_STATUS,&linked);assert(linked);
+        LOAD(PFNGLGENTEXTURESPROC,gen_gui_texture,"glGenTextures");
+        LOAD(PFNGLBINDTEXTUREPROC,bind_gui_texture,"glBindTexture");
+        LOAD(PFNGLTEXPARAMETERIPROC,gui_parameter,"glTexParameteri");
+        void (*image1d)(GLenum,GLint,GLint,GLsizei,GLint,GLenum,GLenum,const void*)=dlsym(library,"glTexImage1D");assert(image1d);
+        GLuint tex;gen_gui_texture(1,&tex);bind_gui_texture(0x0de0,tex);
+        gui_parameter(0x0de0,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        gui_parameter(0x0de0,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        unsigned char red[]={255,0,0,255};image1d(0x0de0,0,GL_RGBA8,1,0,GL_RGBA,GL_UNSIGNED_BYTE,red);
+        use(gui);viewport(0,0,16,16);
+        begin(GL_TRIANGLES);vertex(-1,-1);vertex(1,-1);vertex(0,1);end();
+        unsigned char sample[4];pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,sample);
+        assert(sample[0]>240&&sample[1]<10&&sample[2]<10);
+        use(0);delete_program(gui);
+        LOAD(PFNGLDELETETEXTURESPROC,delete_gui_texture,"glDeleteTextures");delete_gui_texture(1,&tex);
+        delete_shader(a);delete_shader(b);
+    }
     GLuint vs = create_shader(GL_VERTEX_SHADER), fs = create_shader(GL_FRAGMENT_SHADER);
     const char* vparts[] = {"#version 120\nvoid main(){gl_", "Position=gl_Vertex;}\n"};
     source(vs,2,vparts,NULL); compile(vs); check_shader(vs,get_shader,shader_log);

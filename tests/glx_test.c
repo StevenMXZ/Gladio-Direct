@@ -63,6 +63,9 @@ int main(int argc,char** argv){
     FN(PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC,attachment_bits,"glGetFramebufferAttachmentParameteriv");
     check_default_bits(attachment_bits,get,error);
     void (*draw_buffer)(GLenum)=dlsym(gl,"glDrawBuffer");assert(draw_buffer);
+    FN(PFNGLDRAWBUFFERSPROC,draw_buffers,"glDrawBuffers");
+    const GLenum default_buffers[2]={0x0405,GL_NONE};
+    draw_buffers(2,default_buffers);assert(!error());
     draw_buffer(0x0405);assert(!error()); /* BACK on translated default FBO */
     draw_buffer(0x0404);assert(!error()); /* FRONT may migrate the target */
     draw_buffer(0x0405);assert(!error());
