@@ -741,12 +741,17 @@ int gd_test_read_present(GDTarget* output, int x, int y, void* pixel) {
 bool gd_present_can_fence(void) {
     return fence_sync;
 }
-void* gd_present_create_fence(void) {
+void* gd_present_create_fence(uint64_t* create_ns, uint64_t* flush_ns) {
     if (!fence_sync)
         return NULL;
+    uint64_t start = create_ns ? gd_profile_now() : 0;
     EGLSyncKHR fence = create_sync(display, EGL_SYNC_FENCE_KHR, NULL);
-    if (fence)
+    if (create_ns) *create_ns += gd_profile_now() - start;
+    if (fence) {
+        start = flush_ns ? gd_profile_now() : 0;
         glFlush();
+        if (flush_ns) *flush_ns += gd_profile_now() - start;
+    }
     return fence;
 }
 bool gd_present_wait_fence(void* fence) {

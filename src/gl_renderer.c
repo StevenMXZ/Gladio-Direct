@@ -321,7 +321,7 @@ void GLRenderer_profileReport(GLRenderer *r) {
     GDRenderProfile *p = &r->profile;
     if (!p->enabled)
         return;
-    const char *names[] = {"fast", "fallback", "modern", "stream", "upload", "compile", "link", "finish"};
+    const char *names[] = {"fast", "fallback", "modern", "stream", "upload", "compile", "link", "finish", "framebuffer_bind", "framebuffer_blit", "readback"};
     for (unsigned i = 0; i < GD_METRICS; i++) {
         GDMetric *m = &p->metric[i];
         if (!m->calls)

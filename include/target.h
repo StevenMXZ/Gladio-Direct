@@ -20,7 +20,7 @@ struct ThreadPool;
 struct ThreadPool* gd_decode_pool(void);
 int gd_context_prepare_present(GDTarget*);
 bool gd_present_can_fence(void);
-void* gd_present_create_fence(void);
+void* gd_present_create_fence(uint64_t* create_ns, uint64_t* flush_ns);
 bool gd_present_wait_fence(void* fence);
 void gd_present_destroy_fence(void* fence);
 #ifdef GLADIO_HOST_X11_TEST

@@ -622,10 +622,12 @@ API(void, glTexStorage2D, (GLenum target, GLsizei levels, GLenum internal, GLsiz
 API(void,glGenFramebuffers,(GLsizei n,GLuint* ids)){if(gd_api_state_change())glGenFramebuffers(n,ids);}
 API(void,glBindFramebuffer,(GLenum target,GLuint id)){
     if(!gd_api_state_change())return;if(target!=GL_FRAMEBUFFER&&target!=GL_READ_FRAMEBUFFER&&target!=GL_DRAW_FRAMEBUFFER){gd_api_error(GL_INVALID_ENUM);return;}
+    uint64_t profile=gd_profile_start(&currentRenderer->profile);
     GLClientState* s=&currentRenderer->clientState;
     if(target==GL_FRAMEBUFFER||target==GL_DRAW_FRAMEBUFFER){GLuint f=id?id:gd_default_framebuffer(GL_DRAW_FRAMEBUFFER);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,f);s->framebuffer[0]=s->framebuffer[1]=f;}
     if(target==GL_FRAMEBUFFER||target==GL_READ_FRAMEBUFFER){GLuint f=id?id:gd_default_framebuffer(GL_READ_FRAMEBUFFER);glBindFramebuffer(GL_READ_FRAMEBUFFER,f);s->framebuffer[2]=f;}
     gd_context_update_clip();
+    gd_profile_end(&currentRenderer->profile,GD_FRAMEBUFFER_BIND,profile,0);
 }
 API(void,glDeleteFramebuffers,(GLsizei n,const GLuint* ids)){
     if(!gd_api_state_change())return;if(n<0){gd_api_error(GL_INVALID_VALUE);return;}
@@ -689,10 +691,12 @@ API(void,glBlitFramebuffer,(GLint srcX0,GLint srcY0,GLint srcX1,GLint srcY1,
     GLint dstX0,GLint dstY0,GLint dstX1,GLint dstY1,GLbitfield mask,GLenum filter)){
     if(!gd_api_state_change())return;
     if(!GLRenderer_shouldDraw(currentRenderer))return;
+    uint64_t profile=gd_profile_start(&currentRenderer->profile);
     int srcHeight=gd_context_direct_height(GL_READ_FRAMEBUFFER),dstHeight=gd_context_direct_height(GL_DRAW_FRAMEBUFFER);
     glBlitFramebuffer(srcX0,gd_clip_y(srcHeight,srcY0,0),srcX1,gd_clip_y(srcHeight,srcY1,0),
                       dstX0,gd_clip_y(dstHeight,dstY0,0),dstX1,gd_clip_y(dstHeight,dstY1,0),mask,filter);
     GLuint target=gd_default_framebuffer(GL_DRAW_FRAMEBUFFER);
     if(target&&(mask&GL_COLOR_BUFFER_BIT)&&currentRenderer->clientState.framebuffer[1]==target)
         currentRenderer->defaultBlitPending=true;
+    gd_profile_end(&currentRenderer->profile,GD_FRAMEBUFFER_BLIT,profile,0);
 }

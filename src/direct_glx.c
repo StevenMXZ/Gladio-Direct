@@ -5,6 +5,15 @@
 #include <dlfcn.h>
 #include <time.h>
 
+enum GDSwapStage {
+    SWAP_PENDING, SWAP_EVENTS, SWAP_ACQUIRE, SWAP_PREPARE, SWAP_FENCE,
+    SWAP_FLUSH, SWAP_FINISH, SWAP_ROTATE, SWAP_PRESENT, SWAP_COMPLETE,
+    SWAP_RESIZE, SWAP_STAGES
+};
+static const char* swapStageNames[SWAP_STAGES] = {
+    "pending_draws", "events_geometry", "acquire", "prepare", "egl_fence",
+    "gl_flush", "gl_finish", "rotate_bind", "present_submit", "complete_wait", "resize"
+};
 typedef struct GDDisplay GDDisplay;
 typedef struct GDFrame {GDTarget* target;uint32_t pixmap,serial,waitFence;bool busy,direct;struct GDFrame* next;} GDFrame;
 typedef struct GDDrawable {
@@ -12,6 +21,7 @@ typedef struct GDDrawable {
     bool pbuffer,hudPublished,profile;int interval;
     uint64_t profileStart,profileSwapNs,profileReuseNs,profilePrepareNs;
     uint64_t profileLastSwap,profileMaxGap,profileMaxSwap;
+    uint64_t swapStageNs[SWAP_STAGES], swapStageMax[SWAP_STAGES];
     unsigned profileGaps[17],profileGapCount;
     unsigned profileFrames;GDWire* wire;GDTarget* render;
     GDFrame* frames[3];GDFrame* retired;unsigned nextSlot;uint32_t serial,complete;
@@ -334,11 +344,15 @@ static uint64_t profile_time(void) {
 
 /* Opt-in producer metrics. Reuse includes waiting for a previous GPU job and
    Present Idle, while submit measures CPU time in SwapBuffers itself. */
-static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint64_t prepare,bool async,bool direct) {
+static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint64_t prepare,bool async,bool direct,const uint64_t stages[SWAP_STAGES]) {
     if(!start)return;
     uint64_t now=profile_time();
     if(!window->profileStart)window->profileStart=start;
     window->profileFrames++;
+    for(unsigned i=0;i<SWAP_STAGES;i++) {
+        window->swapStageNs[i]+=stages[i];
+        if(stages[i]>window->swapStageMax[i])window->swapStageMax[i]=stages[i];
+    }
     window->profileDirectFrames+=direct;
     window->profileSwapNs+=now-start;
     if(now-start>window->profileMaxSwap)window->profileMaxSwap=now-start;
@@ -358,6 +372,13 @@ static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint6
             (unsigned long)window->window,window->profileFrames,n*1e9/elapsed,
             window->profileSwapNs/n/1e6,window->profileReuseNs/n/1e6,window->profilePrepareNs/n/1e6,
             async?"EGL/XSync":"glFinish");
+    for(unsigned i=0;i<SWAP_STAGES;i++) {
+        if(window->swapStageNs[i])
+            println("GladioSwapCost stage=%s avg_ms=%.3f max_ms=%.3f",
+                    swapStageNames[i], window->swapStageNs[i]/n/1e6, window->swapStageMax[i]/1e6);
+    }
+    memset(window->swapStageNs,0,sizeof(window->swapStageNs));
+    memset(window->swapStageMax,0,sizeof(window->swapStageMax));
     unsigned p95=0,p99=0,cumulative=0;
     for(unsigned i=0;i<17;i++){
         cumulative+=window->profileGaps[i];
@@ -377,6 +398,10 @@ static void profile_frame(GDDrawable* window,uint64_t start,uint64_t reuse,uint6
     window->profileStart=now;
 }
 
+static void profile_swap_stage(GDDrawable* p, uint64_t stages[SWAP_STAGES],
+                               enum GDSwapStage stage, uint64_t start) {
+    if(p->profile)stages[stage]+=profile_time()-start;
+}
 static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
     pthread_mutex_lock(&mutex);
     int submitted = 0;
@@ -385,12 +410,16 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
     if (!c || c->display->dpy != dpy || !p || c->draw != id)
         goto out;
     uint64_t swap_start=p->profile?profile_time():0;
+    uint64_t stages[SWAP_STAGES]={0};
+    uint64_t stage_start=swap_start;
     GLRenderer_drawImmediate(currentRenderer);
     if (p->pbuffer) {
         if (!finish)
             glFlush();
         goto out;
     }
+    profile_swap_stage(p,stages,SWAP_PENDING,stage_start);
+    stage_start=p->profile?profile_time():0;
     while (events(p, 0) > 0) {
     }
     unsigned width = p->pendingWidth ? p->pendingWidth : p->width;
@@ -402,9 +431,11 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
         if (!gd_wire_geometry(p->wire, p->window, &width, &height, &depth))
             goto out;
     }
+    profile_swap_stage(p,stages,SWAP_EVENTS,stage_start);
     uint64_t reuse_start=p->profile?profile_time():0;
     GDFrame* frame = p->active?p->active:frame_for_slot(p,p->nextSlot);
     bool direct=p->active!=NULL;
+    profile_swap_stage(p,stages,SWAP_ACQUIRE,reuse_start);
     uint64_t reuse_ns=p->profile?profile_time()-reuse_start:0;
     uint64_t prepare_start=p->profile?profile_time():0;
     if (!frame)
@@ -414,15 +445,22 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
         goto out;
     }
     uint64_t prepare_ns=p->profile?profile_time()-prepare_start:0;
-    void* gpu_fence = frame->waitFence && !finish ? gd_present_create_fence() : NULL;
-    if (!gpu_fence)
+    if(p->profile)stages[SWAP_PREPARE]=prepare_ns;
+    void* gpu_fence = frame->waitFence && !finish ?
+        gd_present_create_fence(p->profile?&stages[SWAP_FENCE]:NULL,
+                                p->profile?&stages[SWAP_FLUSH]:NULL) : NULL;
+    if (!gpu_fence) {
+        stage_start=p->profile?profile_time():0;
         glFinish();
+        profile_swap_stage(p,stages,SWAP_FINISH,stage_start);
+    }
     /* Bind the next idle image before handing the current one to X11. */
     bool resize_pending=width!=p->width||height!=p->height||depth!=p->depth;
     bool eligible=!p->directDisabled&&gd_context_can_direct()&&c->draw==c->read&&
         c->config->doubleBuffered&&!currentRenderer->drawFront&&!front&&!finish;
     bool rotate=eligible&&!resize_pending;
     unsigned next=(p->nextSlot+1)%3;
+    stage_start=p->profile?profile_time():0;
     if(rotate){
         uint64_t acquire=p->profile?profile_time():0;
         GDFrame* candidate=frame_for_slot(p,next);
@@ -443,31 +481,38 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
         p->directDisabled=true;
         if(p->profile)println("GladioPresent fallback=target-allocation");
     }
+    profile_swap_stage(p,stages,SWAP_ROTATE,stage_start);
     uint32_t serial = ++p->serial;
+    stage_start=p->profile?profile_time():0;
     if (!gd_wire_present(p->wire, p->window, frame->pixmap, serial, p->interval, p->msc, frame->waitFence,
                          gpu_fence)){
         p->nextSlot=next;
         goto out;
     }
 
+    profile_swap_stage(p,stages,SWAP_PRESENT,stage_start);
     submitted = 1;
     currentRenderer->defaultBlitPending = false;
     frame->serial = serial;
     frame->busy = true;
     p->nextSlot = next;
     if (p->interval) {
+        stage_start=p->profile?profile_time():0;
         while (p->complete != serial)
             if (events(p, 5000) <= 0)
                 goto out;
+        profile_swap_stage(p,stages,SWAP_COMPLETE,stage_start);
     }
-    profile_frame(p,swap_start,reuse_ns,prepare_ns,gpu_fence!=NULL,direct);
     if (resize_pending) {
+        stage_start=p->profile?profile_time():0;
         /* Present the rendered image first, then update the GL default target. */
         if (!resize(p, width, height, depth, c)) {
             p->pendingWidth = width;
             p->pendingHeight = height;
         }
+        profile_swap_stage(p,stages,SWAP_RESIZE,stage_start);
     }
+    profile_frame(p,swap_start,reuse_ns,prepare_ns,gpu_fence!=NULL,direct,stages);
 out:
     if (p && p->wire && *gd_wire_error(p->wire))
         println("gladio: presentation failed: %s", gd_wire_error(p->wire));

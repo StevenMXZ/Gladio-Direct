@@ -50,7 +50,7 @@ static void read_clamped(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format,
 }
 /* Convert the desktop byte formats GLES does not guarantee for glReadPixels.
    Stage with dense RGBA, then apply desktop pixel pack layout/PBO offsets. */
-API(void,glReadPixels,(GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum type,void* pixels)){
+static void desktop_read_pixels(GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum type,void* pixels){
     if(!gd_api_state_change())return;
     if(w<0||h<0){gd_api_error(GL_INVALID_VALUE);return;}if(!w||!h)return;
     if(gd_context_direct_height(GL_READ_FRAMEBUFFER)&&!gd_glx_require_unflipped("read-pixels"))return;
@@ -104,4 +104,11 @@ API(void,glReadPixels,(GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum 
         else memcpy((unsigned char*)pixels+offset,converted,(size_t)w*components);
     }
 out:free(rgba);free(converted);
+}
+
+API(void,glReadPixels,(GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum type,void* pixels)) {
+    if(!currentRenderer)return;
+    uint64_t profile=gd_profile_start(&currentRenderer->profile);
+    desktop_read_pixels(x,y,w,h,format,type,pixels);
+    gd_profile_end(&currentRenderer->profile,GD_READBACK,profile,0);
 }

@@ -30,7 +30,23 @@ with tempfile.TemporaryDirectory(prefix='gladio-x11-') as tmp:
             assert process.stdout.readline().strip()==b'ready'
             thread.start()
             env=dict(os.environ,DISPLAY=f':{number}',GLADIO_X11_SOCKET=str(stdpath),EGL_PLATFORM='surfaceless',LIBGL_ALWAYS_SOFTWARE='1')
-            result=subprocess.run([test,library],env=env,timeout=45)
+            profile_test=bool(os.environ.get('GLADIO_TEST_SWAP_PROFILE'))
+            result=subprocess.run([test,library],env=env,timeout=45,
+                stdout=subprocess.PIPE if profile_test else None,
+                stderr=subprocess.STDOUT if profile_test else None, text=profile_test)
+            if profile_test:
+                import re
+                output=result.stdout
+                assert 'GladioSwapCost stage=egl_fence' in output or 'GladioSwapCost stage=gl_finish' in output
+                groups=re.split(r'GladioProfile ',output)[1:]
+                assert groups, 'No completed profile interval'
+                for group in groups:
+                    total=float(re.search(r'swap_cpu_ms=([0-9.]+)',group)[1])
+                    costs=re.findall(r'GladioSwapCost stage=(\w+) avg_ms=([0-9.]+) max_ms=([0-9.]+)',group)
+                    assert costs
+                    assert sum(float(avg) for _,avg,_ in costs) <= total + .02
+                    assert all(float(maximum)+.001 >= float(avg) for _,avg,maximum in costs)
+                print(output)
             log.flush();log.seek(0);trace=log.read()
             if result.returncode:print(trace[-12000:],file=sys.stderr)
             assert result.returncode==0

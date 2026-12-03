@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #define FN(type,var,name) type var=(type)dlsym(gl,name);assert(var)
 int main(int argc,char** argv){
     assert(argc==2);void* x=dlopen("libX11.so.6",RTLD_NOW|RTLD_LOCAL);assert(x);
@@ -117,6 +118,15 @@ int main(int argc,char** argv){
         color(i%2,!(i%2),0,1);clear(GL_COLOR_BUFFER_BIT);unsigned char pixel[4];
         read(1,1,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[i%2?0:1]>240);
         glXSwapBuffers(d,win);assert(error()==0);
+    }
+    if(getenv("GLADIO_TEST_SWAP_PROFILE")) {
+        struct timespec first,now;
+        clock_gettime(CLOCK_MONOTONIC,&first);
+        do {
+            color(0,1,0,1);clear(GL_COLOR_BUFFER_BIT);glXSwapBuffers(d,win);
+            clock_gettime(CLOCK_MONOTONIC,&now);
+        } while ((now.tv_sec-first.tv_sec)+(now.tv_nsec-first.tv_nsec)/1e9 < 2.1);
+        assert(!error());
     }
     int (*uses_fence)(void)=dlsym(gl,"gd_test_uses_present_fence");assert(uses_fence);
     assert(uses_fence()==!getenv("GLADIO_SYNC_PRESENT"));
