@@ -1281,8 +1281,8 @@ static void numeric_next(NumericParser *p) {
         while (isspace((unsigned char)text[i]))
             i++;
         if (text[i] == '/' && text[i + 1] == '/') {
-            i += strlen(text + i);
-            break;
+            while (text[i] && text[i] != '\n') i++;
+            continue;
         }
         if (text[i] != '/' || text[i + 1] != '*')
             break;
@@ -1343,6 +1343,28 @@ static void numeric_cast(NumericParser *p, NumericValue value, GLenum target) {
     GLenum type = numeric_float(target) ? (width > 1 ? GL_FLOAT_VEC2 + width - 2 : GL_FLOAT)
                                         : (width > 1 ? GL_UNSIGNED_INT_VEC2 + width - 2 : GL_UNSIGNED_INT);
     p->casts[p->count++] = (NumericCast){value.begin, value.end, type};
+}
+/* Float-only GLSL builtins keep their argument shape. In particular, the
+ * type of sin(float) must propagate through max() into an enclosing min().
+ * Unlike abs/sign/min/max, these functions have no integer overload. */
+static GLenum numeric_float_shape(GLenum type) {
+    if (!numeric_float(type) && !numeric_int(type)) return GL_NONE;
+    unsigned width = getGLTypeComponentCount(type);
+    return width > 1 ? GL_FLOAT_VEC2 + width - 2 : GL_FLOAT;
+}
+static bool numeric_float_builtin(const char *name, unsigned count) {
+    static const char *unary[] = {
+        "radians", "degrees", "sin", "cos", "tan", "asin", "acos", "atan",
+        "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "exp", "exp2",
+        "log", "log2", "sqrt", "inversesqrt", "floor", "ceil", "trunc",
+        "round", "roundEven", "fract", "normalize", "dFdx", "dFdy", "fwidth"
+    };
+    if (count == 1) {
+        for (unsigned i = 0; i < ARRAY_SIZE(unary); ++i)
+            if (!strcmp(name, unary[i])) return true;
+    }
+    return count == 2 && (!strcmp(name, "pow") || !strcmp(name, "atan") ||
+                          !strcmp(name, "mod"));
 }
 static int numeric_precedence(const char *token) {
     if (!strcmp(token, "=") || !strcmp(token, "+=") || !strcmp(token, "-=") || !strcmp(token, "*=") ||
@@ -1434,6 +1456,13 @@ static NumericValue numeric_operand(NumericParser *p, unsigned depth) {
             }
             if (constructor)
                 value.type = constructor;
+            else if (numeric_float_builtin(name, count)) {
+                value.type = numeric_float_shape(arguments[0].type);
+                for (unsigned i = 0; i < count; ++i) {
+                    GLenum shape = numeric_float_shape(arguments[i].type);
+                    numeric_cast(p, arguments[i], shape);
+                }
+            }
             else if (!strcmp(name, "dot") || !strcmp(name, "length") || !strcmp(name, "distance"))
                 value.type = GL_FLOAT;
             else if (count && (!strcmp(name,"texture") || !strcmp(name,"textureLod") ||

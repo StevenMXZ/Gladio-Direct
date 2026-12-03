@@ -130,6 +130,25 @@ int main(int argc, char** argv) {
         "float a=min(p.bound,i); vec2 b=min(vec2(2.0,4.0),ivec2(3,3));\n"
         "ivec2 c=min(ivec2(2,4),3); uvec2 d=min(uvec2(2u,4u),3u);\n"
         "color=(a==2.0 && b.y==3.0 && c.y==3 && d.y==3u)?vec4(0,1,0,1):vec4(1,0,0,1); }\n";
+    /* TEIN's GLSL 130 postprocess nests float-only trigonometry inside
+       mixed min/max calls. Verify all four expressions and integer pow exponent. */
+    const char* nested_source="#version 130\n"
+        "uniform float time;\n"
+        "out vec4 color;\n"
+        "vec4 filter(vec2 p) {\n"
+        "vec4 c=vec4(1.0);\n"
+        "c *= min(1,max(.3,sin(p.y*400-time*20)+1.8));\n"
+        "c.r *= min(1,max(.8,sin(p.x*1000)+.2));\n"
+        "c.g *= min(1,max(.8,sin(p.x*1000+2.094)+.2));\n"
+        "c.b *= min(1,max(.8,sin(p.x*1000+4.189)+.2));\n"
+        "return c;\n"
+        "}\n"
+        "void main(){\n"
+        "vec4 c=filter(vec2(0.0));\n"
+        "float q=pow(abs(c.r),2);\n"
+        "color=(abs(c.r-.8)<.001 && abs(c.g-1.0)<.001 && "
+        "abs(c.b-.8)<.001 && abs(q-.64)<.001)?vec4(0,1,0,1):vec4(1,0,0,1);\n"
+        "}\n";
     /* Conservative depth is a desktop optimization hint; retain depth writes. */
     const char* depth_source = "#version 150\n"
         "layout(depth_greater) out float gl_FragDepth;\n"
@@ -137,8 +156,8 @@ int main(int argc, char** argv) {
         "void main(){gl_FragDepth=0.5; color=vec4(0,1,0,1);}\n";
     GLuint numeric_vs=create_shader(GL_VERTEX_SHADER),numeric_fs=create_shader(GL_FRAGMENT_SHADER);
     source(numeric_vs,1,&v330,NULL);compile(numeric_vs);check_shader(numeric_vs,get_shader,shader_log);
-    for(int pass=0;pass<3;pass++){
-        const char* text=pass==2?min_source:pass?depth_source:numeric_source;
+    for(int pass=0;pass<4;pass++){
+        const char* text=pass==3?nested_source:pass==2?min_source:pass?depth_source:numeric_source;
         source(numeric_fs,1,&text,NULL);compile(numeric_fs);check_shader(numeric_fs,get_shader,shader_log);
         GLuint p=create_program();attach(p,numeric_vs);attach(p,numeric_fs);link(p);
         get_program(p,GL_LINK_STATUS,&ok);assert(ok);use(p);
