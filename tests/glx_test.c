@@ -45,6 +45,16 @@ int main(int argc,char** argv){
     assert(!get_property(d,win,engine_atom,0,64,0,31,&actual_type,&actual_format,&count_items,&remaining,&engine));
     assert(actual_format==8&&count_items==6&&engine&&!memcmp(engine,"Gladio",6));
     free(engine);
+    if(getenv("GLADIO_TEST_ASYNC_SWAP")) {
+        unsigned (*outstanding)(void)=dlsym(gl,"gd_test_outstanding_presents");assert(outstanding);
+        int (*completed)(void)=dlsym(gl,"gd_test_last_present_complete");assert(completed);
+        for(unsigned i=0;i<3;i++) {
+            color(i==0,i==1,i==2,1);clear(GL_COLOR_BUFFER_BIT);glXSwapBuffers(d,win);
+            assert(!completed());
+            unsigned busy=outstanding();assert(busy>0&&busy<=3);
+        }
+        assert(!error());
+    }
     if(getenv("GLADIO_TEST_DIRECT")){
         int (*supported)(void)=dlsym(gl,"gd_test_direct_supported");
         int (*is_direct)(void)=dlsym(gl,"gd_test_direct_active");

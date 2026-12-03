@@ -28,7 +28,7 @@ typedef struct GDDrawable {
     GDFrame* active;unsigned directOwner,profileDirectFrames;bool directDisabled;
     unsigned pendingWidth,pendingHeight;
     bool recheckGeometry;
-    uint64_t msc,ust;unsigned long events;
+    uint64_t msc,ust,queuedMsc;unsigned long events;
     struct GDDrawable* next;
 } GDDrawable;
 struct __GLXFBConfigRec {GDDisplay* display;GDVisual visual;int id;bool doubleBuffered;};
@@ -483,8 +483,14 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
     }
     profile_swap_stage(p,stages,SWAP_ROTATE,stage_start);
     uint32_t serial = ++p->serial;
+    /* Queue consecutive MSC targets without synchronously awaiting each
+       CompleteNotify. Present Idle and the three export slots bound reuse. */
+    uint64_t presentBase=p->msc>p->queuedMsc?p->msc:p->queuedMsc;
+    if(p->interval && presentBase>UINT64_MAX-(unsigned)p->interval) {
+        gd_present_destroy_fence(gpu_fence);goto out;
+    }
     stage_start=p->profile?profile_time():0;
-    if (!gd_wire_present(p->wire, p->window, frame->pixmap, serial, p->interval, p->msc, frame->waitFence,
+    if (!gd_wire_present(p->wire, p->window, frame->pixmap, serial, p->interval, presentBase, frame->waitFence,
                          gpu_fence)){
         p->nextSlot=next;
         goto out;
@@ -492,17 +498,11 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
 
     profile_swap_stage(p,stages,SWAP_PRESENT,stage_start);
     submitted = 1;
+    if(p->interval)p->queuedMsc=presentBase+(unsigned)p->interval;
     currentRenderer->defaultBlitPending = false;
     frame->serial = serial;
     frame->busy = true;
     p->nextSlot = next;
-    if (p->interval) {
-        stage_start=p->profile?profile_time():0;
-        while (p->complete != serial)
-            if (events(p, 5000) <= 0)
-                goto out;
-        profile_swap_stage(p,stages,SWAP_COMPLETE,stage_start);
-    }
     if (resize_pending) {
         stage_start=p->profile?profile_time():0;
         /* Present the rendered image first, then update the GL default target. */
@@ -523,6 +523,19 @@ void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
     (void)swap_buffers(dpy, drawable, false, false);
 }
 #if defined(GLADIO_HOST_X11_TEST) && !defined(__ANDROID__)
+GD_PUBLIC int gd_test_last_present_complete(void) {
+    pthread_mutex_lock(&mutex);
+    GLXContext c=current();GDDrawable* p=c?find_drawable(c->display,c->draw):NULL;
+    int complete=p&&p->complete==p->serial;
+    pthread_mutex_unlock(&mutex);return complete;
+}
+GD_PUBLIC unsigned gd_test_outstanding_presents(void) {
+    pthread_mutex_lock(&mutex);
+    GLXContext c=current();GDDrawable* p=c?find_drawable(c->display,c->draw):NULL;
+    unsigned busy=0;
+    if(p)for(unsigned i=0;i<3;i++)if(p->frames[i]&&p->frames[i]->busy)++busy;
+    pthread_mutex_unlock(&mutex);return busy;
+}
 GD_PUBLIC int gd_test_direct_active(void) {
     pthread_mutex_lock(&mutex);
     GLXContext c=current();GDDrawable* p=c?find_drawable(c->display,c->draw):NULL;
