@@ -189,6 +189,16 @@ static GLenum getGLTypeAsEnum(char* name) {
     else if (strcmp(name,"sampler1D")==0) return GL_SAMPLER_1D;
     else if (strcmp(name, "sampler2D") == 0) return GL_SAMPLER_2D;
     else if (strcmp(name, "sampler3D") == 0) return GL_SAMPLER_3D;
+    else if (strcmp(name, "sampler2DArray") == 0) return GL_SAMPLER_2D_ARRAY;
+    else if (strcmp(name, "sampler2DArrayShadow") == 0) return GL_SAMPLER_2D_ARRAY_SHADOW;
+    else if (strcmp(name, "isampler2D") == 0) return GL_INT_SAMPLER_2D;
+    else if (strcmp(name, "isampler3D") == 0) return GL_INT_SAMPLER_3D;
+    else if (strcmp(name, "isampler2DArray") == 0) return GL_INT_SAMPLER_2D_ARRAY;
+    else if (strcmp(name, "isamplerCube") == 0) return GL_INT_SAMPLER_CUBE;
+    else if (strcmp(name, "usampler2D") == 0) return GL_UNSIGNED_INT_SAMPLER_2D;
+    else if (strcmp(name, "usampler3D") == 0) return GL_UNSIGNED_INT_SAMPLER_3D;
+    else if (strcmp(name, "usampler2DArray") == 0) return GL_UNSIGNED_INT_SAMPLER_2D_ARRAY;
+    else if (strcmp(name, "usamplerCube") == 0) return GL_UNSIGNED_INT_SAMPLER_CUBE;
     else if (strcmp(name, "sampler2DShadow") == 0) return GL_SAMPLER_2D_SHADOW;
     else if (strcmp(name, "samplerCube") == 0) return GL_SAMPLER_CUBE;
     else if (strcmp(name, "samplerCubeShadow") == 0) return GL_SAMPLER_CUBE_SHADOW;
@@ -215,6 +225,16 @@ static const char* getGLTypeAsString(GLenum type) {
         case GL_FLOAT_MAT4: return "mat4";
         case GL_SAMPLER_1D:
         case GL_SAMPLER_2D: return "sampler2D";
+        case GL_SAMPLER_2D_ARRAY: return "sampler2DArray";
+        case GL_SAMPLER_2D_ARRAY_SHADOW: return "sampler2DArrayShadow";
+        case GL_INT_SAMPLER_2D: return "isampler2D";
+        case GL_INT_SAMPLER_3D: return "isampler3D";
+        case GL_INT_SAMPLER_2D_ARRAY: return "isampler2DArray";
+        case GL_INT_SAMPLER_CUBE: return "isamplerCube";
+        case GL_UNSIGNED_INT_SAMPLER_2D: return "usampler2D";
+        case GL_UNSIGNED_INT_SAMPLER_3D: return "usampler3D";
+        case GL_UNSIGNED_INT_SAMPLER_2D_ARRAY: return "usampler2DArray";
+        case GL_UNSIGNED_INT_SAMPLER_CUBE: return "usamplerCube";
         case GL_SAMPLER_3D: return "sampler3D";
         case GL_SAMPLER_2D_SHADOW: return "sampler2DShadow";
         case GL_SAMPLER_CUBE: return "samplerCube";
@@ -1506,6 +1526,19 @@ static NumericValue numeric_operand(NumericParser *p, unsigned depth) {
             }
             else if (!strcmp(name, "dot") || !strcmp(name, "length") || !strcmp(name, "distance"))
                 value.type = GL_FLOAT;
+            else if (count && !strcmp(name,"textureSize")) {
+                switch(arguments[0].type) {
+                case GL_SAMPLER_2D:case GL_SAMPLER_2D_SHADOW:case GL_SAMPLER_CUBE:case GL_SAMPLER_CUBE_SHADOW:
+                case GL_INT_SAMPLER_2D:case GL_INT_SAMPLER_CUBE:
+                case GL_UNSIGNED_INT_SAMPLER_2D:case GL_UNSIGNED_INT_SAMPLER_CUBE:
+                    value.type=GL_INT_VEC2;break;
+                case GL_SAMPLER_3D:case GL_SAMPLER_2D_ARRAY:case GL_SAMPLER_2D_ARRAY_SHADOW:
+                case GL_INT_SAMPLER_3D:case GL_INT_SAMPLER_2D_ARRAY:
+                case GL_UNSIGNED_INT_SAMPLER_3D:case GL_UNSIGNED_INT_SAMPLER_2D_ARRAY:
+                    value.type=GL_INT_VEC3;break;
+                default:value.type=GL_NONE;break;
+                }
+            }
             else if (count && (!strcmp(name,"texture") || !strcmp(name,"textureLod") ||
                      !strcmp(name,"textureProj") || !strcmp(name,"textureGrad") ||
                      !strcmp(name,"texelFetch"))) {

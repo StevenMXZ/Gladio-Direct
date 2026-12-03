@@ -76,6 +76,31 @@ int main(int argc, char** argv) {
         unsigned char result[4];pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,result);assert(result[1]>240&&result[0]<10);
         use(0);delete_program(bp);delete_shader(bv);delete_shader(bf);
     }
+    {
+        const char* tv="#version 330\nvoid main(){gl_Position=gl_Vertex;}";
+        const char* tf="#version 330\nuniform sampler2D bitmap_atlas;\nuniform sampler2DArray gradient_atlas;\nout vec4 color;\nvoid main(){\nvec2 texsize=textureSize(bitmap_atlas,0).xy;\nfloat q=1.0/textureSize(gradient_atlas,0).y;\nivec2 dims=textureSize(bitmap_atlas,0);\ncolor=(texsize.x==3 && texsize.y==2 && abs(q-.25)<.001 && dims.x/dims.y==1)?vec4(0,1,0,1):vec4(1,0,0,1);\n}";
+        GLuint a=create_shader(GL_VERTEX_SHADER),b=create_shader(GL_FRAGMENT_SHADER);
+        source(a,1,&tv,NULL);compile(a);check_shader(a,get_shader,shader_log);
+        source(b,1,&tf,NULL);compile(b);check_shader(b,get_shader,shader_log);
+        GLuint p=create_program();attach(p,a);attach(p,b);link(p);GLint linked;get_program(p,GL_LINK_STATUS,&linked);assert(linked);use(p);
+        LOAD(PFNGLGENTEXTURESPROC,gen_size_texture,"glGenTextures");
+        LOAD(PFNGLBINDTEXTUREPROC,bind_size_texture,"glBindTexture");
+        LOAD(PFNGLACTIVETEXTUREPROC,size_unit,"glActiveTexture");
+        LOAD(PFNGLTEXIMAGE2DPROC,size_image,"glTexImage2D");
+        LOAD(PFNGLTEXIMAGE3DPROC,size_volume,"glTexImage3D");
+        LOAD(PFNGLTEXPARAMETERIPROC,size_param,"glTexParameteri");
+        LOAD(PFNGLGETUNIFORMLOCATIONPROC,size_location,"glGetUniformLocation");
+        LOAD(PFNGLUNIFORM1IPROC,size_uniform,"glUniform1i");
+        LOAD(PFNGLDELETETEXTURESPROC,delete_size_texture,"glDeleteTextures");
+        GLuint tex[2];gen_size_texture(2,tex);size_unit(GL_TEXTURE0);bind_size_texture(GL_TEXTURE_2D,tex[0]);
+        size_image(GL_TEXTURE_2D,0,GL_RGBA8,3,2,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);size_param(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,0);
+        size_unit(GL_TEXTURE1);bind_size_texture(GL_TEXTURE_2D_ARRAY,tex[1]);
+        size_volume(GL_TEXTURE_2D_ARRAY,0,GL_RGBA8,3,4,1,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);size_param(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAX_LEVEL,0);
+        size_uniform(size_location(p,"bitmap_atlas"),0);size_uniform(size_location(p,"gradient_atlas"),1);
+        viewport(0,0,16,16);begin(GL_TRIANGLES);vertex(-1,-1);vertex(1,-1);vertex(0,1);end();
+        unsigned char result[4];pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,result);assert(result[1]>240&&result[0]<10);
+        use(0);delete_size_texture(2,tex);size_unit(GL_TEXTURE0);delete_program(p);delete_shader(a);delete_shader(b);
+    }
     GLuint vs = create_shader(GL_VERTEX_SHADER), fs = create_shader(GL_FRAGMENT_SHADER);
     const char* vparts[] = {"#version 120\nvoid main(){gl_", "Position=gl_Vertex;}\n"};
     source(vs,2,vparts,NULL); compile(vs); check_shader(vs,get_shader,shader_log);
