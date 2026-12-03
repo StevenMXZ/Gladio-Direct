@@ -156,7 +156,13 @@ int main(int argc, char** argv) {
     get_integer(GL_NUM_SHADER_BINARY_FORMATS, &value);
     assert(value == 0);
 
+    assert(has_extension(list, "GL_ARB_occlusion_query"));
     assert(has_extension(list, "GL_ARB_occlusion_query2"));
+    const char* queryAliases[]={"glGenQueriesARB","glDeleteQueriesARB","glIsQueryARB",
+        "glBeginQueryARB","glEndQueryARB","glGetQueryivARB",
+        "glGetQueryObjectivARB","glGetQueryObjectuivARB"};
+    for (unsigned i=0;i<sizeof(queryAliases)/sizeof(queryAliases[0]);++i)
+        assert(dlsym(library,queryAliases[i]));
     LOAD(PFNGLGENQUERIESPROC, gen_queries, "glGenQueries");
     LOAD(PFNGLDELETEQUERIESPROC, delete_queries, "glDeleteQueries");
     LOAD(PFNGLBEGINQUERYPROC, begin, "glBeginQuery");
@@ -173,6 +179,13 @@ int main(int argc, char** argv) {
     query_info(GL_ANY_SAMPLES_PASSED, GL_QUERY_COUNTER_BITS_DESKTOP, &value);
     assert(value == 1);
     delete_queries(1, &id);
+    gen_queries(1, &id);
+    begin(0x8914, id); /* Desktop GL_SAMPLES_PASSED; zero-bit counter precision. */
+    query_info(0x8914, GL_CURRENT_QUERY, &value);assert(value==(GLint)id);
+    end(0x8914);
+    query_info(0x8914, GL_QUERY_COUNTER_BITS_DESKTOP, &value);assert(value==0);
+    get_query(id,GL_QUERY_RESULT,&result);assert(result==0);
+    delete_queries(1,&id);
     assert(error() == GL_NO_ERROR);
 
     if (has_extension(list, "GL_ARB_buffer_storage")) {

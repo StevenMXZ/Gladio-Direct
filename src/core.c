@@ -66,6 +66,7 @@ static const char* extensions[] = {"GL_ARB_multitexture",
                                    "GL_ARB_internalformat_query",
                                    "GL_ARB_draw_buffers_blend",
                                    "GL_ARB_sample_shading",
+                                   "GL_ARB_occlusion_query",
                                    "GL_ARB_occlusion_query2",
                                    "GL_ARB_ES2_compatibility"};
 typedef struct {

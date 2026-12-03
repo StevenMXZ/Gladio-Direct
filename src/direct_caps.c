@@ -74,7 +74,7 @@ API(void, glBeginQuery, (GLenum target, GLuint id)) {
         if (host)
             host->beginQuery(target, id);
     } else {
-        glBeginQuery(target, id);
+        glBeginQuery(target == GL_SAMPLES_PASSED ? GL_ANY_SAMPLES_PASSED : target, id);
     }
 }
 
@@ -86,7 +86,7 @@ API(void, glEndQuery, (GLenum target)) {
         if (host)
             host->endQuery(target);
     } else {
-        glEndQuery(target);
+        glEndQuery(target == GL_SAMPLES_PASSED ? GL_ANY_SAMPLES_PASSED : target);
     }
 }
 
@@ -97,6 +97,12 @@ API(void, glGetQueryiv, (GLenum target, GLenum pname, GLint* params)) {
         GDHostExtensions* host = timer();
         if (host)
             host->getQuery(target, pname, params);
+    } else if (target == GL_SAMPLES_PASSED && pname == GL_QUERY_COUNTER_BITS) {
+        /* ARB_occlusion_query permits zero counter bits. GLES provides
+           visibility, not a numerical sample count; do not promise precision. */
+        *params = 0;
+    } else if (target == GL_SAMPLES_PASSED && pname == GL_CURRENT_QUERY) {
+        glGetQueryiv(GL_ANY_SAMPLES_PASSED, pname, params);
     } else if (pname == GL_QUERY_COUNTER_BITS &&
                (target == GL_ANY_SAMPLES_PASSED || target == GL_ANY_SAMPLES_PASSED_CONSERVATIVE)) {
         *params = 1;

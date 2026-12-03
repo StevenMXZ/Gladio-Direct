@@ -452,3 +452,11 @@ glFramebufferTexture
 
 glClampColorARB
 glProgramLocalParameters4fvEXT
+glGenQueriesARB
+glDeleteQueriesARB
+glIsQueryARB
+glBeginQueryARB
+glEndQueryARB
+glGetQueryivARB
+glGetQueryObjectivARB
+glGetQueryObjectuivARB
