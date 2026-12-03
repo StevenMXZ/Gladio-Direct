@@ -359,7 +359,7 @@ API(void,glProvokingVertexEXT,(GLenum convention)) { api_glProvokingVertex(conve
    marker cannot be dereferenced as a vertex. VBO-backed indices are
    inspected once and unmapped before issuing any draw. */
 static void draw_internal(GLenum mode,int first,int count,GLenum type,const void* indices,
-                          int instances,int basevertex,bool processRestart);
+                          int instances,int basevertex,bool processRestart,GLuint rangeStart,GLuint rangeEnd);
 static void draw_restart(GLenum mode,int count,GLenum type,const void* indices,int instances,int basevertex){
     unsigned bytes=type_size(type);
     GLuint fixed=type==GL_UNSIGNED_BYTE?UINT8_MAX:type==GL_UNSIGNED_SHORT?UINT16_MAX:UINT32_MAX;
@@ -372,12 +372,12 @@ static void draw_restart(GLenum mode,int count,GLenum type,const void* indices,i
     if(native){
         // GLES can consume this exact fixed marker without mapping an EBO to CPU.
         glEnable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
-        draw_internal(mode,0,count,type,indices,instances,basevertex,false);
+        draw_internal(mode,0,count,type,indices,instances,basevertex,false,0,UINT32_MAX);
         glDisable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
         return;
     }
     if(marker>fixed){
-        draw_internal(mode,0,count,type,indices,instances,basevertex,false);
+        draw_internal(mode,0,count,type,indices,instances,basevertex,false,0,UINT32_MAX);
         return;
     }
     GLBuffer* ebo=GLBuffer_getBound(GL_ELEMENT_ARRAY_BUFFER);
@@ -404,11 +404,11 @@ static void draw_restart(GLenum mode,int count,GLenum type,const void* indices,i
     for(int i=0;i<count;++i){
         if(read_index(data,i,type)!=marker)continue;
         if(i>start)draw_internal(mode,0,i-start,type,(const void*)((uintptr_t)indices+(size_t)start*bytes),
-                                  instances,basevertex,false);
+                                  instances,basevertex,false,0,UINT32_MAX);
         start=i+1;
     }
     if(count>start)draw_internal(mode,0,count-start,type,(const void*)((uintptr_t)indices+(size_t)start*bytes),
-                                  instances,basevertex,false);
+                                  instances,basevertex,false,0,UINT32_MAX);
     free(copy);
 }
 /* Preserve vertex IDs and winding while selecting each primitive's first
@@ -461,12 +461,12 @@ static void draw_first_vertex(GLenum mode,int first,int count,GLenum type,const 
     GLBuffer_bind(GL_ELEMENT_ARRAY_BUFFER,0);
     currentRenderer->remappingProvoking=true;
     draw_internal(width==2?GL_LINES:GL_TRIANGLES,0,primitives*width,GL_UNSIGNED_INT,
-                  output,instances,basevertex,false);
+                  output,instances,basevertex,false,0,UINT32_MAX);
     currentRenderer->remappingProvoking=false;
     GLBuffer_bind(GL_ELEMENT_ARRAY_BUFFER,saved);
     free(output);
 }
-static void draw_internal(GLenum mode,int first,int count,GLenum type,const void* indices,int instances,int basevertex,bool processRestart){
+static void draw_internal(GLenum mode,int first,int count,GLenum type,const void* indices,int instances,int basevertex,bool processRestart,GLuint rangeStart,GLuint rangeEnd){
     if(!gd_api_state_change())return;
     if(first<0||count<0||instances<0||mode>GL_POLYGON){gd_api_error(GL_INVALID_VALUE);return;}
     if(!count||!instances)return;
@@ -485,7 +485,7 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
     }
     uint64_t profile=gd_profile_start(&currentRenderer->profile);
     if(uses_legacy_vertex()){
-        if(instances==1&&!basevertex&&GLRenderer_drawLegacyFast(currentRenderer,mode,first,count,type,indices)){
+        if(instances==1&&!basevertex&&GLRenderer_drawLegacyFast(currentRenderer,mode,first,count,type,indices,rangeStart,rangeEnd)){
             gd_profile_end(&currentRenderer->profile,GD_FAST,profile,0);
             GLRenderer_profileError(currentRenderer,"legacy-fast");return;
         }
@@ -530,7 +530,7 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
     GLRenderer_profileError(currentRenderer,"modern-draw");
 }
 static void draw(GLenum mode,int first,int count,GLenum type,const void* indices,int instances,int basevertex){
-    draw_internal(mode,first,count,type,indices,instances,basevertex,true);
+    draw_internal(mode,first,count,type,indices,instances,basevertex,true,0,UINT32_MAX);
 }
 API(void,glDrawArrays,(GLenum mode,GLint first,GLsizei count)){draw(mode,first,count,0,NULL,1,0);}
 API(void,glDrawElements,(GLenum mode,GLsizei count,GLenum type,const void* indices)){draw(mode,0,count,type,indices,1,0);}
@@ -554,8 +554,8 @@ API(void, glMultiDrawElementsBaseVertex, (GLenum mode, const GLsizei* count, GLe
         draw(mode, 0, count[i], type, indices[i], 1, bases[i]);
 }
 
-API(void,glDrawRangeElements,(GLenum mode,GLuint start,GLuint end,GLsizei count,GLenum type,const void* indices)){(void)start;(void)end;draw(mode,0,count,type,indices,1,0);}
-API(void,glDrawRangeElementsBaseVertex,(GLenum mode,GLuint start,GLuint end,GLsizei count,GLenum type,const void* indices,GLint basevertex)){(void)start;(void)end;draw(mode,0,count,type,indices,1,basevertex);}
+API(void,glDrawRangeElements,(GLenum mode,GLuint start,GLuint end,GLsizei count,GLenum type,const void* indices)){if(start>end){gd_api_error(GL_INVALID_VALUE);return;}draw_internal(mode,0,count,type,indices,1,0,true,start,end);}
+API(void,glDrawRangeElementsBaseVertex,(GLenum mode,GLuint start,GLuint end,GLsizei count,GLenum type,const void* indices,GLint basevertex)){if(start>end){gd_api_error(GL_INVALID_VALUE);return;}draw_internal(mode,0,count,type,indices,1,basevertex,true,start,end);}
 API(void,glMultiDrawArrays,(GLenum mode,const GLint* first,const GLsizei* count,GLsizei n)){for(int i=0;i<n;i++)draw(mode,first[i],count[i],0,NULL,1,0);}
 API(void,glMultiDrawElements,(GLenum mode,const GLsizei* count,GLenum type,const void* const* indices,GLsizei n)){for(int i=0;i<n;i++)draw(mode,0,count[i],type,indices[i],1,0);}
 

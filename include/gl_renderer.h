@@ -258,7 +258,7 @@ extern void GLRenderer_profileReport(GLRenderer*);
 extern void GLRenderer_profileError(GLRenderer*, const char*);
 extern void GLRenderer_initOnEGLContext(GLRenderer* renderer);
 extern bool GLRenderer_useARBProgram(GLRenderer* renderer, bool fullUpdate);
-extern bool GLRenderer_drawLegacyFast(GLRenderer*,GLenum,GLint,GLsizei,GLenum,const void*);
+extern bool GLRenderer_drawLegacyFast(GLRenderer*,GLenum,GLint,GLsizei,GLenum,const void*,GLuint,GLuint);
 extern void GLRenderer_drawImmediate(GLRenderer* renderer);
 extern void GLRenderer_beginImmediate(GLRenderer* renderer, GLenum mode);
 extern void GLRenderer_endImmediate(GLRenderer* renderer);

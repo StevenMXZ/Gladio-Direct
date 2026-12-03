@@ -632,7 +632,7 @@ static bool bind_quad_indices(GLRenderer *r, unsigned count) {
     return true;
 }
 bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei count, GLenum type,
-                               const void *indices) {
+                               const void *indices, GLuint rangeStart, GLuint rangeEnd) {
     GLClientState *s = &r->clientState;
     if ((s->program&&!s->program->conventionalFast) || ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
         ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB))
@@ -676,27 +676,34 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
                                NULL,
                                r->state.colorSum,
                                r->state.fogCoordSource == GL_FOG_COORDINATE};
-    const GLint* locations;
+    GLint locations[VERTEX_ATTRIB_COUNT];
+    for(unsigned i=0;i<VERTEX_ATTRIB_COUNT;i++)locations[i]=-1;
+    unsigned numArrays=GENERIC_VERTEX_ARRAY_INDEX;
     if(s->program){
         GLRenderer_bindProgram(r,s->program->id);
         ShaderConverter_updateBoundProgram();
-        locations=s->program->location.attributes;
+        memcpy(locations,s->program->location.attributes,GENERIC_VERTEX_ARRAY_INDEX*sizeof(GLint));
+        uint32_t mask=s->program->genericFastMask;
+        if(mask)numArrays=VERTEX_ATTRIB_COUNT;
+        for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++)
+            if(mask&(1u<<i))locations[GENERIC_VERTEX_ARRAY_INDEX+i]=(GLint)i;
     }else{
         ShaderMaterial* material=setCurrentMaterial(r,&options);
         if(!material)return reject_legacy(r,GD_MATERIAL);
-        locations=material->location.attributes;
+        memcpy(locations,material->location.attributes,GENERIC_VERTEX_ARRAY_INDEX*sizeof(GLint));
     }
     bool client = false, hasVBO = false;
-    for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
+    for (unsigned i = 0; i < numArrays; i++) {
         GLVertexAttrib *a = &arrays[i];
-        if (i >= TEXCOORD_ARRAY_INDEX) {
+        if (i >= TEXCOORD_ARRAY_INDEX && i < GENERIC_VERTEX_ARRAY_INDEX) {
             GLTexture *t = s->texture[i - TEXCOORD_ARRAY_INDEX][indexOfGLTarget(GL_TEXTURE_2D)];
             if (r->state.enabledTextures[i - TEXCOORD_ARRAY_INDEX] && a->state && t && t->normalizeCoords)
                 return reject_legacy(r, GD_LAYOUT);
         }
         if (!a->state || locations[i] < 0)
             continue;
-        if (!legacy_component_size(a->type) || a->size < 1 || a->size > 4 || a->stride <= 0)
+        if ((i >= GENERIC_VERTEX_ARRAY_INDEX && a->divisor) ||
+            !legacy_component_size(a->type) || a->size < 1 || a->size > 4 || a->stride <= 0)
             return reject_legacy(r, GD_LAYOUT);
         if (!a->boundArrayBuffer) {
             if (!a->pointer)
@@ -710,12 +717,38 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     uint64_t begin = client ? (uint64_t)first : 0, extent = (uint64_t)first + count - begin;
     if (type) {
         if (ebo) {
-            if (client)
-                return reject_legacy(r, GD_INDICES);
             if ((uintptr_t)indices > (uint64_t)ebo->size ||
-                indexBytes > (uint64_t)ebo->size - (uintptr_t)indices)
+                indexBytes > (uint64_t)ebo->size - (uintptr_t)indices ||
+                indexBytes > INT_MAX)
                 return reject_legacy(r, GD_BOUNDS);
             extent = 0;
+            if (client) {
+                uint32_t low=rangeStart, high=rangeEnd;
+                if (rangeEnd==UINT32_MAX || rangeStart>rangeEnd ||
+                    (uint64_t)rangeEnd-rangeStart+1>(uint64_t)count*4) {
+                    GLint previous=0;
+                    glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&previous);
+                    glBindBuffer(GL_COPY_READ_BUFFER,ebo->id);
+                    const unsigned char* mapped=glMapBufferRange(GL_COPY_READ_BUFFER,
+                        (GLintptr)(uintptr_t)indices,(GLsizeiptr)indexBytes,GL_MAP_READ_BIT);
+                    low=UINT32_MAX;high=0;
+                    if(mapped) {
+                        unsigned bytes=legacy_component_size(type);
+                        for(int i=0;i<count;i++) {
+                            uint32_t v=0;
+                            memcpy(&v,mapped+(size_t)i*bytes,bytes);
+                            low=MIN(low,v);high=MAX(high,v);
+                        }
+                    }
+                    bool ok=mapped&&glUnmapBuffer(GL_COPY_READ_BUFFER);
+                    glBindBuffer(GL_COPY_READ_BUFFER,previous);
+                    if(!ok)return reject_legacy(r,GD_INDICES);
+                }
+                if(low>INT_MAX||high>INT_MAX||high<low)
+                    return reject_legacy(r,GD_BOUNDS);
+                begin=low;
+                extent=(uint64_t)high-low+1;
+            }
         } else {
             if (!indices)
                 return reject_legacy(r, GD_BOUNDS);
@@ -738,7 +771,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     }
     if (extent > INT_MAX || indexBytes > INT_MAX)
         return reject_legacy(r, GD_BOUNDS);
-    for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
+    for (unsigned i = 0; i < numArrays; i++) {
         GLVertexAttrib *a = &arrays[i];
         if (!a->state || locations[i] < 0)
             continue;
@@ -756,7 +789,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     }
     // Sparse legacy indices can span a very large client allocation. Gather
     // only the consumed vertices (as Bruno's client does), retaining packed types.
-    bool compact = type && client && !hasVBO && extent > (uint64_t)count * 2;
+    bool compact = type && !ebo && client && !hasVBO && extent > (uint64_t)count * 2;
     const void *sourceIndices = indices;
     if (type && !ebo && begin && !compact) {
         if (r->indexScratchSize < indexBytes) {
@@ -783,23 +816,23 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     uint32_t enabled = 0;
     // Each interleaved client block is uploaded once. Pointers do not imply
     // immutable contents: every draw uploads fresh bytes, including repeat pointers.
-    const void *pointers[GENERIC_VERTEX_ARRAY_INDEX] = {0};
+    const void *pointers[VERTEX_ATTRIB_COUNT] = {0};
     struct {
         uintptr_t low, high;
         size_t offset, bytes;
         unsigned stride;
         uint32_t mask;
-    } groups[GENERIC_VERTEX_ARRAY_INDEX];
+    } groups[VERTEX_ATTRIB_COUNT];
     unsigned groupCount = 0;
     size_t total = 0;
     uint32_t grouped = 0;
-    for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
+    for (unsigned i = 0; i < numArrays; i++) {
         GLVertexAttrib *a = &arrays[i];
         if (!a->state || a->boundArrayBuffer || (grouped & (1u << i)) || locations[i] < 0)
             continue;
         uintptr_t low = (uintptr_t)a->pointer, high = low + a->size * legacy_component_size(a->type);
         uint32_t group = 1u << i;
-        for (unsigned j = i + 1; j < GENERIC_VERTEX_ARRAY_INDEX; j++) {
+        for (unsigned j = i + 1; j < numArrays; j++) {
             GLVertexAttrib *b = &arrays[j];
             if (!b->state || b->boundArrayBuffer || (grouped & (1u << j)) || b->stride != a->stride ||
                 locations[j] < 0)
@@ -878,12 +911,12 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             gd_profile_end(&r->profile,GD_STREAM,start,total);
         }
         if (combineIndices) combinedIndexOffset += base;
-        for(unsigned g=0;g<groupCount;g++)for(unsigned j=0;j<GENERIC_VERTEX_ARRAY_INDEX;j++)
+        for(unsigned g=0;g<groupCount;g++)for(unsigned j=0;j<numArrays;j++)
             if(groups[g].mask&(1u<<j))pointers[j]=(const void*)(uintptr_t)(base+groups[g].offset+
                 (uintptr_t)arrays[j].pointer-groups[g].low);
     }
     GLuint arrayBinding = UINT32_MAX;
-    for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
+    for (unsigned i = 0; i < numArrays; i++) {
         GLint loc = locations[i];
         if (loc < 0 || loc >= 32)
             continue;
@@ -901,13 +934,16 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             GLVertexAttrib *old = &r->fastAttributes[loc];
             if (r->fastGenerations[loc] != generation || old->boundArrayBuffer != buffer ||
                 old->pointer != ptr || old->size != a->size || old->type != a->type ||
-                old->normalized != a->normalized || old->stride != a->stride) {
+                old->normalized != a->normalized || old->integer != a->integer || old->stride != a->stride) {
                 if (arrayBinding != buffer) {
                     glBindBuffer(GL_ARRAY_BUFFER, buffer);
                     arrayBinding = buffer;
                 }
-                glVertexAttribPointer(loc, a->size, a->type, a->normalized && a->type != GL_FLOAT, a->stride,
-                                      ptr);
+                if(a->integer)
+                    glVertexAttribIPointer(loc,a->size,a->type,a->stride,ptr);
+                else
+                    glVertexAttribPointer(loc, a->size, a->type, a->normalized && a->type != GL_FLOAT, a->stride,
+                                          ptr);
                 *old = desired;
                 r->fastGenerations[loc] = generation;
             }
@@ -916,7 +952,18 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
                 glEnableVertexAttribArray(loc);
         } else {
             GLfloat constant[4] = {0, 0, 0, 1};
-            if (i == COLOR_ARRAY_INDEX)
+            if (i >= GENERIC_VERTEX_ARRAY_INDEX) {
+                unsigned index=i-GENERIC_VERTEX_ARRAY_INDEX;
+                if(r->genericKind[index]) {
+                    if(r->genericKind[index]==1)
+                        glVertexAttribI4iv(loc,(const GLint*)r->genericIntegers[index]);
+                    else
+                        glVertexAttribI4uiv(loc,r->genericIntegers[index]);
+                    r->fastConstantMask&=~bit;
+                    continue;
+                }
+                memcpy(constant,r->genericValues[index],sizeof(constant));
+            } else if (i == COLOR_ARRAY_INDEX)
                 memcpy(constant, r->state.color, sizeof(constant));
             else if (i == NORMAL_ARRAY_INDEX)
                 memcpy(constant, r->state.normal, 3 * sizeof(GLfloat));
@@ -971,7 +1018,10 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         } else
             indices = (const void *)(uintptr_t)GLRenderer_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, indexBytes,
                                                                  indices).offset;
-        glDrawElements(mode, count, type, indices);
+        if(ebo && client && begin)
+            glDrawElementsInstancedBaseVertex(mode,count,type,indices,1,-(GLint)begin);
+        else
+            glDrawElements(mode, count, type, indices);
     } else
         glDrawArrays(mode, client ? 0 : first, count);
     restore_legacy_bindings(r);

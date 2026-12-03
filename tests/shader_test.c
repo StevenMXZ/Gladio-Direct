@@ -297,6 +297,29 @@ int main(int argc, char** argv) {
     clear(GL_COLOR_BUFFER_BIT);draw_instanced(0x0007,0,4,1);
     pixels(10,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);
     pixels(2,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[0]>240&&pixel[1]<10);assert(!get_error());
+    /* Mixed conventional/generic arrays with an original GPU index buffer. */
+    const char* mixed_vertex="#version 120\nattribute vec4 tint;varying vec4 vTint;void main(){gl_Position=gl_Vertex;vTint=tint;}\n";
+    const char* mixed_fragment="#version 120\nvarying vec4 vTint;void main(){gl_FragColor=vTint;}\n";
+    source(av,1,&mixed_vertex,NULL);compile(av);check_shader(av,get_shader,shader_log);
+    source(af,1,&mixed_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
+    link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
+    LOAD(PFNGLGETATTRIBLOCATIONPROC,mixed_location,"glGetAttribLocation");
+    LOAD(PFNGLDRAWRANGEELEMENTSPROC,draw_range,"glDrawRangeElements");
+    LOAD(PFNGLDISABLEVERTEXATTRIBARRAYPROC,disable_generic,"glDisableVertexAttribArray");
+    GLint tint=mixed_location(ap,"tint");assert(tint>=0);
+    const GLfloat indexed_positions[]={0,0,-1,-1,3,-1,-1,3};
+    GLfloat tints[]={0,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1};
+    const GLushort original_indices[]={0,1,2,3};
+    bind_buffer(GL_ARRAY_BUFFER,ab);buffer_data(GL_ARRAY_BUFFER,sizeof(indexed_positions),indexed_positions,GL_STATIC_DRAW);
+    legacy_pointer(2,GL_FLOAT,0,0);
+    bind_buffer(GL_ARRAY_BUFFER,0);attrib_pointer(tint,4,GL_FLOAT,GL_FALSE,0,tints);enable_attrib(tint);
+    bind_buffer(GL_ELEMENT_ARRAY_BUFFER,ib);buffer_data(GL_ELEMENT_ARRAY_BUFFER,sizeof(original_indices),original_indices,GL_STATIC_DRAW);
+    clear(GL_COLOR_BUFFER_BIT);draw_range(GL_TRIANGLES,1,3,3,GL_UNSIGNED_SHORT,(const void*)sizeof(GLushort));
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);assert(!get_error());
+    for(int i=1;i<4;i++){tints[i*4+1]=0;tints[i*4+2]=1;}
+    clear(GL_COLOR_BUFFER_BIT);draw_restart(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,(const void*)sizeof(GLushort));
+    pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[2]>240&&pixel[0]<10);assert(!get_error());
+    disable_generic(tint);
     use(0);delete_program(ap);delete_shader(av);delete_shader(af);
     gd_context_destroy(ctx); assert(gd_context_release());
     assert(gd_runtime_shutdown());
