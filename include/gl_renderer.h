@@ -170,7 +170,13 @@ typedef struct {
     size_t offset;
 } GDStreamUpload;
 
+struct GDListStore;
 typedef struct GLRenderer {
+    struct GDListStore* listStore;
+    void* compilingList;
+    unsigned listReplayDepth;
+    GLuint listBase;
+    bool listExecute, listPrimitive;
     int contextId;
     GLenum apiError;
     int apiMajor,apiMinor,apiProfile,apiFlags;

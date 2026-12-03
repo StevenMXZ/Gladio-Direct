@@ -1,3 +1,4 @@
+#include "display_lists.h"
 #include "gl_context.h"
 #include "direct.h"
 #include "target.h"
@@ -12,7 +13,7 @@
 #include <android/hardware_buffer.h>
 #endif
 
-typedef struct GDShare { unsigned refs;ArrayList retiredTextures,retiredBuffers; } GDShare;
+typedef struct GDShare { GDListStore* lists; unsigned refs;ArrayList retiredTextures,retiredBuffers; } GDShare;
 struct GDTarget {
     int width, height, refs, kind;
     bool deleted, direct;
@@ -311,6 +312,9 @@ GDContext* gd_context_create(int width,int height,GDContext* shared) {
     c->surface=host_CreatePbufferSurface(display,config,size);
     c->share=shared?shared->share:calloc(1,sizeof(GDShare));
     if(!c->surface||!c->share)goto fail;
+    if(!shared) c->share->lists=gd_lists_create();
+    if(!c->share->lists)goto fail;
+    c->renderer.listStore=c->share->lists;
     ++c->share->refs; c->renderer.displaySize[0]=width;c->renderer.displaySize[1]=height;
     static int id;c->renderer.contextId=++id;c->renderer.apiMajor=3;c->renderer.apiMinor=3;c->renderer.apiProfile=2;
     GLClientState_init(&c->renderer.clientState,shared?&shared->renderer.clientState:NULL);
@@ -320,12 +324,13 @@ fail:
     error("Cannot create GLES 3.2 context/surface: EGL 0x%x",host_GetError());
     if(c->surface)host_DestroySurface(display,c->surface);
     if(c->egl)host_DestroyContext(display,c->egl);
-    if(!shared)free(c->share);free(c);c=NULL;
+    if(!shared) { if(c->share)gd_lists_destroy(c->share->lists); free(c->share); }free(c);c=NULL;
 out:
     pthread_mutex_unlock(&runtime_mutex);return c;
 }
 static void collect_shared_locked(GDContext* c);
 static void dispose(GDContext* c) {
+    gd_lists_discard(c->renderer.compilingList);
     ThreadPool_destroy(c->decodePool);
     if(c->initialized){ShaderConverter_useProgram(0);GLRenderer_destroy(&c->renderer);}
     sweep_views(c,true);target_unref(c->draw);target_unref(c->read);
@@ -333,7 +338,7 @@ static void dispose(GDContext* c) {
     GLClientState_destroy(&c->renderer.clientState);
     if(!c->share->refs){for(int i=0;i<c->share->retiredTextures.size;i++){GLTexture* t=c->share->retiredTextures.elements[i];glDeleteTextures(1,&t->id);gd_bc_clear(t);free(t);}ArrayList_free(&c->share->retiredTextures,false);ArrayList_free(&c->share->retiredBuffers,false);}
     GDContext** slot=&contexts;while(*slot!=c)slot=&(*slot)->next;*slot=c->next;
-    if(c->share->refs)collect_shared_locked(c);else free(c->share);
+    if(c->share->refs)collect_shared_locked(c);else { gd_lists_destroy(c->share->lists); free(c->share); }
     host_MakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
     host_DestroySurface(display,c->surface);host_DestroyContext(display,c->egl);free(c);
 }

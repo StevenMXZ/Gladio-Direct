@@ -1,0 +1,33 @@
+#ifndef GD_DISPLAY_LISTS_H
+#define GD_DISPLAY_LISTS_H
+#include "gladio.h"
+typedef struct GDListStore GDListStore;
+enum {
+  GD_LIST_glBegin,
+  GD_LIST_glEnd,
+  GD_LIST_glVertex4f,
+  GD_LIST_glColor4f,
+  GD_LIST_glNormal3f,
+  GD_LIST_glTexCoord2f,
+  GD_LIST_glMaterialfv,
+  GD_LIST_glShadeModel,
+  GD_LIST_glMatrixMode,
+  GD_LIST_glLoadIdentity,
+  GD_LIST_glLoadMatrixf,
+  GD_LIST_glMultMatrixf,
+  GD_LIST_glPushMatrix,
+  GD_LIST_glPopMatrix,
+  GD_LIST_glTranslatef,
+  GD_LIST_glScalef,
+  GD_LIST_glRotatef,
+  GD_LIST_glEnable,
+  GD_LIST_glDisable,
+  GD_LIST_CALL,
+  GD_LIST_BASE,
+  GD_LIST_RELATIVE_CALL
+};
+GDListStore *gd_lists_create(void);
+void gd_lists_destroy(GDListStore *);
+void gd_lists_discard(void *);
+bool gd_list_record(unsigned, const double *, unsigned);
+#endif

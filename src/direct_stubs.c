@@ -3,17 +3,13 @@
 #include "desktop_types.h"
 API(void,glAccum,(GLenum op,GLfloat value)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glBitmap,(GLsizei width,GLsizei height,GLfloat xorig,GLfloat yorig,GLfloat xmove,GLfloat ymove,const GLubyte *bitmap)){gd_api_error(GL_INVALID_OPERATION);}
-API(void,glCallList,(GLuint list)){gd_api_error(GL_INVALID_OPERATION);}
-API(void,glCallLists,(GLsizei n,GLenum type,const void *lists)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glClearAccum,(GLfloat red,GLfloat green,GLfloat blue,GLfloat alpha)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glClearIndex,(GLfloat c)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glClipPlane,(GLenum plane,const GLdouble *equation)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glCopyPixels,(GLint x,GLint y,GLsizei width,GLsizei height,GLenum type)){gd_api_error(GL_INVALID_OPERATION);}
-API(void,glDeleteLists,(GLuint list,GLsizei range)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glEdgeFlag,(GLboolean flag)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glEdgeFlagPointer,(GLsizei stride,const void *pointer)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glEdgeFlagv,(const GLboolean *flag)){gd_api_error(GL_INVALID_OPERATION);}
-API(void,glEndList,(void)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glEvalCoord1d,(GLdouble u)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glEvalCoord1dv,(const GLdouble *u)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glEvalCoord1f,(GLfloat u)){gd_api_error(GL_INVALID_OPERATION);}
@@ -27,7 +23,6 @@ API(void,glEvalMesh2,(GLenum mode,GLint i1,GLint i2,GLint j1,GLint j2)){gd_api_e
 API(void,glEvalPoint1,(GLint i)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glEvalPoint2,(GLint i,GLint j)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glFeedbackBuffer,(GLsizei size,GLenum type,GLfloat *buffer)){gd_api_error(GL_INVALID_OPERATION);}
-API(GLuint,glGenLists,(GLsizei range)){gd_api_error(GL_INVALID_OPERATION);return 0;}
 API(void,glGetClipPlane,(GLenum plane,GLdouble *equation)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glGetLightfv,(GLenum light,GLenum pname,GLfloat *params)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glGetLightiv,(GLenum light,GLenum pname,GLint *params)){gd_api_error(GL_INVALID_OPERATION);}
@@ -59,9 +54,7 @@ API(void,glIndexub,(GLubyte c)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glIndexubv,(const GLubyte *c)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glInitNames,(void)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glInterleavedArrays,(GLenum format,GLsizei stride,const void *pointer)){gd_api_error(GL_INVALID_OPERATION);}
-API(GLboolean,glIsList,(GLuint list)){gd_api_error(GL_INVALID_OPERATION);return 0;}
 API(void,glLineStipple,(GLint factor,GLushort pattern)){gd_api_error(GL_INVALID_OPERATION);}
-API(void,glListBase,(GLuint base)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glLoadName,(GLuint name)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glLogicOp,(GLenum opcode)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glMap1d,(GLenum target,GLdouble u1,GLdouble u2,GLint stride,GLint order,const GLdouble *points)){gd_api_error(GL_INVALID_OPERATION);}
@@ -72,7 +65,6 @@ API(void,glMapGrid1d,(GLint un,GLdouble u1,GLdouble u2)){gd_api_error(GL_INVALID
 API(void,glMapGrid1f,(GLint un,GLfloat u1,GLfloat u2)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glMapGrid2d,(GLint un,GLdouble u1,GLdouble u2,GLint vn,GLdouble v1,GLdouble v2)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glMapGrid2f,(GLint un,GLfloat u1,GLfloat u2,GLint vn,GLfloat v1,GLfloat v2)){gd_api_error(GL_INVALID_OPERATION);}
-API(void,glNewList,(GLuint list,GLenum mode)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glPassThrough,(GLfloat token)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glPixelMapfv,(GLenum map,GLsizei mapsize,const GLfloat *values)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glPixelMapuiv,(GLenum map,GLsizei mapsize,const GLuint *values)){gd_api_error(GL_INVALID_OPERATION);}

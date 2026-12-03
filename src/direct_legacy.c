@@ -1,15 +1,24 @@
+#include "display_lists.h"
 #include "direct_api.h"
 #include "attrib_stack.h"
 API(void,glAlphaFunc,(GLenum func,GLclampf ref)){
     if(!gd_api_state_change())return;if(func<GL_NEVER||func>GL_ALWAYS){gd_api_error(GL_INVALID_ENUM);return;}
     currentRenderer->state.alphaTest.func=func;currentRenderer->state.alphaTest.ref=MAX(0,MIN(1,ref));
 }
-API(void,glShadeModel,(GLenum mode)){if(gd_api_state_change()){if(mode!=GL_FLAT&&mode!=GL_SMOOTH){gd_api_error(GL_INVALID_ENUM);return;}currentRenderer->state.shadeModel=mode;}}
+API(void,glShadeModel,(GLenum mode)){
+    if(gd_list_record(GD_LIST_glShadeModel,(double[]){mode},1))return;
+if(gd_api_state_change()){if(mode!=GL_FLAT&&mode!=GL_SMOOTH){gd_api_error(GL_INVALID_ENUM);return;}currentRenderer->state.shadeModel=mode;}}
 API(void,glPolygonMode,(GLenum face,GLenum mode)){
     if(!gd_api_state_change())return;if((face!=GL_FRONT&&face!=GL_BACK&&face!=GL_FRONT_AND_BACK)||(mode!=GL_FILL&&mode!=GL_LINE&&mode!=GL_POINT)){gd_api_error(GL_INVALID_ENUM);return;}currentRenderer->state.polygonMode=mode;
 }
 API(void,glColorMaterial,(GLenum face,GLenum mode)){if(gd_api_state_change()){currentRenderer->state.colorMaterial.face=face;currentRenderer->state.colorMaterial.mode=mode;}}
-API(void,glMaterialfv,(GLenum face,GLenum pname,const GLfloat* p)){if(gd_api_state_change())GLRenderer_setMaterialParams(currentRenderer,face,pname,(void*)p);}
+API(void,glMaterialfv,(GLenum face,GLenum pname,const GLfloat* p)){
+    if(currentRenderer && currentRenderer->compilingList && !currentRenderer->listReplayDepth) {
+        double values[18] = {face,pname};
+        for(unsigned i=0;i<(pname == GL_SHININESS ? 1 : 4);i++)values[i+2]=p[i];
+        if(gd_list_record(GD_LIST_glMaterialfv,values,2+(pname == GL_SHININESS ? 1 : 4)))return;
+    }
+if(gd_api_state_change())GLRenderer_setMaterialParams(currentRenderer,face,pname,(void*)p);}
 API(void,glMaterialf,(GLenum face,GLenum pname,GLfloat p)){if(pname!=GL_SHININESS){gd_api_error(GL_INVALID_ENUM);return;}api_glMaterialfv(face,pname,&p);}
 API(void,glLightfv,(GLenum light,GLenum pname,const GLfloat* p)){
     if(!gd_api_state_change())return;if(light<GL_LIGHT0||light>=GL_LIGHT0+MAX_LIGHTS){gd_api_error(GL_INVALID_ENUM);return;}GLRenderer_setLightParams(currentRenderer,light,pname,(void*)p);
