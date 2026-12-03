@@ -245,7 +245,52 @@ int main(int argc, char** argv) {
     clear(GL_COLOR_BUFFER_BIT);draw_instanced(0x0007,0,4,1);
     pixels(10,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);assert(!get_error());
     pixels(2,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[0]>240&&pixel[1]<10);
+    /* ftransform uses exactly the same noncommuting P*MV and conventional input. */
+    const char* transformed_vertex="#version 120\nvoid main(){gl_Position=ftransform ();}\n";
+    source(av,1,&transformed_vertex,NULL);compile(av);check_shader(av,get_shader,shader_log);
+    link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
+    clear(GL_COLOR_BUFFER_BIT);draw_instanced(0x0007,0,4,1);
+    pixels(10,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);
+    pixels(2,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[0]>240&&pixel[1]<10);
+    /* Fragment-stage legacy lighting uniforms update after glLight/glMaterial.
+       Use a nonzero light index while it is disabled: shader builtins are not
+       the compact list of lights enabled for fixed-function rendering. */
+    void (*lightfv)(GLenum,GLenum,const GLfloat*)=dlsym(library,"glLightfv");
+    void (*materialfv)(GLenum,GLenum,const GLfloat*)=dlsym(library,"glMaterialfv");
+    assert(lightfv&&materialfv);
+    const char* lit_fragment="#version 120\nvoid main(){gl_FragColor=gl_LightSource[3].diffuse*gl_FrontMaterial.diffuse;}\n";
+    source(af,1,&lit_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
+    link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
+    GLfloat light_color[]={.5f,1,0,.5f},mat_color[]={1,.25f,1,.5f};
+    lightfv(0x4003,0x1201,light_color);materialfv(0x0404,0x1201,mat_color);
+    clear(GL_COLOR_BUFFER_BIT);draw_instanced(0x0007,0,4,1);
+    pixels(10,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+    assert(pixel[0]>=126&&pixel[0]<=129&&pixel[1]>=62&&pixel[1]<=66&&pixel[2]==0&&pixel[3]>=62&&pixel[3]<=66);
+    light_color[0]=0;light_color[2]=1;lightfv(0x4003,0x1201,light_color);
+    clear(GL_COLOR_BUFFER_BIT);draw_instanced(0x0007,0,4,1);
+    pixels(10,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[0]==0&&pixel[2]>250);assert(!get_error());
+    source(af,1,&projected_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
     /* GLSL version alone must not exclude compatible conventional arrays. */
+    /* NormalMatrix is the inverse transpose, including nonuniform scaling. */
+    const char* normal_vertex="#version 120\nvarying vec3 n;void main(){gl_Position=ftransform();n=gl_NormalMatrix*vec3(1.0);}\n";
+    const char* normal_fragment="#version 120\nvarying vec3 n;void main(){gl_FragColor=vec4(n,1.0);}\n";
+    const GLfloat scaled_modelview[]={2,0,0,0,0,4,0,0,0,0,1,0,1,0,0,1};
+    load_matrix(scaled_modelview);
+    source(av,1,&normal_vertex,NULL);compile(av);check_shader(av,get_shader,shader_log);
+    source(af,1,&normal_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
+    link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
+    clear(GL_COLOR_BUFFER_BIT);draw_instanced(0x0007,0,4,1);
+    pixels(10,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+    assert(pixel[0]>=126&&pixel[0]<=129&&pixel[1]>=62&&pixel[1]<=66&&pixel[2]>250);assert(!get_error());
+    load_matrix(modelview);
+    source(av,1,&transformed_vertex,NULL);compile(av);check_shader(av,get_shader,shader_log);
+    /* A GLSL 120 loop shares a source line with float assignments in MX Bikes.
+       Never cast its int declaration or integer indices into float lvalues. */
+    const char* loop_fragment="#version 120\nvoid main(){float scale=0;float sum=0;for(int i=0;i<15;i++){sum+=float(i)*.01;}gl_FragColor=abs(sum-1.05)<.001?vec4(0,1,0,1):vec4(1,0,0,1); }\n";
+    source(af,1,&loop_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
+    link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
+    clear(GL_COLOR_BUFFER_BIT);draw_instanced(0x0007,0,4,1);
+    pixels(10,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);assert(!get_error());
     const char* conservative_fragment="#version 130\nout vec4 color;void main(){color=vec4(0,1,0,1);}\n";
     source(af,1,&conservative_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
     link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);

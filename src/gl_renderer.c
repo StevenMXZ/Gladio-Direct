@@ -43,6 +43,9 @@ static void initMaterials(GLRenderer* renderer) {
     memcpy(materials[1].diffuse, diffuse, sizeof(diffuse));
     materials[0].alpha = materials[1].alpha = 1.0f;
 
+    for(int i=0;i<2;i++) {
+        materials[i].ambient[3]=materials[i].diffuse[3]=materials[i].emission[3]=materials[i].specularAlpha=1.0f;
+    }
     renderer->materials = materials;
 }
 
@@ -61,6 +64,7 @@ static void initLight(GLLight* light, int index) {
     memcpy(light->position, position, sizeof(position));
     memcpy(light->attenuation, attenuation, sizeof(attenuation));
     memcpy(light->spotDirection, spotDirection, sizeof(spotDirection));
+    light->ambient[3]=light->diffuse[3]=light->specular[3]=1.0f;
     light->spotCutoffExponent[0] = TO_RADIANS(180);
 }
 
@@ -633,7 +637,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     if ((s->program&&!s->program->conventionalFast) || ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
         ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB))
         return reject_legacy(r, GD_PROGRAM);
-    if (r->state.polygonMode != GL_FILL || (!s->program&&r->state.lighting))
+    if (r->state.polygonMode != GL_FILL)
         return reject_legacy(r, GD_PIPELINE);
     bool quads = mode == GL_QUADS, polygon = mode == GL_POLYGON;
     if ((quads || polygon) && r->state.shadeModel != GL_SMOOTH)
@@ -662,7 +666,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     for (unsigned i = 0; i < MAX_TEXTURES; i++)
         if (r->state.enabledTextures[i])
             textures = i + 1;
-    MaterialOptions options = {false,
+    MaterialOptions options = {r->state.lighting,
                                r->state.alphaTest.enabled,
                                r->state.fog.enabled,
                                false,
@@ -1376,6 +1380,7 @@ void GLRenderer_setMaterialParams(GLRenderer* renderer, GLenum face, GLenum pnam
                     break;
                 case GL_SPECULAR:
                     memcpy(material->specular, params, 3 * sizeof(float));
+                    material->specularAlpha = ((float*)params)[3];
                     break;
                 case GL_EMISSION:
                     memcpy(material->emission, params, sizeof(material->emission));

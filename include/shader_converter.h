@@ -67,6 +67,7 @@ typedef struct ShaderProgram {
     bool deleted;
     SparseArray fragDataLocations;
     ArrayList attachedShaders;
+    uint32_t builtinFlags;
     bool hasBuiltinUniforms;
     bool hasBuiltinAttributes;
     bool conventionalFast;
@@ -82,6 +83,9 @@ typedef struct ShaderProgram {
         int modelViewProjectionMatrix;
         int textureMatrix[MAX_TEXTURES];
         int fog[5];
+        int normalMatrix;
+        int lights[MAX_LIGHTS][12];
+        int materials[2][5];
     } location;
 } ShaderProgram;
 

@@ -201,6 +201,37 @@ int main(int argc, char **argv) {
             }
         }
     }
+    /* Lit client arrays must match the immediate path, and changing normals
+       between draws must change the lighting without a pointer reset. */
+    void (*normal_pointer)(GLenum,GLsizei,const void*)=dlsym(lib,"glNormalPointer");
+    void (*lightfv)(GLenum,GLenum,const GLfloat*)=dlsym(lib,"glLightfv");
+    void (*lightmodel)(GLenum,const GLfloat*)=dlsym(lib,"glLightModelfv");
+    void (*materialfv)(GLenum,GLenum,const GLfloat*)=dlsym(lib,"glMaterialfv");
+    void (*disable_client)(GLenum)=dlsym(lib,"glDisableClientState");
+    void (*begin)(GLenum)=dlsym(lib,"glBegin");
+    void (*end)(void)=dlsym(lib,"glEnd");
+    void (*vertex3)(GLfloat,GLfloat,GLfloat)=dlsym(lib,"glVertex3f");
+    void (*normal3)(GLfloat,GLfloat,GLfloat)=dlsym(lib,"glNormal3f");
+    assert(normal_pointer&&lightfv&&lightmodel&&materialfv&&disable_client&&begin&&end&&vertex3&&normal3);
+    for(unsigned unit=0;unit<2;unit++) {
+        active(GL_TEXTURE0+unit);client(GL_TEXTURE0+unit);
+        disable(GL_TEXTURE_2D);disable_client(0x8078);
+    }
+    disable_client(0x8076);disable(0x0b57); /* COLOR_ARRAY, COLOR_MATERIAL */
+    struct LitVertex {GLfloat pos[3],normal[3];} lit[]={
+        {{-1,-1,0},{0,0,1}},{{3,-1,0},{0,0,1}},{{-1,3,0},{0,0,1}}
+    };
+    vertex(3,GL_FLOAT,sizeof(lit[0]),lit[0].pos);
+    normal_pointer(GL_FLOAT,sizeof(lit[0]),lit[0].normal);enable_client(0x8075);
+    GLfloat zero[]={0,0,0,1},white[]={1,1,1,1},diffuse[]={.5f,.25f,.125f,1},position[]={0,0,1,0};
+    lightmodel(0x0b53,zero);lightfv(0x4000,0x1201,white);lightfv(0x4000,0x1203,position);
+    materialfv(0x0408,0x1201,diffuse);enable(0x0b50);enable(0x4000);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,128,64,32,255);assert(!error());
+    begin(GL_TRIANGLES);normal3(0,0,1);
+    for(int i=0;i<3;i++) vertex3(lit[i].pos[0],lit[i].pos[1],lit[i].pos[2]);
+    end();pixel(read,128,64,32,255);assert(!error());
+    for(int i=0;i<3;i++) lit[i].normal[2]=-1;
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,0,0,255);assert(!error());
     free(v);
     gd_context_destroy(ctx);
     assert(gd_context_release());

@@ -39,6 +39,10 @@
 #define FLAG_HAS_OPERATORS (1<<17)
 #define FLAG_BUILTIN_FOG (1<<18)
 #define FLAG_SHADER_EXTENSIONS (1<<19)
+#define FLAG_FTRANSFORM (1<<20)
+#define FLAG_LIGHT_SOURCE (1<<21)
+#define FLAG_MATERIAL (1<<22)
+#define FLAG_NORMAL_MATRIX (1<<23)
 
 #define IS_GL_FLOAT_TYPE(type) (type == GL_FLOAT || type == GL_FLOAT_VEC2 || type == GL_FLOAT_VEC3 || type == GL_FLOAT_VEC4)
 #define IS_GL_INT_TYPE(type) (type == GL_INT || type == GL_INT_VEC2 || type == GL_INT_VEC3 || type == GL_INT_VEC4)
@@ -85,7 +89,11 @@ static struct ReservedBuiltinWord reservedBuiltinWords[] = {
     {"gl_FragColor", NULL, FLAG_BUILTIN_FRAG_COLOR, GL_FRAGMENT_SHADER},
     {"gl_FragData[0]", "gd_FragColor", FLAG_BUILTIN_FRAG_COLOR, GL_FRAGMENT_SHADER},
     {"gl_FogFragCoord", NULL, FLAG_BUILTIN_FOG_FRAGCOORD, GL_NONE},
-    {"gl_Fog", NULL, FLAG_BUILTIN_FOG, GL_NONE}
+    {"gl_Fog", NULL, FLAG_BUILTIN_FOG, GL_NONE},
+    {"gl_LightSource", NULL, FLAG_LIGHT_SOURCE, GL_NONE},
+    {"gl_FrontMaterial", NULL, FLAG_MATERIAL, GL_NONE},
+    {"gl_BackMaterial", NULL, FLAG_MATERIAL, GL_NONE},
+    {"gl_NormalMatrix", NULL, FLAG_NORMAL_MATRIX, GL_VERTEX_SHADER}
 };
 
 static struct ReservedWord reservedWords[] = {
@@ -1137,6 +1145,10 @@ static char* replaceReservedWords(ShaderObject* shader, char* line) {
                     }
                 }
             }
+            else if (shader->type==GL_VERTEX_SHADER && len==10 && !strncmp(name,"ftransform",10)) {
+                replace=strdup("gd_ftransform");
+                BITMASK_SET(shader->code.flags, FLAG_BUILTIN_MODEL_VIEW_PROJECTION_MATRIX | FLAG_BUILTIN_VERTEX | FLAG_FTRANSFORM);
+            }
             else {
                 char oldChar = line[i];
                 line[i] = '\0';
@@ -1667,9 +1679,9 @@ static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
 
             if(shader->code.version<130){
                 newLine=implicitConvertFunctionParams(&shader->code,newLine);
-                if(shader->code.flags&FLAG_HAS_OPERATORS)newLine=implicitConvertIntToFloat(&shader->code,newLine);
+
             }
-            if(shader->code.version>=130)newLine=convertNumericExpressions(&shader->code,newLine);
+            newLine=convertNumericExpressions(&shader->code,newLine);
             if ((shader->code.flags & FLAG_SHADER_EXTENSIONS) || strstr(newLine, sampleShadingExtension))
                 newLine = replaceShaderExtensions(newLine);
 
@@ -1905,6 +1917,19 @@ static void injectBuiltinVariables(ShaderProgram* program, ShaderObject* shader)
     if (shader->code.flags & FLAG_BUILTIN_MODEL_VIEW_MATRIX) insertCodeLine(shader, head++, strdup("uniform mat4 gd_ModelViewMatrix;"));
     if (shader->code.flags & FLAG_BUILTIN_PROJECTION_MATRIX) insertCodeLine(shader, head++, strdup("uniform mat4 gd_ProjectionMatrix;"));
     if (shader->code.flags & FLAG_BUILTIN_MODEL_VIEW_PROJECTION_MATRIX) insertCodeLine(shader, head++, strdup("uniform mat4 gd_ModelViewProjectionMatrix;"));
+    if (shader->code.flags & FLAG_FTRANSFORM)
+        insertCodeLine(shader, head++, strdup("vec4 gd_ftransform(){return gd_ModelViewProjectionMatrix*gd_Vertex;}"));
+
+    if (shader->code.flags & FLAG_NORMAL_MATRIX)
+        insertCodeLine(shader, head++, strdup("uniform mat3 gd_NormalMatrix;"));
+    if (shader->code.flags & FLAG_LIGHT_SOURCE) {
+        char declaration[1024];
+        snprintf(declaration, sizeof(declaration),
+            "struct gd_LightSourceParameters {vec4 ambient;vec4 diffuse;vec4 specular;vec4 position;vec4 halfVector;vec3 spotDirection;float spotExponent;float spotCutoff;float spotCosCutoff;float constantAttenuation;float linearAttenuation;float quadraticAttenuation;};uniform gd_LightSourceParameters gd_LightSource[%d];", MAX_LIGHTS);
+        insertCodeLine(shader, head++, strdup(declaration));
+    }
+    if (shader->code.flags & FLAG_MATERIAL)
+        insertCodeLine(shader, head++, strdup("struct gd_MaterialParameters {vec4 emission;vec4 ambient;vec4 diffuse;vec4 specular;float shininess;};uniform gd_MaterialParameters gd_FrontMaterial;uniform gd_MaterialParameters gd_BackMaterial;"));
 
     if (shader->code.flags & FLAG_BUILTIN_TEXTURE_MATRIX) {
         char text[64];
@@ -2469,10 +2494,12 @@ static void linkShaderProgram(ShaderProgram* program) {
     }
 #endif
 
+    program->builtinFlags = 0;
     bool hasBuiltinAttributes = false;
     bool hasBuiltinUniforms = false;
     for (int i = 0; i < program->attachedShaders.size; i++) {
         ShaderObject* shader = program->attachedShaders.elements[i];
+        program->builtinFlags |= shader->code.flags;
         if ((shader->code.flags & (FLAG_BUILTIN_VERTEX | FLAG_BUILTIN_COLOR | FLAG_BUILTIN_NORMAL | FLAG_BUILTIN_MULTITEXCOORD | FLAG_BUILTIN_SECONDARY_COLOR | FLAG_BUILTIN_FOGCOORD))) {
             hasBuiltinAttributes = true;
             if (shader->code.flags & FLAG_BUILTIN_COLOR) program->hasBuiltinColor = true;
@@ -2481,7 +2508,7 @@ static void linkShaderProgram(ShaderProgram* program) {
                                    FLAG_BUILTIN_PROJECTION_MATRIX |
                                    FLAG_BUILTIN_MODEL_VIEW_PROJECTION_MATRIX |
                                    FLAG_BUILTIN_TEXTURE_MATRIX |
-                                   FLAG_BUILTIN_FOG))) {
+                                   FLAG_BUILTIN_FOG | FLAG_LIGHT_SOURCE | FLAG_MATERIAL | FLAG_NORMAL_MATRIX))) {
             hasBuiltinUniforms = true;
         }
     }
@@ -2540,6 +2567,28 @@ static void linkShaderProgram(ShaderProgram* program) {
         }
 
         ShaderMaterial_getFogUniformLocations(program->id, program->location.fog);
+        program->location.normalMatrix = glGetUniformLocation(program->id, "gd_NormalMatrix");
+        static const char *lightFields[] = {"ambient",           "diffuse",
+                                            "specular",          "position",
+                                            "halfVector",        "spotDirection",
+                                            "spotExponent",      "spotCutoff",
+                                            "spotCosCutoff",     "constantAttenuation",
+                                            "linearAttenuation", "quadraticAttenuation"};
+        for (int i = 0; i < MAX_LIGHTS; i++)
+            for (int j = 0; j < 12; j++) {
+                char name[80];
+                snprintf(name, sizeof(name), "gd_LightSource[%d].%s", i, lightFields[j]);
+                program->location.lights[i][j] = glGetUniformLocation(program->id, name);
+            }
+        static const char *materialFields[] = {"emission", "ambient", "diffuse", "specular",
+                                               "shininess"};
+        for (int i = 0; i < 2; i++)
+            for (int j = 0; j < 5; j++) {
+                char name[80];
+                snprintf(name, sizeof(name), "gd_%sMaterial.%s", i ? "Back" : "Front",
+                         materialFields[j]);
+                program->location.materials[i][j] = glGetUniformLocation(program->id, name);
+            }
     }
 
     for (int i = 0; i < sizeof(program->location); i += sizeof(GLint)) {
@@ -2750,6 +2799,65 @@ void ShaderConverter_updateBoundProgram() {
                 }
             }
 
+            if (program->location.normalMatrix != -1) {
+                float inverse[16], normal[9];
+                mat4_inverse(inverse,
+                             GLRenderer_getMatrixFromStack(currentRenderer, MODEL_VIEW_MATRIX_INDEX));
+                for (int col = 0; col < 3; col++)
+                    for (int row = 0; row < 3; row++)
+                        normal[col * 3 + row] = inverse[row * 4 + col];
+                glUniformMatrix3fv(program->location.normalMatrix, 1, GL_FALSE, normal);
+            }
+            if (program->builtinFlags & FLAG_LIGHT_SOURCE)
+                for (int i = 0; i < MAX_LIGHTS; i++) {
+                    GLint *loc = program->location.lights[i];
+                    bool active = false;
+                    for (int j = 0; j < 12; j++)
+                        active |= loc[j] >= 0;
+                    if (!active)
+                        continue;
+                    GLLight *light = &currentRenderer->lights[i];
+                    glUniform4fv(loc[0], 1, light->ambient);
+                    glUniform4fv(loc[1], 1, light->diffuse);
+                    glUniform4fv(loc[2], 1, light->specular);
+                    glUniform4fv(loc[3], 1, light->position);
+                    if (loc[4] >= 0) {
+                        float half[4] = {light->position[0], light->position[1], light->position[2], 0};
+                        float length = sqrtf(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
+                        if (length > 0)
+                            for (int j = 0; j < 3; j++)
+                                half[j] /= length;
+                        half[2] += 1;
+                        length = sqrtf(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
+                        if (length > 0)
+                            for (int j = 0; j < 3; j++)
+                                half[j] /= length;
+                        glUniform4fv(loc[4], 1, half);
+                    }
+                    glUniform3fv(loc[5], 1, light->spotDirection);
+                    glUniform1f(loc[6], light->spotCutoffExponent[1]);
+                    glUniform1f(loc[7], light->spotCutoffExponent[0] * 180.0f / 3.14159265358979323846f);
+                    glUniform1f(loc[8], cosf(light->spotCutoffExponent[0]));
+                    for (int j = 0; j < 3; j++)
+                        glUniform1f(loc[9 + j], light->attenuation[j]);
+                }
+            if (program->builtinFlags & FLAG_MATERIAL)
+                for (int i = 0; i < 2; i++) {
+                    GLint *loc = program->location.materials[i];
+                    bool active = false;
+                    for (int j = 0; j < 5; j++)
+                        active |= loc[j] >= 0;
+                    if (!active)
+                        continue;
+                    GLMaterial *material = &currentRenderer->materials[i];
+                    glUniform4fv(loc[0], 1, material->emission);
+                    glUniform4fv(loc[1], 1, material->ambient);
+                    glUniform4fv(loc[2], 1, material->diffuse);
+                    float specular[4] = {material->specular[0], material->specular[1],
+                                         material->specular[2], material->specularAlpha};
+                    glUniform4fv(loc[3], 1, specular);
+                    glUniform1f(loc[4], material->specular[3]);
+                }
             if (program->location.fog[0] != -1) {
                 glUniform4fv(program->location.fog[0], 1, currentRenderer->state.fog.color);
                 glUniform1f(program->location.fog[1], currentRenderer->state.fog.density);
