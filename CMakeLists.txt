@@ -91,6 +91,11 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
                 $<TARGET_FILE:ludashix11_host> $<TARGET_FILE:glx_test> $<TARGET_FILE:GL>)
             set_tests_properties(direct_glx_swap_profile PROPERTIES ENVIRONMENT
                 "GLADIO_PROFILE=1;GLADIO_TEST_SWAP_PROFILE=1")
+            add_test(NAME direct_glx_sync_swap_profile COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_glx.py
+                $<TARGET_FILE:ludashix11_host> $<TARGET_FILE:glx_test> $<TARGET_FILE:GL>)
+            set_tests_properties(direct_glx_sync_swap_profile PROPERTIES ENVIRONMENT
+                "GLADIO_PROFILE=1;GLADIO_TEST_SWAP_PROFILE=1;GLADIO_SYNC_PRESENT=1")
             add_test(NAME direct_glx_sync_present COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_glx.py
                 $<TARGET_FILE:ludashix11_host> $<TARGET_FILE:glx_test> $<TARGET_FILE:GL>)

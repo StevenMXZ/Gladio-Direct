@@ -54,6 +54,8 @@ EGL_API_LIST(DECLARE)
 static void* egl_library;
 static void* gles_library;
 static EGLDisplay display;
+/* Guarded by runtime_mutex; all backend contexts use the same GLES config. */
+static bool rgbaBgraUploadVerified;
 static EGLConfig config;
 static PFNEGLCREATESYNCKHRPROC create_sync;
 static PFNEGLCLIENTWAITSYNCKHRPROC wait_sync;
@@ -476,7 +478,9 @@ static void detect_host_capabilities(GLRenderer* renderer) {
                            host->getQueryObject64 && host->getQueryObjectUnsigned64 &&
                            host->getTimestamp && host->queryCounter;
     }
-    renderer->nativeBGRAUpload=probe_rgba_bgra_upload(renderer);
+    if(renderer->hostBGRA && !rgbaBgraUploadVerified)
+        rgbaBgraUploadVerified=probe_rgba_bgra_upload(renderer);
+    renderer->nativeBGRAUpload=renderer->hostBGRA&&rgbaBgraUploadVerified;
     if(renderer->profile.enabled)println("GladioBGRA rgba_storage_native_upload=%d",renderer->nativeBGRAUpload);
     const char* software = getenv("GLADIO_EMULATE_BCN");
     if (software && strcmp(software, "1") == 0)
@@ -584,7 +588,8 @@ static void thread_exit(void* value){pthread_setspecific(current_key,value);gd_g
 int gd_runtime_shutdown(void){
     pthread_mutex_lock(&runtime_mutex);
     if(contexts||targets){error("Contexts or targets still exist");pthread_mutex_unlock(&runtime_mutex);return 0;}
-    int ok=!display||host_Terminate(display);if(ok)display=EGL_NO_DISPLAY;
+    int ok=!display||host_Terminate(display);
+    if(ok){display=EGL_NO_DISPLAY;rgbaBgraUploadVerified=false;}
     pthread_mutex_unlock(&runtime_mutex);return ok;
 }
 static bool buffer_in_vao(GLVertexArrayObject* vao,GLBuffer* b){
