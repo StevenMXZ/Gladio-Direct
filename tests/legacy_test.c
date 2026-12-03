@@ -282,6 +282,32 @@ int main(int argc, char **argv) {
     draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0,255); /* compile leaves normal-map state alone */
     call_list(texgen_list);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0,255);assert(!error());
     disable(0x0c60);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0,255);assert(!error());
+    /* Doom 3's normal-map pass combines a 2D bump map with a normalization
+       cube and writes DOT3_RGBA into destination alpha. */
+    void (*multi_coord)(GLenum,GLfloat,GLfloat,GLfloat,GLfloat)=dlsym(lib,"glMultiTexCoord4f");assert(multi_coord);
+    active(GL_TEXTURE0);bind(GL_TEXTURE_2D,textures[0]);enable(GL_TEXTURE_2D);
+    const unsigned char encoded_normal[]={128,128,255,64},negative_normal[]={128,128,0,255};
+    image(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,encoded_normal);
+    env(0x2300,0x2200,0x1e01);
+    active(GL_TEXTURE1);client(GL_TEXTURE1);disable_client(0x8078);disable(GL_TEXTURE_2D);
+    GLuint cube;gen(1,&cube);bind(GL_TEXTURE_CUBE_MAP,cube);
+    param(GL_TEXTURE_CUBE_MAP,GL_TEXTURE_MIN_FILTER,GL_NEAREST);param(GL_TEXTURE_CUBE_MAP,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    const unsigned char cube_normal[]={128,128,255,255};
+    for(unsigned face=0;face<6;face++)image(GL_TEXTURE_CUBE_MAP_POSITIVE_X+face,0,GL_RGBA8,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,face?negative_normal:cube_normal);
+    enable(GL_TEXTURE_CUBE_MAP);multi_coord(GL_TEXTURE1,1,0,0,1);
+    env(0x2300,0x2200,0x8570);env(0x2300,0x8571,0x86af); /* COMBINE, DOT3_RGBA */
+    env(0x2300,0x8580,GL_TEXTURE);env(0x2300,0x8581,0x8578);
+    env(0x2300,0x8590,GL_SRC_COLOR);env(0x2300,0x8591,GL_SRC_COLOR);
+    env(0x2300,0x8573,1);env(0x2300,0x0d1c,1);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,255,255,255);assert(!error());
+    multi_coord(GL_TEXTURE1,-1,0,0,1);draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,0,0,0);assert(!error());
+    multi_coord(GL_TEXTURE1,1,0,0,1);env(0x2300,0x8571,0x86ae); /* DOT3_RGB leaves alpha combine intact */
+    env(0x2300,0x8572,0x2100);env(0x2300,0x8588,GL_TEXTURE);env(0x2300,0x8589,0x8578);
+    env(0x2300,0x8598,GL_SRC_ALPHA);env(0x2300,0x8599,GL_SRC_ALPHA);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,255,255,64);assert(!error());
+    disable(GL_TEXTURE_CUBE_MAP);enable(GL_TEXTURE_2D);bind(GL_TEXTURE_2D,textures[1]);
+    const unsigned char green[]={0,255,0,255};image(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,green);
+    env(0x2300,0x2200,0x1e01);draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0,255);assert(!error());
     free(v);
     gd_context_destroy(ctx);
     assert(gd_context_release());

@@ -143,7 +143,7 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
         const char* upload = "append";
         if (renderer->streamDisabled)
             upload = renderer->batchSmallUploads ? "batched-small+payload-orphan" : "payload-orphan";
-        println("GladioContext path=stream-v10 upload=%s gles=%s gpu=%s", upload,
+        println("GladioContext path=stream-v11 upload=%s gles=%s gpu=%s", upload,
                 glGetString(GL_VERSION), glGetString(GL_RENDERER));
     }
 
@@ -497,6 +497,7 @@ static void updatePointSmoothTexture(GLRenderer* renderer) {
 static uint8_t texture_variant(GLRenderer *r, unsigned unit) {
     if (!r->state.enabledTextures[unit])
         return 0;
+    if(r->state.enabledTextures[unit]&getTexTargetFlag(GL_TEXTURE_CUBE_MAP))return 1;
     GLTexture *t = r->clientState.texture[unit][indexOfGLTarget(GL_TEXTURE_2D)];
     if (!t)
         return 1;
@@ -525,6 +526,10 @@ static uint8_t texture_variant(GLRenderer *r, unsigned unit) {
     return 1;
 }
 static ShaderMaterial *setCurrentMaterial(GLRenderer *renderer, MaterialOptions *options) {
+    options->cubeMask=0;
+    if(!options->vertexProgram&&!options->fragmentProgram)
+        for(unsigned i=0;i<options->numTextures;i++)
+            if(renderer->state.enabledTextures[i]&getTexTargetFlag(GL_TEXTURE_CUBE_MAP))options->cubeMask|=1u<<i;
     for (unsigned i = 0; i < options->numTextures; i++)
         options->texEnvVariant[i] =
             (!options->vertexProgram && !options->fragmentProgram && options->transformVertex)

@@ -337,8 +337,7 @@ static const char* getFragmentShaderHead() {
             "return result;\n"
         "}\n"
 
-        "vec4 applyTexEnv(sampler2D sampler, vec4 texCoord, gd_TexEnvParameters texEnv, vec4 fragColor) {\n"
-            "vec4 textureColor = texture(sampler, texCoord.xy / texCoord.w, texEnv.lodBias);\n"
+        "vec4 applyTexEnv(vec4 textureColor, gd_TexEnvParameters texEnv, vec4 fragColor) {\n"
             "int modeRGB = texEnv.mode;\n"
             "int modeAlpha = " TEXENV_MODE_MODULATE ";\n"
             "vec4 operand0 = textureColor;\n"
@@ -367,7 +366,7 @@ static const char* getFragmentShaderHead() {
                 "operand0.rgb -= operand1.rgb;\n"
             "else if (modeRGB == " TEXENV_MODE_DOT3_RGB ") {\n"
                 "operand0.rgb = vec3(4.0*((operand0.r - 0.5)*(operand1.r - 0.5)+(operand0.g - 0.5)*(operand1.g - 0.5)+(operand0.b - 0.5)*(operand1.b - 0.5)));\n"
-                "modeAlpha = " TEXENV_MODE_REPLACE ";\n"
+
             "}\n"
             "else if (modeRGB == " TEXENV_MODE_DOT3_RGBA ") {\n"
                 "operand0.rgba = vec4(4.0*((operand0.r - 0.5)*(operand1.r - 0.5)+(operand0.g - 0.5)*(operand1.g - 0.5)+(operand0.b - 0.5)*(operand1.b - 0.5)));\n"
@@ -464,13 +463,16 @@ static const char* getFragmentShaderBody() {
     ;
 }
 
-static void specialize_texture_stage(ArrayBuffer* code,unsigned unit,uint8_t variant) {
+static void specialize_texture_stage(ArrayBuffer* code,unsigned unit,uint8_t variant,bool cube) {
     if(!variant)return;
+    char sample[192];
+    if(cube)snprintf(sample,sizeof(sample),"texture(gd_Texture%u,gd_TexCoord%u.xyz,gd_TexEnv%u.lodBias)",unit,unit,unit);
+    else snprintf(sample,sizeof(sample),"texture(gd_Texture%u,gd_TexCoord%u.xy/gd_TexCoord%u.w,gd_TexEnv%u.lodBias)",unit,unit,unit,unit);
     if(variant==1){
-        ArrayBuffer_putString(code,"finalColor = gd_TexEnv%d.mode != 0 ? applyTexEnv(gd_Texture%d, gd_TexCoord%d, gd_TexEnv%d, finalColor) : finalColor;\n",unit,unit,unit,unit);
+        ArrayBuffer_putString(code,"finalColor = gd_TexEnv%d.mode != 0 ? applyTexEnv(%s, gd_TexEnv%d, finalColor) : finalColor;\n",unit,sample,unit);
         return;
     }
-    ArrayBuffer_putString(code,"{ vec4 texel=texture(gd_Texture%d,gd_TexCoord%d.xy/gd_TexCoord%d.w,gd_TexEnv%d.lodBias);\n",unit,unit,unit,unit);
+    ArrayBuffer_putString(code,"{ vec4 texel=%s;\n",sample);
     const char* expressions[]={"","","finalColor.rgb*=texel.rgb;","finalColor*=texel;",
         "finalColor.rgb=texel.rgb;","finalColor=texel;",
         "finalColor.rgb=clamp(finalColor.rgb+texel.rgb,0.0,1.0);",
@@ -525,11 +527,11 @@ static char* defineShaderOptions(GLenum type, char* source, MaterialOptions* opt
                     }
                     ArrayBuffer_putString(&replaces[0], "uniform %s gd_Texture%d;\n", samplerType, i);
                 }
-                else ArrayBuffer_putString(&replaces[0], "uniform sampler2D gd_Texture%d;\n", i);
+                else ArrayBuffer_putString(&replaces[0], "uniform %s gd_Texture%d;\n", (options->cubeMask&(1u<<i))?"samplerCube":"sampler2D",i);
                 ArrayBuffer_putString(&replaces[1], "uniform gd_TexEnvParameters gd_TexEnv%d;\n", i);
                 ArrayBuffer_putString(&replaces[2], "in vec4 gd_TexCoord%d;\n", i);
 
-                specialize_texture_stage(&replaces[3],i,options->fragmentProgram?1:options->texEnvVariant[i]);
+                specialize_texture_stage(&replaces[3],i,options->fragmentProgram?1:options->texEnvVariant[i],!!(options->cubeMask&(1u<<i)));
             }
 
             char* searches[] = {
@@ -780,7 +782,7 @@ void ShaderMaterial_updateUniforms(ShaderMaterial* material, GLRenderer* rendere
 
         for (int i = 0; i < MAX_TEXTURES; i++) {
             if (material->location.texture[i] != -1) {
-                GLTexture* texture = renderer->clientState.texture[i][indexOfGLTarget(GL_TEXTURE_2D)];
+                GLTexture* texture = renderer->clientState.texture[i][indexOfGLTarget((options->cubeMask&(1u<<i))?GL_TEXTURE_CUBE_MAP:GL_TEXTURE_2D)];
                 struct { TexEnv env; uint32_t enabled, alpha; } snapshot;
                 memset(&snapshot,0,sizeof(snapshot));
                 memcpy(&snapshot.env,&renderer->state.texEnv[i],sizeof(TexEnv));
