@@ -71,6 +71,7 @@ typedef struct ShaderProgram {
     bool hasBuiltinAttributes;
     bool conventionalFast;
     bool directUnsafe;
+    bool flatAttributes;
     bool hasBuiltinColor;
 
     struct {

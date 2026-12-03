@@ -403,6 +403,10 @@ static void detect_host_capabilities(GLRenderer* renderer) {
             renderer->hostColorHalfFloat = true;
         else if (strcmp(name, "GL_EXT_clip_control") == 0)
             host->clipControl = (void (*)(GLenum,GLenum))resolve_gles("glClipControlEXT", NULL);
+        else if (strcmp(name, "GL_EXT_provoking_vertex") == 0)
+            host->provokingVertex = (void (*)(GLenum))resolve_gles("glProvokingVertexEXT", NULL);
+        else if (strcmp(name, "GL_ANGLE_provoking_vertex") == 0)
+            host->provokingVertex = (void (*)(GLenum))resolve_gles("glProvokingVertexANGLE", NULL);
         else if (strcmp(name, "GL_EXT_buffer_storage") == 0)
             host->bufferStorage = (PFNGLBUFFERSTORAGEEXTPROC)resolve_gles("glBufferStorageEXT", NULL);
         else if (strcmp(name, "GL_EXT_depth_clamp") == 0)

@@ -149,6 +149,7 @@ typedef struct GDHostExtensions {
     PFNGLGETQUERYOBJECTUI64VEXTPROC getQueryObjectUnsigned64;
     PFNGLGETINTEGER64VPROC getTimestamp;
     PFNGLQUERYCOUNTEREXTPROC queryCounter;
+    void (*provokingVertex)(GLenum);
     bool timerQuery;
     bool depthClamp;
     bool textureBorderClamp;
@@ -177,6 +178,7 @@ typedef struct GLRenderer {
     unsigned listReplayDepth;
     GLuint listBase;
     bool listExecute, listPrimitive;
+    bool provokingFirst, remappingProvoking;
     int contextId;
     GLenum apiError;
     int apiMajor,apiMinor,apiProfile,apiFlags;

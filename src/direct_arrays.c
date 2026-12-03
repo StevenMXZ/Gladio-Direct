@@ -340,6 +340,14 @@ API(void,glPrimitiveRestartIndex,(GLuint index)){
     if(gd_api_state_change())currentRenderer->state.restartIndex=index;
 }
 
+API(void,glProvokingVertex,(GLenum convention)) {
+    if(!gd_api_state_change())return;
+    if(convention!=0x8e4d && convention!=0x8e4e) { gd_api_error(GL_INVALID_ENUM); return; }
+    if(currentRenderer->host.provokingVertex)currentRenderer->host.provokingVertex(convention);
+    currentRenderer->provokingFirst=convention==0x8e4d;
+}
+API(void,glProvokingVertexEXT,(GLenum convention)) { api_glProvokingVertex(convention); }
+
 /* A desktop restart marker is programmable, unlike GLES fixed-index
    restart. Split at markers before any legacy array expansion, so the
    marker cannot be dereferenced as a vertex. VBO-backed indices are
@@ -350,7 +358,7 @@ static void draw_restart(GLenum mode,int count,GLenum type,const void* indices,i
     unsigned bytes=type_size(type);
     GLuint fixed=type==GL_UNSIGNED_BYTE?UINT8_MAX:type==GL_UNSIGNED_SHORT?UINT16_MAX:UINT32_MAX;
     GLuint marker=currentRenderer->state.primitiveRestartFixed?fixed:currentRenderer->state.restartIndex;
-    bool native=marker==fixed&&currentRenderer->clientState.program&&!uses_legacy_vertex();
+    bool native=!currentRenderer->provokingFirst&&marker==fixed&&currentRenderer->clientState.program&&!uses_legacy_vertex();
     for(unsigned i=0;native&&i<MAX_GENERIC_VERTEX_ATTRIBS;i++){
         GLVertexAttrib* a=attribute(GENERIC_VERTEX_ARRAY_INDEX+i);
         if(a->state&&!a->boundArrayBuffer)native=false;
@@ -397,6 +405,61 @@ static void draw_restart(GLenum mode,int count,GLenum type,const void* indices,i
                                   instances,basevertex,false);
     free(copy);
 }
+/* Preserve vertex IDs and winding while selecting each primitive's first
+   vertex as the last GLES provoking vertex. Data is consumed at draw time. */
+static void draw_first_vertex(GLenum mode,int first,int count,GLenum type,const void* indices,
+                              int instances,int basevertex) {
+    unsigned width=mode==GL_LINES||mode==GL_LINE_STRIP||mode==GL_LINE_LOOP?2:3;
+    size_t primitives;
+    switch(mode) {
+    case GL_TRIANGLES:primitives=count/3;break;
+    case GL_TRIANGLE_STRIP:case GL_TRIANGLE_FAN:primitives=count>2?count-2:0;break;
+    case GL_LINES:primitives=count/2;break;
+    case GL_LINE_STRIP:primitives=count>1?count-1:0;break;
+    case GL_LINE_LOOP:primitives=count>1?count:0;break;
+    default:gd_api_error(GL_INVALID_OPERATION);return;
+    }
+    if(!primitives)return;
+    if(primitives>(size_t)INT_MAX/width || primitives*width>SIZE_MAX/sizeof(GLuint)) {
+        gd_api_error(GL_OUT_OF_MEMORY);return;
+    }
+    GLboolean feedback;glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE,&feedback);
+    if(feedback) { gd_api_error(GL_INVALID_OPERATION);return; }
+    Source source={0};
+    GLBuffer* ebo=GLBuffer_getBound(GL_ELEMENT_ARRAY_BUFFER);
+    if(type && ebo && ((uintptr_t)indices>(size_t)ebo->size ||
+       (size_t)count*type_size(type)>(size_t)ebo->size-(uintptr_t)indices)) {
+        release(&source);gd_api_error(GL_INVALID_OPERATION);return;
+    }
+    GLVertexAttrib element={.state=1,.pointer=(void*)indices,.boundArrayBuffer=ebo?ebo->id:0};
+    if(type && !prepare(&source,&element)) { gd_api_error(GL_INVALID_OPERATION);return; }
+    const unsigned char* indexData=source.data;
+    if(type && ebo)indexData+=(uintptr_t)indices;
+    GLuint* output=malloc(primitives*width*sizeof(*output));
+    if(!output) { release(&source);gd_api_error(GL_OUT_OF_MEMORY);return; }
+    for(size_t i=0;i<primitives;i++) {
+        unsigned input[3];
+        if(width==2) { input[0]=mode==GL_LINES?i*2:i;input[1]=(input[0]+1)%(unsigned)count; }
+        else if(mode==GL_TRIANGLES) { input[0]=i*3;input[1]=i*3+1;input[2]=i*3+2; }
+        else if(mode==GL_TRIANGLE_STRIP) { input[0]=i;input[1]=i+1+(i&1);input[2]=i+2-(i&1); }
+        else { input[0]=i+1;input[1]=i+2;input[2]=0; }
+        for(unsigned j=0;j<width;j++) {
+            unsigned original=input[(j+1)%width];
+            uint64_t index=type?read_index(indexData,original,type):(uint64_t)first+original;
+            if(index>UINT_MAX) { free(output);release(&source);gd_api_error(GL_INVALID_OPERATION);return; }
+            output[i*width+j]=index;
+        }
+    }
+    release(&source);
+    GLuint saved=ebo?ebo->id:0;
+    GLBuffer_bind(GL_ELEMENT_ARRAY_BUFFER,0);
+    currentRenderer->remappingProvoking=true;
+    draw_internal(width==2?GL_LINES:GL_TRIANGLES,0,primitives*width,GL_UNSIGNED_INT,
+                  output,instances,basevertex,false);
+    currentRenderer->remappingProvoking=false;
+    GLBuffer_bind(GL_ELEMENT_ARRAY_BUFFER,saved);
+    free(output);
+}
 static void draw_internal(GLenum mode,int first,int count,GLenum type,const void* indices,int instances,int basevertex,bool processRestart){
     if(!gd_api_state_change())return;
     if(first<0||count<0||instances<0||mode>GL_POLYGON){gd_api_error(GL_INVALID_VALUE);return;}
@@ -408,6 +471,11 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
     if(!GLRenderer_shouldDraw(currentRenderer))return;
     if(processRestart&&type&&(currentRenderer->state.primitiveRestart||currentRenderer->state.primitiveRestartFixed)){
         draw_restart(mode,count,type,indices,instances,basevertex);return;
+    }
+    if(currentRenderer->provokingFirst && !currentRenderer->host.provokingVertex &&
+       !currentRenderer->remappingProvoking && mode!=GL_POINTS &&
+       currentRenderer->clientState.program && currentRenderer->clientState.program->flatAttributes) {
+        draw_first_vertex(mode,first,count,type,indices,instances,basevertex);return;
     }
     uint64_t profile=gd_profile_start(&currentRenderer->profile);
     if(uses_legacy_vertex()){

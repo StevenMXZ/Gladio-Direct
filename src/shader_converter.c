@@ -2506,6 +2506,7 @@ static void linkShaderProgram(ShaderProgram* program) {
     GLint active=0;glGetProgramiv(program->id,GL_ACTIVE_ATTRIBUTES,&active);
     unsigned known=0;
     for(unsigned i=0;i<GENERIC_VERTEX_ARRAY_INDEX;i++)if(program->location.attributes[i]>=0)++known;
+    program->flatAttributes=false;
     program->conventionalFast=active>0&&(unsigned)active==known&&program->location.attributes[POSITION_ARRAY_INDEX]>=0;
     const char* rejection=program->conventionalFast?"none":"attributes";
     for(int i=0;i<program->attachedShaders.size;i++){
@@ -2516,11 +2517,12 @@ static void linkShaderProgram(ShaderProgram* program) {
         NumericParser lexer={.line=shader->compiledSource?shader->compiledSource:""};
         numeric_next(&lexer);
         while(lexer.token[0]) {
+            if(!strcmp(lexer.token,"flat")) program->flatAttributes=true;
             if(!strcmp(lexer.token,"gl_VertexID")||!strcmp(lexer.token,"gl_PrimitiveID")||
                !strcmp(lexer.token,"flat")||!strcmp(lexer.token,"gl_BaseVertex")||
                !strcmp(lexer.token,"gl_BaseInstance")||!strcmp(lexer.token,"gl_DrawID")||
                (lexer.token[0]=='#' && lexer.line[lexer.end]=='#')) {
-                program->conventionalFast=false;rejection="topology";break;
+                program->conventionalFast=false;rejection="topology";
             }
             numeric_next(&lexer);
         }
