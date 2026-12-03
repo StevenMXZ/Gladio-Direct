@@ -605,12 +605,15 @@ static void extractShaderDataTypes(ShaderCode* shaderCode, char* line) {
                     ArrayMap_free(&layoutQualifiers, true, true);
                 }
                 else if (*chr == ' ') {
+                    bool constructorCall = *ltrim(chr) == '(';
                     char oldChar = line[nameEnd];
                     line[nameEnd] = '\0';
 
                     int enumValue = 0;
                     if ((enumValue = getGLTypeAsEnum(name)) != GL_NONE) {
-                        componentType = enumValue;
+                        /* A spaced constructor, e.g. int (joint + 1), is not
+                           a declaration of joint. Keep its original type. */
+                        if (!constructorCall) componentType = enumValue;
                     }
                     else if (componentType == GL_NONE && (
                              typeQualifier == TYPE_QUALIFIER_IN ||

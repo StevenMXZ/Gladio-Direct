@@ -60,6 +60,10 @@ int main(int argc, char** argv) {
         LOAD(PFNGLDELETETEXTURESPROC,delete_gui_texture,"glDeleteTextures");delete_gui_texture(1,&tex);
         delete_shader(a);delete_shader(b);
     }
+    {
+        const char* skin="#version 150\nlayout(std140) uniform JointBlock { vec4 matrices[12]; };\nvoid main(){\nvec4 matX, matY, matZ;\nfloat joint = 0.0;\nmatX=matrices [ int ( joint + 0 ) ];\nmatY=matrices [ int ( joint + 1 ) ];\nmatZ=matrices [ int ( joint + 2 ) ];\ngl_Position=matX+matY+matZ;\n}";
+        GLuint sk=create_shader(GL_VERTEX_SHADER);source(sk,1,&skin,NULL);compile(sk);check_shader(sk,get_shader,shader_log);delete_shader(sk);
+    }
     GLuint vs = create_shader(GL_VERTEX_SHADER), fs = create_shader(GL_FRAGMENT_SHADER);
     const char* vparts[] = {"#version 120\nvoid main(){gl_", "Position=gl_Vertex;}\n"};
     source(vs,2,vparts,NULL); compile(vs); check_shader(vs,get_shader,shader_log);
