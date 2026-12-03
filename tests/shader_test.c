@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
     assert(gd_context_make_current(ctx));
     {
         const char* v="#version 150\nout vec4 gl_FrontColor;\nvoid main(){gl_Position=gl_Vertex;gl_FrontColor=vec4(1);}";
-        const char* f="#version 150\nin vec4 gl_Color;\nuniform sampler1D samp;\nout vec4 resultColor;\nvec4 helper(sampler1D s,vec2 p){return textureProj(s,p)+texture(s,p.x,0.0)+textureLod(s,p.x,0.0); }\nvoid main(){resultColor=gl_Color*helper(samp,vec2(0.5,1.0))/3.0;}";
+        const char* f="#version 150\nin vec4 gl_Color;\nuniform sampler1D samp;\nout vec4 gl_FragColor;\nvec4 helper(sampler1D s,vec2 p){return textureProj(s,p)+texture(s,p.x,0.0)+textureLod(s,p.x,0.0); }\nvoid main(){gl_FragColor=gl_Color*helper(samp,vec2(0.5,1.0))/3.0;}";
         GLuint a=create_shader(GL_VERTEX_SHADER),b=create_shader(GL_FRAGMENT_SHADER);
         source(a,1,&v,NULL);compile(a);check_shader(a,get_shader,shader_log);
         source(b,1,&f,NULL);compile(b);check_shader(b,get_shader,shader_log);

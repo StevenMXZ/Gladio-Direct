@@ -1139,7 +1139,8 @@ static char* replaceReservedWords(ShaderObject* shader, char* line) {
                 ShaderVariable* declared=ArrayMap_get(&shader->code.variables,token);
                 explicitColor=declared && (declared->typeQualifier==TYPE_QUALIFIER_IN ||
                     declared->typeQualifier==TYPE_QUALIFIER_OUT || declared->typeQualifier==TYPE_QUALIFIER_VARYING) &&
-                    (!strcmp(token,"gl_Color") || !strcmp(token,"gl_FrontColor") || !strcmp(token,"gl_BackColor"));
+                    (!strcmp(token,"gl_Color") || !strcmp(token,"gl_FrontColor") || !strcmp(token,"gl_BackColor") ||
+                     (shader->type==GL_FRAGMENT_SHADER && !strcmp(token,"gl_FragColor")));
             }
             bool oneDCall=false;
             char samplerName[128];int used=0;
@@ -1152,7 +1153,8 @@ static char* replaceReservedWords(ShaderObject* shader, char* line) {
                 replace=strjoin('_',2,"gd_1D",token);
             }
             else if(explicitColor) {
-                replace=strdup(!strcmp(token,"gl_BackColor") ? "gd_Explicit_BackColor" : "gd_Explicit_Color");
+                if(!strcmp(token,"gl_FragColor")) replace=strdup("gd_Explicit_FragColor");
+                else replace=strdup(!strcmp(token,"gl_BackColor") ? "gd_Explicit_BackColor" : "gd_Explicit_Color");
             }
             else if (len > 3 && name[0] == 'g' && name[1] == 'l' && name[2] == '_') {
                 for (j = 0; j < ARRAY_SIZE(reservedBuiltinWords); j++) {
