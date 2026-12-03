@@ -1299,6 +1299,7 @@ typedef struct {
     int begin, end;
     GLenum type;
     bool array;
+    ShaderVariable* declaration;
 } NumericValue;
 typedef struct {
     int begin, end;
@@ -1467,6 +1468,7 @@ static NumericValue numeric_operand(NumericParser *p, unsigned depth) {
         if (variable) {
             value.type = variable->type;
             value.array = variable->arraySize > 0;
+            value.declaration = variable;
         }
         else if (isdigit((unsigned char)name[0]) || name[0] == '.') {
             size_t n = strlen(name);
@@ -1568,8 +1570,22 @@ static NumericValue numeric_operand(NumericParser *p, unsigned depth) {
                 numeric_next(p);
             }
         } else {
+            ShaderVariable* member = NULL;
+            if (value.type == GL_INTERFACE_BLOCK && value.declaration) {
+                for (ShaderVariable* candidate=value.declaration->members; candidate;
+                     candidate=candidate->members) {
+                    if (candidate->name && !strcmp(candidate->name,p->token)) {
+                        member=candidate;break;
+                    }
+                }
+            }
             unsigned width = strlen(p->token);
-            if (width >= 1 && width <= 4) {
+            if(member) {
+                value.type=member->type;
+                value.array=member->arraySize>0;
+                value.declaration=member;
+            }
+            else if (width >= 1 && width <= 4) {
                 if (numeric_float(value.type))
                     value.type = width == 1 ? GL_FLOAT : GL_FLOAT_VEC2 + width - 2;
                 else if (numeric_unsigned(value.type))

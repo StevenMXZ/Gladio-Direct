@@ -64,6 +64,18 @@ int main(int argc, char** argv) {
         const char* skin="#version 150\nlayout(std140) uniform JointBlock { vec4 matrices[12]; };\nvoid main(){\nvec4 matX, matY, matZ;\nfloat joint = 0.0;\nmatX=matrices [ int ( joint + 0 ) ];\nmatY=matrices [ int ( joint + 1 ) ];\nmatZ=matrices [ int ( joint + 2 ) ];\ngl_Position=matX+matY+matZ;\n}";
         GLuint sk=create_shader(GL_VERTEX_SHADER);source(sk,1,&skin,NULL);compile(sk);check_shader(sk,get_shader,shader_log);delete_shader(sk);
     }
+    {
+        const char* blockVertex="#version 330\nout Data { vec4 texcoord; flat ivec2 size; } v;\nvoid main(){gl_Position=gl_Vertex;v.texcoord=vec4(0.5,0,1,0.75);v.size=ivec2(2,4);if(v.texcoord.z>=0 && abs(v.texcoord.w)>.5){v.texcoord.x+=0;}}";
+        const char* blockFragment="#version 330\nin Data { vec4 texcoord; flat ivec2 size; } v;\nout vec4 color;\nvoid main(){\nvec2 size=v.size;\nfloat q=v.texcoord.x/v.size.x;\ncolor=(v.texcoord.z>=0 && abs(q-0.25)<.001 && size.y==4 && (v.size.x/v.size.y)==0 && (v.size.x & 1)==0)?vec4(0,1,0,1):vec4(1,0,0,1);\n}";
+        GLuint bv=create_shader(GL_VERTEX_SHADER),bf=create_shader(GL_FRAGMENT_SHADER);
+        source(bv,1,&blockVertex,NULL);compile(bv);check_shader(bv,get_shader,shader_log);
+        source(bf,1,&blockFragment,NULL);compile(bf);check_shader(bf,get_shader,shader_log);
+        GLuint bp=create_program();attach(bp,bv);attach(bp,bf);link(bp);
+        GLint linked;get_program(bp,GL_LINK_STATUS,&linked);assert(linked);use(bp);viewport(0,0,16,16);
+        begin(GL_TRIANGLES);vertex(-1,-1);vertex(1,-1);vertex(0,1);end();
+        unsigned char result[4];pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,result);assert(result[1]>240&&result[0]<10);
+        use(0);delete_program(bp);delete_shader(bv);delete_shader(bf);
+    }
     GLuint vs = create_shader(GL_VERTEX_SHADER), fs = create_shader(GL_FRAGMENT_SHADER);
     const char* vparts[] = {"#version 120\nvoid main(){gl_", "Position=gl_Vertex;}\n"};
     source(vs,2,vparts,NULL); compile(vs); check_shader(vs,get_shader,shader_log);
