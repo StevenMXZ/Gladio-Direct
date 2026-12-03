@@ -71,9 +71,10 @@ static int config_value(GLXFBConfig c,int attr,int* v){
     case GLX_USE_GL:case GLX_RGBA:case GLX_X_RENDERABLE:*v=1;break;
     case GLX_DOUBLEBUFFER:*v=c->doubleBuffered;break;
     case GLX_RED_SIZE:case GLX_GREEN_SIZE:case GLX_BLUE_SIZE:*v=8;break;
-    case GLX_ALPHA_SIZE:*v=c->visual.depth==32?8:0;break;
+    /* X visual depth excludes alpha; the GL backbuffer is RGBA8. */
+    case GLX_ALPHA_SIZE:*v=8;break;
     case GLX_DEPTH_SIZE:*v=24;break;case GLX_STENCIL_SIZE:*v=8;break;
-    case GLX_BUFFER_SIZE:*v=c->visual.depth;break;
+    case GLX_BUFFER_SIZE:*v=32;break;
     case GLX_STEREO:case GLX_LEVEL:case GLX_AUX_BUFFERS:case GLX_ACCUM_RED_SIZE:case GLX_ACCUM_GREEN_SIZE:
     case GLX_ACCUM_BLUE_SIZE:case GLX_ACCUM_ALPHA_SIZE:case GLX_SAMPLE_BUFFERS:case GLX_SAMPLES:case GLX_SCREEN:*v=0;break;
     case GLX_FBCONFIG_ID:*v=c->id;break;case GLX_VISUAL_ID:*v=c->visual.id;break;

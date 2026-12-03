@@ -1,5 +1,6 @@
 #include "glx_client.h"
 #include <assert.h>
+#include <stdbool.h>
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +19,20 @@ int main(int argc,char** argv){
     int (*close_display)(Display*)=dlsym(x,"XCloseDisplay");
     Display* d=open(NULL);assert(d);
     int count;GLXFBConfig* configs=glXGetFBConfigs(d,0,&count);assert(configs&&count);
+    /* Wine keeps visuals matching the desktop depth. BFG requests alpha 8,
+       so an RGBA8 format must exist even for an opaque depth-24 X visual. */
+    int bfg_attrs[]={GLX_DOUBLEBUFFER,1,GLX_RED_SIZE,8,GLX_GREEN_SIZE,8,
+        GLX_BLUE_SIZE,8,GLX_ALPHA_SIZE,8,GLX_DEPTH_SIZE,24,GLX_STENCIL_SIZE,8,
+        GLX_SAMPLE_BUFFERS,0,GLX_SAMPLES,0,0};
+    int bfg_count=0;GLXFBConfig* bfg=glXChooseFBConfig(d,0,bfg_attrs,&bfg_count);assert(bfg&&bfg_count);
+    bool desktop_rgba=false;
+    for(int i=0;i<bfg_count;i++) {
+        XVisualInfo* v=glXGetVisualFromFBConfig(d,bfg[i]);assert(v);
+        int alpha=0,bits=0;assert(!glXGetFBConfigAttrib(d,bfg[i],GLX_ALPHA_SIZE,&alpha));
+        assert(!glXGetFBConfigAttrib(d,bfg[i],GLX_BUFFER_SIZE,&bits));assert(alpha==8&&bits==32);
+        desktop_rgba|=v->depth==24;free(v);
+    }
+    free(bfg);assert(desktop_rgba);
     int impossible[]={GLX_SAMPLES,64,0},n;assert(!glXChooseFBConfig(d,0,impossible,&n)&&!n);
     XVisualInfo* visual=glXGetVisualFromFBConfig(d,configs[0]);assert(visual);
     GLXContext ctx=glXCreateNewContext(d,configs[0],GLX_RGBA_TYPE,NULL,1);assert(ctx);
@@ -27,6 +42,9 @@ int main(int argc,char** argv){
     void* gl=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);assert(gl);
     FN(PFNGLCLEARCOLORPROC,color,"glClearColor");FN(PFNGLCLEARPROC,clear,"glClear");
     FN(PFNGLREADPIXELSPROC,read,"glReadPixels");FN(PFNGLGETERRORPROC,error,"glGetError");FN(PFNGLGETINTEGERVPROC,get,"glGetIntegerv");FN(PFNGLFLUSHPROC,flush,"glFlush");
+    color(0,0,0,.25f);clear(GL_COLOR_BUFFER_BIT);
+    unsigned char rgba_alpha[4];read(16,16,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba_alpha);
+    assert(rgba_alpha[3]>=63&&rgba_alpha[3]<=65);assert(!error());
     GLint version;get(GL_MAJOR_VERSION,&version);assert(version==3);get(GL_MINOR_VERSION,&version);assert(version==3);
     FN(PFNGLGETSTRINGPROC,get_string,"glGetString");FN(PFNGLGETSTRINGIPROC,get_string_i,"glGetStringi");
     const char* extension_string=(const char*)get_string(GL_EXTENSIONS);

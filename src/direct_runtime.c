@@ -174,7 +174,8 @@ GDTarget* gd_target_create(int width, int height, int native) {
         destroy_image = (PFNEGLDESTROYIMAGEKHRPROC)host_GetProcAddress("eglDestroyImageKHR");
         if (!client_buffer || !create_image || !destroy_image) goto fail;
         AHardwareBuffer_Desc desc = {.width=width,.height=height,.layers=1,
-            .format=native==24?AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM:AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+            /* Keep GL alpha even when X11 presents an opaque depth-24 visual. */
+            .format=AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
             .usage=AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT|AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE};
         if (native>0) desc.usage |= AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN|AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
         if (AHardwareBuffer_allocate(&desc,&t->buffer)) goto fail;
