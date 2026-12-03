@@ -69,7 +69,7 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_LEGACY_STREAM=1")
         add_test(NAME legacy_stream_orphan COMMAND legacy_test $<TARGET_FILE:GL>)
         set_tests_properties(legacy_stream_orphan PROPERTIES ENVIRONMENT
-            "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_LEGACY_STREAM=0")
+            "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_LEGACY_STREAM=0;GLADIO_BATCH_SMALL=0;GLADIO_PERSISTENT_STREAM=0")
         add_test(NAME direct_software_bcn COMMAND objects_test $<TARGET_FILE:GL>)
         set_tests_properties(direct_software_bcn PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_EMULATE_BCN=1")
