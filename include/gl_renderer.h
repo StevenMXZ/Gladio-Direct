@@ -139,7 +139,6 @@ typedef struct GLState {
 
 typedef struct GDHostExtensions {
     PFNGLBUFFERSTORAGEEXTPROC bufferStorage;
-    void (*clipControl)(GLenum,GLenum);
     PFNGLBEGINQUERYEXTPROC beginQuery;
     PFNGLENDQUERYEXTPROC endQuery;
     PFNGLGETQUERYIVEXTPROC getQuery;
@@ -153,17 +152,6 @@ typedef struct GDHostExtensions {
     bool depthClamp;
     bool textureBorderClamp;
 } GDHostExtensions;
-
-/* Per-slot immutable upload store, with disjoint fenced pages. */
-enum { GD_STREAM_PAGES = 4, GD_STREAM_PAGE_BYTES = 256 * 1024 };
-typedef struct GDPersistentStream {
-    GLuint name, mutableName;
-    unsigned char* map;
-    size_t offset;
-    unsigned page;
-    bool sealed, disabled;
-    GLsync fences[GD_STREAM_PAGES];
-} GDPersistentStream;
 
 typedef struct GLRenderer {
     int contextId;
@@ -180,7 +168,6 @@ typedef struct GLRenderer {
     char* extensions;
     bool defaultBlitPending;
     bool drawFront,doubleBuffered;
-    int clipHeight; /* zero for ordinary lower-left draw targets */
     short displaySize[2];
     GLuint displayBuffer;
     GLuint legacyFastVAO;
@@ -191,11 +178,7 @@ typedef struct GLRenderer {
 
     GDRenderProfile profile;
     size_t streamCapacity[VERTEX_ATTRIB_COUNT+1], streamOffset[VERTEX_ATTRIB_COUNT+1];
-    bool streamDisabled, mapSmallUploads, batchSmallUploads, programApplied;
-    bool persistentStreams;
-    GDPersistentStream persistent[VERTEX_ATTRIB_COUNT+1];
-    GLuint quadIndexBuffer;
-    unsigned quadIndexCapacity;
+    bool streamDisabled, programApplied;
     GLuint appliedProgram;
     GLVertexAttrib fastAttributes[32];
     uint64_t fastGenerations[32];
@@ -238,7 +221,6 @@ static inline bool GLRenderer_shouldDraw(const GLRenderer* r) {
 
 extern void GLRenderer_bindProgram(GLRenderer*, GLuint);
 extern size_t GLRenderer_stream(GLRenderer*, GLenum, unsigned, size_t, const void*);
-extern void GLRenderer_destroyPersistentStreams(GLRenderer*);
 extern void GLRenderer_profileReport(GLRenderer*);
 extern void GLRenderer_profileError(GLRenderer*, const char*);
 extern void GLRenderer_initOnEGLContext(GLRenderer* renderer);

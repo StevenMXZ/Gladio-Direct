@@ -53,7 +53,6 @@ static void read_clamped(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format,
 API(void,glReadPixels,(GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum type,void* pixels)){
     if(!gd_api_state_change())return;
     if(w<0||h<0){gd_api_error(GL_INVALID_VALUE);return;}if(!w||!h)return;
-    if(gd_context_direct_height(GL_READ_FRAMEBUFFER)&&!gd_glx_require_unflipped("read-pixels"))return;
     int components=0;
     switch(format){case GL_BGRA:components=4;break;case GL_RGB:case GL_BGR:components=3;break;
         case GL_RED:case GL_GREEN:case GL_BLUE:case GL_ALPHA:case GL_LUMINANCE:components=1;break;

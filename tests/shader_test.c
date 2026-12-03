@@ -122,33 +122,6 @@ int main(int argc, char** argv) {
         "if(uTile != 0 || choose(f) != 0 || curve(f) != 2.5 || g != 3.0 ||\n"
         "bits != 8u || values[i-1] != 1.0 || elem != 4.0 || inc != 1.0 || comma != 3.0) color=vec4(1,0,0,1);\n"
         "else color=vec4(0,1,0,1); }\n";
-    /* Mixed min overloads with integer vectors and member expressions. */
-    const char* min_source="#version 150\n"
-        "struct Params { float bound; };\n"
-        "out vec4 color;\n"
-        "void main(){ Params p; p.bound=2.0; int i=3;\n"
-        "float a=min(p.bound,i); vec2 b=min(vec2(2.0,4.0),ivec2(3,3));\n"
-        "ivec2 c=min(ivec2(2,4),3); uvec2 d=min(uvec2(2u,4u),3u);\n"
-        "color=(a==2.0 && b.y==3.0 && c.y==3 && d.y==3u)?vec4(0,1,0,1):vec4(1,0,0,1); }\n";
-    /* TEIN's GLSL 130 postprocess nests float-only trigonometry inside
-       mixed min/max calls. Verify all four expressions and integer pow exponent. */
-    const char* nested_source="#version 130\n"
-        "uniform float time;\n"
-        "out vec4 color;\n"
-        "vec4 filter(vec2 p) {\n"
-        "vec4 c=vec4(1.0);\n"
-        "c *= min(1,max(.3,sin(p.y*400-time*20)+1.8));\n"
-        "c.r *= min(1,max(.8,sin(p.x*1000)+.2));\n"
-        "c.g *= min(1,max(.8,sin(p.x*1000+2.094)+.2));\n"
-        "c.b *= min(1,max(.8,sin(p.x*1000+4.189)+.2));\n"
-        "return c;\n"
-        "}\n"
-        "void main(){\n"
-        "vec4 c=filter(vec2(0.0));\n"
-        "float q=pow(abs(c.r),2);\n"
-        "color=(abs(c.r-.8)<.001 && abs(c.g-1.0)<.001 && "
-        "abs(c.b-.8)<.001 && abs(q-.64)<.001)?vec4(0,1,0,1):vec4(1,0,0,1);\n"
-        "}\n";
     /* Conservative depth is a desktop optimization hint; retain depth writes. */
     const char* depth_source = "#version 150\n"
         "layout(depth_greater) out float gl_FragDepth;\n"
@@ -156,8 +129,8 @@ int main(int argc, char** argv) {
         "void main(){gl_FragDepth=0.5; color=vec4(0,1,0,1);}\n";
     GLuint numeric_vs=create_shader(GL_VERTEX_SHADER),numeric_fs=create_shader(GL_FRAGMENT_SHADER);
     source(numeric_vs,1,&v330,NULL);compile(numeric_vs);check_shader(numeric_vs,get_shader,shader_log);
-    for(int pass=0;pass<4;pass++){
-        const char* text=pass==3?nested_source:pass==2?min_source:pass?depth_source:numeric_source;
+    for(int pass=0;pass<2;pass++){
+        const char* text=pass?depth_source:numeric_source;
         source(numeric_fs,1,&text,NULL);compile(numeric_fs);check_shader(numeric_fs,get_shader,shader_log);
         GLuint p=create_program();attach(p,numeric_vs);attach(p,numeric_fs);link(p);
         get_program(p,GL_LINK_STATUS,&ok);assert(ok);use(p);
@@ -228,30 +201,6 @@ int main(int argc, char** argv) {
     matrix_location=uniform_location(ap,"matrix");uniform_matrix(matrix_location,1,GL_FALSE,identity);
     clear(GL_COLOR_BUFFER_BIT);draw_instanced(GL_TRIANGLES,0,3,1);
     pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);assert(!get_error());
-    /* Noncommuting projection/modelview transforms must compose P*MV. */
-    const char* projected_vertex="#version 120\nvoid main(){gl_Position=gl_ModelViewProjectionMatrix*gl_Vertex;}\n";
-    const char* projected_fragment="#version 120\nvoid main(){gl_FragColor=vec4(0,1,0,1);}\n";
-    source(av,1,&projected_vertex,NULL);compile(av);check_shader(av,get_shader,shader_log);
-    source(af,1,&projected_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
-    link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
-    void (*matrix_mode)(GLenum)=dlsym(library,"glMatrixMode");
-    void (*load_matrix)(const GLfloat*)=dlsym(library,"glLoadMatrixf");assert(matrix_mode&&load_matrix);
-    const GLfloat projection[]={.5,0,0,0,0,.5,0,0,0,0,1,0,0,0,0,1};
-    const GLfloat modelview[]={1,0,0,0,0,1,0,0,0,0,1,0,1,0,0,1};
-    matrix_mode(0x1701);load_matrix(projection);matrix_mode(0x1700);load_matrix(modelview);
-    const GLfloat quad[]={-1,-1,1,-1,1,1,-1,1};
-    bind_buffer(GL_ARRAY_BUFFER,ab);buffer_data(GL_ARRAY_BUFFER,sizeof(quad),quad,GL_STATIC_DRAW);
-    legacy_pointer(2,GL_FLOAT,0,0);
-    clear(GL_COLOR_BUFFER_BIT);draw_instanced(0x0007,0,4,1);
-    pixels(10,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);assert(!get_error());
-    pixels(2,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[0]>240&&pixel[1]<10);
-    /* GLSL version alone must not exclude compatible conventional arrays. */
-    const char* conservative_fragment="#version 130\nout vec4 color;void main(){color=vec4(0,1,0,1);}\n";
-    source(af,1,&conservative_fragment,NULL);compile(af);check_shader(af,get_shader,shader_log);
-    link(ap);get_program(ap,GL_LINK_STATUS,&ok);assert(ok);use(ap);
-    clear(GL_COLOR_BUFFER_BIT);draw_instanced(0x0007,0,4,1);
-    pixels(10,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&pixel[0]<10);
-    pixels(2,8,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[0]>240&&pixel[1]<10);assert(!get_error());
     use(0);delete_program(ap);delete_shader(av);delete_shader(af);
     gd_context_destroy(ctx); assert(gd_context_release());
     assert(gd_runtime_shutdown());

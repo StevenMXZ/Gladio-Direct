@@ -123,16 +123,9 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
     glGenBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
     const char* stream=getenv("GLADIO_LEGACY_STREAM");
     renderer->streamDisabled=!stream||strcmp(stream,"1")!=0;
-    const char* small=getenv("GLADIO_SMALL_UPLOADS");
-    renderer->mapSmallUploads=small&&strcmp(small,"1")==0;
-    const char* batch=getenv("GLADIO_BATCH_SMALL");
-    renderer->batchSmallUploads=!batch||strcmp(batch,"0")!=0;
-    const char* persistent=getenv("GLADIO_PERSISTENT_STREAM");
-    renderer->persistentStreams=renderer->streamDisabled&&!renderer->mapSmallUploads&&
-        (!persistent||strcmp(persistent,"0")!=0);
     const char* profile=getenv("GLADIO_PROFILE");
     renderer->profile.enabled=profile&&!strcmp(profile,"1");
-    if(renderer->profile.enabled)println("GladioContext path=stream-v6 upload=%s gles=%s gpu=%s",renderer->streamDisabled?(renderer->mapSmallUploads?"mapped-small+payload-orphan":(renderer->batchSmallUploads?"batched-small+payload-orphan":"payload-orphan")):"append",glGetString(GL_VERSION),glGetString(GL_RENDERER));
+    if(renderer->profile.enabled)println("GladioContext path=stream-v3 upload=%s gles=%s gpu=%s",renderer->streamDisabled?"payload-orphan":"append",glGetString(GL_VERSION),glGetString(GL_RENDERER));
 
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -169,161 +162,10 @@ static size_t reserve_stream(GLRenderer *r, GLenum target, unsigned slot, size_t
     r->streamOffset[slot] = offset + bytes;
     return offset;
 }
-/* Small legacy draws otherwise create thousands of tiny stores per frame.
- * Append to untouched ranges; orphan the whole store before wrapping. UNSYNCHRONIZED
- * is valid here because no range in the current store is ever written twice.
- * Larger transfers retain the payload-orphan path validated on Alice. */
-static bool stream_small(GLRenderer *r, GLenum target, unsigned slot, size_t bytes,
-                         const void *data, size_t *result) {
-    const size_t capacity = 256u * 1024u;
-    glBindBuffer(target, r->bufferIds[slot]);
-    size_t offset = (r->streamOffset[slot] + 15u) & ~(size_t)15u;
-    if (r->streamCapacity[slot] != capacity || offset > capacity - bytes) {
-        glBufferData(target, capacity, NULL, GL_STREAM_DRAW);
-        r->streamCapacity[slot] = capacity;
-        offset = 0;
-        if (r->profile.enabled) ++r->profile.orphans;
-    }
-    void *mapped = glMapBufferRange(target, offset, bytes,
-        GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
-    if (mapped) {
-        memcpy(mapped, data, bytes);
-        if (glUnmapBuffer(target)) {
-            r->streamOffset[slot] = offset + bytes;
-            *result = offset;
-            if (r->profile.enabled) ++r->profile.mappedUploads;
-            return true;
-        }
-    }
-    /* Mapping/unmapping failure must not submit an offset into invalid data.
-       Disable this strategy for the context and re-upload the current payload. */
-    r->mapSmallUploads = false;
-    if (r->profile.enabled) ++r->profile.mapFailures;
-    return false;
-}
-/* The active name is exposed through bufferIds so every existing caller
- * captures the actual backing store (including the combined vertex/EBO).
- * Never issue BufferData on an immutable store. */
-static void persistent_fail(GLRenderer* r, GDPersistentStream* s) {
-    s->disabled = true;
-    if (r->profile.enabled) ++r->profile.persistentFailures;
-}
-
-static bool persistent_upload(GLRenderer* r, GLenum target, unsigned slot,
-                              size_t bytes, const void* data, size_t* result) {
-    GDPersistentStream* s = &r->persistent[slot];
-    if (!r->persistentStreams || !r->host.bufferStorage || s->disabled ||
-        !data || !bytes || bytes > 64u * 1024u)
-        return false;
-    if (!s->name) {
-        /* Preserve an application error before probing an optional path. */
-        GLenum prior = glGetError();
-        if (prior && !r->apiError) r->apiError = prior;
-        glGenBuffers(1, &s->name);
-        if (!s->name) {
-            (void)glGetError();
-            persistent_fail(r, s);
-            return false;
-        }
-        glBindBuffer(target, s->name);
-        const GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT_EXT |
-                                 GL_MAP_COHERENT_BIT_EXT;
-        const size_t capacity = GD_STREAM_PAGES * GD_STREAM_PAGE_BYTES;
-        r->host.bufferStorage(target, capacity, NULL, flags);
-        GLenum err = glGetError();
-        if (!err) {
-            s->map = glMapBufferRange(target, 0, capacity, flags);
-            err = glGetError();
-        }
-        if (err || !s->map) {
-            if (s->map) glUnmapBuffer(target);
-            glDeleteBuffers(1, &s->name);
-            s->name = 0;
-            s->map = NULL;
-            persistent_fail(r, s);
-            return false;
-        }
-        if (r->profile.enabled) ++r->profile.persistentStores;
-    }
-    size_t offset = (s->offset + 15u) & ~(size_t)15u;
-    if (s->sealed || offset > GD_STREAM_PAGE_BYTES - bytes) {
-        /* All prior calls for this slot have already submitted their draws.
-         * Seal once; an unsignalled next page falls back without blocking.
-         * No range of the current store is overwritten before its fence. */
-        if (!s->sealed) {
-            s->fences[s->page] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-            if (!s->fences[s->page]) {
-                (void)glGetError();
-                persistent_fail(r, s);
-                return false;
-            }
-            s->sealed = true;
-        }
-        unsigned next = (s->page + 1) % GD_STREAM_PAGES;
-        if (s->fences[next]) {
-            GLenum status = glClientWaitSync(s->fences[next], 0, 0);
-            if (status == GL_TIMEOUT_EXPIRED) {
-                if (r->profile.enabled) ++r->profile.persistentBusy;
-                return false;
-            }
-            if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED) {
-                (void)glGetError();
-                persistent_fail(r, s);
-                return false;
-            }
-            glDeleteSync(s->fences[next]);
-            s->fences[next] = NULL;
-        }
-        s->page = next;
-        s->offset = offset = 0;
-        s->sealed = false;
-        if (r->profile.enabled) ++r->profile.persistentPages;
-    }
-    const size_t absolute = s->page * (size_t)GD_STREAM_PAGE_BYTES + offset;
-    /* Coherent persistent mappings make CPU writes visible to subsequently
-     * issued GL commands without a per-draw map, unmap or flush. */
-    memcpy(s->map + absolute, data, bytes);
-    s->offset = offset + bytes;
-    r->bufferIds[slot] = s->name;
-    glBindBuffer(target, s->name);
-    *result = absolute;
-    if (r->profile.enabled) ++r->profile.persistentUploads;
-    return true;
-}
-
-void GLRenderer_destroyPersistentStreams(GLRenderer* r) {
-    for (unsigned i = 0; i < ARRAY_SIZE(r->persistent); ++i) {
-        GDPersistentStream* s = &r->persistent[i];
-        if (s->name) {
-            for (unsigned page = 0; page < GD_STREAM_PAGES; ++page)
-                if (s->fences[page]) glDeleteSync(s->fences[page]);
-            if (s->map) {
-                glBindBuffer(GL_COPY_WRITE_BUFFER, s->name);
-                glUnmapBuffer(GL_COPY_WRITE_BUFFER);
-            }
-            glDeleteBuffers(1, &s->name);
-        }
-        if (s->mutableName) r->bufferIds[i] = s->mutableName;
-        memset(s, 0, sizeof(*s));
-    }
-}
-
 size_t GLRenderer_stream(GLRenderer *r, GLenum target, unsigned slot, size_t bytes, const void *data) {
     uint64_t start = gd_profile_start(&r->profile);
     size_t offset;
-    GDPersistentStream* s = &r->persistent[slot];
-    if (!s->mutableName) s->mutableName = r->bufferIds[slot];
-    if (persistent_upload(r, target, slot, bytes, data, &offset)) {
-        gd_profile_end(&r->profile, GD_STREAM, start, bytes);
-        return offset;
-    }
-    r->bufferIds[slot] = s->mutableName;
     if(r->streamDisabled){
-        if(r->mapSmallUploads && bytes && bytes<=4096 && data &&
-           stream_small(r,target,slot,bytes,data,&offset)) {
-            gd_profile_end(&r->profile, GD_STREAM, start, bytes);
-            return offset;
-        }
         /* One allocation with its payload avoids updating storage already in use.
            Adreno can stall even for disjoint glBufferSubData ranges. */
         glBindBuffer(target,r->bufferIds[slot]);
@@ -377,11 +219,6 @@ void GLRenderer_profileReport(GLRenderer *r) {
             (unsigned long long)p->reject[4], (unsigned long long)p->reject[5],
             (unsigned long long)p->reject[6], (unsigned long long)p->reject[7],
             (unsigned long long)p->orphans, (unsigned long long)p->driverErrors);
-    println("GladioStream mapped_uploads=%llu map_failures=%llu persistent_uploads=%llu stores=%llu pages=%llu busy=%llu failures=%llu",
-            (unsigned long long)p->mappedUploads, (unsigned long long)p->mapFailures,
-            (unsigned long long)p->persistentUploads, (unsigned long long)p->persistentStores,
-            (unsigned long long)p->persistentPages, (unsigned long long)p->persistentBusy,
-            (unsigned long long)p->persistentFailures);
     memset(p, 0, sizeof(*p));
     p->enabled = true;
 }
@@ -640,37 +477,13 @@ static void restore_legacy_bindings(GLRenderer *r) {
     GLBuffer *binding = GLBuffer_getBound(GL_ARRAY_BUFFER);
     glBindBuffer(GL_ARRAY_BUFFER, binding ? binding->id : 0);
 }
-/* The zero-based quad topology is immutable. Grow a private EBO only when
- * needed; never rewrite a live index range with SubData. */
-static bool bind_quad_indices(GLRenderer *r, unsigned count) {
-    if (count > 65536u) return false;
-    if (r->quadIndexCapacity < count) {
-        unsigned capacity = 64;
-        while (capacity < count) capacity *= 2;
-        size_t bytes = (size_t)(capacity / 4) * 6 * sizeof(uint32_t);
-        uint32_t *data = malloc(bytes);
-        if (!data) return false;
-        for (unsigned q = 0; q < capacity / 4; ++q) {
-            uint32_t v = q * 4;
-            const uint32_t quad[] = {v, v + 1, v + 2, v, v + 2, v + 3};
-            memcpy(data + q * 6, quad, sizeof(quad));
-        }
-        if (!r->quadIndexBuffer) glGenBuffers(1, &r->quadIndexBuffer);
-        if (!r->quadIndexBuffer) { free(data); return false; }
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, r->quadIndexBuffer);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, bytes, data, GL_STATIC_DRAW);
-        free(data);
-        r->quadIndexCapacity = capacity;
-    } else glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, r->quadIndexBuffer);
-    return true;
-}
 bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei count, GLenum type,
                                const void *indices) {
     GLClientState *s = &r->clientState;
-    if ((s->program&&!s->program->conventionalFast) || ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
+    if (s->program || ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
         ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB))
         return reject_legacy(r, GD_PROGRAM);
-    if (r->state.polygonMode != GL_FILL || (!s->program&&r->state.lighting))
+    if (r->state.polygonMode != GL_FILL || r->state.lighting)
         return reject_legacy(r, GD_PIPELINE);
     bool quads = mode == GL_QUADS, polygon = mode == GL_POLYGON;
     if ((quads || polygon) && r->state.shadeModel != GL_SMOOTH)
@@ -709,16 +522,9 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
                                NULL,
                                r->state.colorSum,
                                r->state.fogCoordSource == GL_FOG_COORDINATE};
-    const GLint* locations;
-    if(s->program){
-        GLRenderer_bindProgram(r,s->program->id);
-        ShaderConverter_updateBoundProgram();
-        locations=s->program->location.attributes;
-    }else{
-        ShaderMaterial* material=setCurrentMaterial(r,&options);
-        if(!material)return reject_legacy(r,GD_MATERIAL);
-        locations=material->location.attributes;
-    }
+    ShaderMaterial *material = setCurrentMaterial(r, &options);
+    if (!material)
+        return reject_legacy(r, GD_MATERIAL);
     bool client = false, hasVBO = false;
     for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
         GLVertexAttrib *a = &arrays[i];
@@ -727,7 +533,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             if (r->state.enabledTextures[i - TEXCOORD_ARRAY_INDEX] && a->state && t && t->normalizeCoords)
                 return reject_legacy(r, GD_LAYOUT);
         }
-        if (!a->state || locations[i] < 0)
+        if (!a->state || material->location.attributes[i] < 0)
             continue;
         if (!legacy_component_size(a->type) || a->size < 1 || a->size > 4 || a->stride <= 0)
             return reject_legacy(r, GD_LAYOUT);
@@ -773,7 +579,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         return reject_legacy(r, GD_BOUNDS);
     for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
         GLVertexAttrib *a = &arrays[i];
-        if (!a->state || locations[i] < 0)
+        if (!a->state || material->location.attributes[i] < 0)
             continue;
         uint64_t bytes =
             extent ? (extent - 1) * a->stride + (uint64_t)a->size * legacy_component_size(a->type) : 0;
@@ -828,14 +634,14 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     uint32_t grouped = 0;
     for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
         GLVertexAttrib *a = &arrays[i];
-        if (!a->state || a->boundArrayBuffer || (grouped & (1u << i)) || locations[i] < 0)
+        if (!a->state || a->boundArrayBuffer || (grouped & (1u << i)) || material->location.attributes[i] < 0)
             continue;
         uintptr_t low = (uintptr_t)a->pointer, high = low + a->size * legacy_component_size(a->type);
         uint32_t group = 1u << i;
         for (unsigned j = i + 1; j < GENERIC_VERTEX_ARRAY_INDEX; j++) {
             GLVertexAttrib *b = &arrays[j];
             if (!b->state || b->boundArrayBuffer || (grouped & (1u << j)) || b->stride != a->stride ||
-                locations[j] < 0)
+                material->location.attributes[j] < 0)
                 continue;
             uintptr_t address = (uintptr_t)b->pointer;
             uintptr_t lowest = MIN(address, low),
@@ -858,14 +664,6 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         grouped |= group;
         total += size;
     }
-    // Batch the client index payload with the vertex payload in the same store.
-    // GLES buffers can serve both targets; the VAO still owns the index binding.
-    // Keep the known upload strategy for larger draws and experimental streams.
-    size_t combinedIndexOffset = 0;
-    bool combineIndices = r->batchSmallUploads && r->streamDisabled &&
-        !r->mapSmallUploads && total && total <= 4096 && type && !ebo && !compact &&
-        indexBytes && indexBytes <= 4096 - ((total + 15u) & ~(size_t)15u);
-    if (combineIndices) combinedIndexOffset = (total + 15u) & ~(size_t)15u;
     if (total) {
         // Reserve the entire draw before uploading: wrapping between separate
         // attribute blocks must not orphan an earlier block of the same draw.
@@ -873,12 +671,11 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             restore_legacy_bindings(r);
             return reject_legacy(r, GD_BOUNDS);
         }
-        bool packed=compact||(r->streamDisabled&&groupCount>1)||combineIndices;
-        size_t uploadBytes = combineIndices ? combinedIndexOffset + indexBytes : total;
-        if(packed&&r->vertexScratchSize<uploadBytes){
-            void* next=realloc(r->vertexScratch,uploadBytes);
+        bool packed=compact||(r->streamDisabled&&groupCount>1);
+        if(packed&&r->vertexScratchSize<total){
+            void* next=realloc(r->vertexScratch,total);
             if(!next){restore_legacy_bindings(r);return reject_legacy(r,GD_BOUNDS);}
-            r->vertexScratch=next;r->vertexScratchSize=uploadBytes;
+            r->vertexScratch=next;r->vertexScratchSize=total;
         }
         if(packed)for(unsigned g=0;g<groupCount;g++){
             if(compact){
@@ -891,12 +688,8 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             }else memcpy(r->vertexScratch+groups[g].offset,
                 (const void*)(groups[g].low+begin*groups[g].stride),groups[g].bytes);
         }
-        if (combineIndices) {
-            memset(r->vertexScratch + total, 0, combinedIndexOffset - total);
-            memcpy(r->vertexScratch + combinedIndexOffset, indices, indexBytes);
-        }
         size_t base;
-        if(packed)base=GLRenderer_stream(r,GL_ARRAY_BUFFER,1,uploadBytes,r->vertexScratch);
+        if(packed)base=GLRenderer_stream(r,GL_ARRAY_BUFFER,1,total,r->vertexScratch);
         else if(r->streamDisabled)base=GLRenderer_stream(r,GL_ARRAY_BUFFER,1,total,
             (const void*)(groups[0].low+begin*groups[0].stride));
         else{
@@ -906,14 +699,13 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
                 groups[g].bytes,(const void*)(groups[g].low+begin*groups[g].stride));
             gd_profile_end(&r->profile,GD_STREAM,start,total);
         }
-        if (combineIndices) combinedIndexOffset += base;
         for(unsigned g=0;g<groupCount;g++)for(unsigned j=0;j<GENERIC_VERTEX_ARRAY_INDEX;j++)
             if(groups[g].mask&(1u<<j))pointers[j]=(const void*)(uintptr_t)(base+groups[g].offset+
                 (uintptr_t)arrays[j].pointer-groups[g].low);
     }
     GLuint arrayBinding = UINT32_MAX;
     for (unsigned i = 0; i < GENERIC_VERTEX_ARRAY_INDEX; i++) {
-        GLint loc = locations[i];
+        GLint loc = material->location.attributes[i];
         if (loc < 0 || loc >= 32)
             continue;
         GLVertexAttrib *a = &arrays[i];
@@ -967,10 +759,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         if (stale & 1)
             glDisableVertexAttribArray(i);
     r->legacyFastEnabled = enabled;
-    if (quads && r->batchSmallUploads && r->streamDisabled && !r->mapSmallUploads &&
-        (client || first == 0) && bind_quad_indices(r, (unsigned)count)) {
-        glDrawElements(GL_TRIANGLES, count / 4 * 6, GL_UNSIGNED_INT, (const void *)0);
-    } else if (quads) {
+    if (quads) {
         size_t bytes = (size_t)(count / 4) * 6 * sizeof(uint32_t);
         if (r->indexScratchSize < bytes) {
             void *next = realloc(r->indexScratch, bytes);
@@ -994,9 +783,6 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     else if (type) {
         if (ebo) {
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo->id);
-        } else if (combineIndices) {
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, r->bufferIds[1]);
-            indices = (const void *)(uintptr_t)combinedIndexOffset;
         } else
             indices = (const void *)(uintptr_t)GLRenderer_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, indexBytes,
                                                                  indices);
@@ -1620,8 +1406,6 @@ void GLRenderer_destroy(GLRenderer* renderer) {
     free(renderer->indexScratch);
     free(renderer->vertexScratch);
     if(renderer->legacyFastVAO)glDeleteVertexArrays(1,&renderer->legacyFastVAO);
-    if(renderer->quadIndexBuffer)glDeleteBuffers(1,&renderer->quadIndexBuffer);
-    GLRenderer_destroyPersistentStreams(renderer);
     glDeleteBuffers(ARRAY_SIZE(renderer->bufferIds), renderer->bufferIds);
     glDeleteBuffers(MAX_GENERIC_VERTEX_ATTRIBS,renderer->streamBuffers);
 

@@ -40,16 +40,6 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
     target_link_libraries(dispatch_test PRIVATE gladio_core)
     target_compile_options(dispatch_test PRIVATE -UNDEBUG)
     add_test(NAME private_dispatch COMMAND dispatch_test)
-    add_executable(stream_test tests/stream_test.c)
-    target_include_directories(stream_test PRIVATE include ${GD_GLES_INCLUDE} ${GD_KHR_INCLUDE})
-    target_link_libraries(stream_test PRIVATE gladio_core)
-    target_compile_options(stream_test PRIVATE -UNDEBUG)
-    add_test(NAME private_stream_ranges COMMAND stream_test)
-    add_executable(persistent_stream_test tests/persistent_stream_test.c)
-    target_include_directories(persistent_stream_test PRIVATE include ${GD_GLES_INCLUDE} ${GD_KHR_INCLUDE})
-    target_link_libraries(persistent_stream_test PRIVATE gladio_core)
-    target_compile_options(persistent_stream_test PRIVATE -UNDEBUG)
-    add_test(NAME private_persistent_stream COMMAND persistent_stream_test)
     if(GLADIO_GPU_TESTS)
         # The host wire fixture carries AHB descriptions, never Android handles.
         target_compile_definitions(GL PRIVATE GLADIO_HOST_X11_TEST=1)
@@ -63,18 +53,12 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
             add_test(NAME ${name} COMMAND ${source}_test $<TARGET_FILE:GL>)
             set_tests_properties(${name} PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
         endforeach()
-        add_test(NAME legacy_stream_persistent_wrap COMMAND legacy_test $<TARGET_FILE:GL>)
-        set_tests_properties(legacy_stream_persistent_wrap PROPERTIES ENVIRONMENT
-            "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_PERSISTENT_STREAM=1;GLADIO_TEST_PERSISTENT_WRAP=1")
         add_test(NAME legacy_stream_append COMMAND legacy_test $<TARGET_FILE:GL>)
         set_tests_properties(legacy_stream_append PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_LEGACY_STREAM=1")
         add_test(NAME legacy_stream_orphan COMMAND legacy_test $<TARGET_FILE:GL>)
         set_tests_properties(legacy_stream_orphan PROPERTIES ENVIRONMENT
-            "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_LEGACY_STREAM=0;GLADIO_SMALL_UPLOADS=0;GLADIO_BATCH_SMALL=0;GLADIO_PERSISTENT_STREAM=0")
-        add_test(NAME legacy_stream_mapped COMMAND legacy_test $<TARGET_FILE:GL>)
-        set_tests_properties(legacy_stream_mapped PROPERTIES ENVIRONMENT
-            "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_SMALL_UPLOADS=1")
+            "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_LEGACY_STREAM=0")
         add_test(NAME direct_software_bcn COMMAND objects_test $<TARGET_FILE:GL>)
         set_tests_properties(direct_software_bcn PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_EMULATE_BCN=1")
@@ -95,11 +79,6 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_glx.py
                 $<TARGET_FILE:ludashix11_host> $<TARGET_FILE:glx_test> $<TARGET_FILE:GL>)
             set_tests_properties(direct_glx_sync_present PROPERTIES ENVIRONMENT "GLADIO_SYNC_PRESENT=1")
-            add_test(NAME direct_glx_clip_present COMMAND ${Python3_EXECUTABLE}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_glx.py
-                $<TARGET_FILE:ludashix11_host> $<TARGET_FILE:glx_test> $<TARGET_FILE:GL>)
-            set_tests_properties(direct_glx_clip_present PROPERTIES ENVIRONMENT
-                "GLADIO_DIRECT_PRESENT=1;GLADIO_TEST_DIRECT=1" TIMEOUT 75)
             set_tests_properties(direct_glx_present direct_glx_sync_present PROPERTIES TIMEOUT 75)
         endif()
     elseif(GLADIO_X11_TESTS)

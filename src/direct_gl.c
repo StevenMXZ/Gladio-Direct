@@ -1,7 +1,6 @@
 #include "gl_context.h"
 #include "direct.h"
 #include "target.h"
-#include "arb_program.h"
 
 /* Different C identifiers keep GLES dispatch macros away from public symbols. */
 #define API(ret, name, args) GD_PUBLIC ret api_##name args __asm__(#name); \
@@ -39,8 +38,8 @@ API(void, glClearColor, (GLfloat r, GLfloat g, GLfloat b, GLfloat a)) {
     if (state_change()) glClearColor(r,g,b,a);
 }
 API(void, glClear, (GLbitfield mask)) { if (state_change() && GLRenderer_shouldDraw(currentRenderer)) glClear(mask); }
-API(void, glViewport, (GLint x, GLint y, GLsizei w, GLsizei h)) { if (state_change()) glViewport(x,gd_clip_y(currentRenderer->clipHeight,y,h),w,h); }
-API(void, glScissor, (GLint x, GLint y, GLsizei w, GLsizei h)) { if (state_change()) glScissor(x,gd_clip_y(currentRenderer->clipHeight,y,h),w,h); }
+API(void, glViewport, (GLint x, GLint y, GLsizei w, GLsizei h)) { if (state_change()) glViewport(x,y,w,h); }
+API(void, glScissor, (GLint x, GLint y, GLsizei w, GLsizei h)) { if (state_change()) glScissor(x,y,w,h); }
 API(void, glColorMask, (GLboolean r, GLboolean g, GLboolean b, GLboolean a)) { if (state_change()) glColorMask(r,g,b,a); }
 API(void, glDepthMask, (GLboolean value)) { if (state_change()) glDepthMask(value); }
 API(void, glDepthFunc, (GLenum func)) { if (state_change()) glDepthFunc(func); }
@@ -69,9 +68,6 @@ API(void, glBegin, (GLenum mode)) {
     if (!ready()) return;
     if (currentRenderer->activeMesh) { set_error(GL_INVALID_OPERATION); return; }
     if (mode > GL_POLYGON) { set_error(GL_INVALID_ENUM); return; }
-    if(currentRenderer->clipHeight&&(mode==GL_POINTS||
-       (currentRenderer->clientState.program&&currentRenderer->clientState.program->directUnsafe)||
-       ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB)||ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB))&&!gd_glx_require_unflipped("immediate-coordinates"))return;
     GLRenderer_beginImmediate(currentRenderer, mode);
 }
 API(void, glEnd, (void)) {
@@ -245,7 +241,6 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
         case GL_MAX_PROJECTION_STACK_DEPTH:case GL_MAX_TEXTURE_STACK_DEPTH:*params=2;return;
         case GL_TEXTURE_BINDING_1D:case GL_TEXTURE_BINDING_2D:case GL_TEXTURE_BINDING_3D:case GL_TEXTURE_BINDING_CUBE_MAP:
             *params=GLTexture_getBindingId(getTexTargetForBinding(pname));return;
-        case GL_VIEWPORT:case GL_SCISSOR_BOX:glGetIntegerv(pname,params);params[1]=gd_clip_y(currentRenderer->clipHeight,params[1],params[3]);return;
         case GL_DRAW_FRAMEBUFFER_BINDING:glGetIntegerv(pname,params);if((GLuint)*params==gd_default_framebuffer(GL_DRAW_FRAMEBUFFER))*params=0;return;
         case GL_READ_FRAMEBUFFER_BINDING:glGetIntegerv(pname,params);if((GLuint)*params==gd_default_framebuffer(GL_READ_FRAMEBUFFER))*params=0;return;
         default: glGetIntegerv(pname, params); return;
@@ -267,9 +262,6 @@ API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
     case GL_SECONDARY_COLOR_ARRAY:*params=currentRenderer->clientState.vao->attribs[SECONDARY_COLOR_ARRAY_INDEX].state!=0;return;
     case GL_PRIMITIVE_RESTART:*params=currentRenderer->state.primitiveRestart;return;
     case GL_PRIMITIVE_RESTART_FIXED_INDEX:*params=currentRenderer->state.primitiveRestartFixed;return;
-    case GL_VIEWPORT:case GL_SCISSOR_BOX:{
-        GLint v[4];glGetIntegerv(pname,v);v[1]=gd_clip_y(currentRenderer->clipHeight,v[1],v[3]);
-        for(int i=0;i<4;i++)params[i]=v[i]!=0;return;}
     default:glGetBooleanv(pname,params);return;}
 }
 API(void, glGetFloatv, (GLenum pname, GLfloat* params)) {
@@ -285,9 +277,6 @@ API(void, glGetFloatv, (GLenum pname, GLfloat* params)) {
         case GL_CURRENT_SECONDARY_COLOR: case GL_CURRENT_FOG_COORDINATE:
         case GL_CURRENT_COLOR: case GL_CURRENT_NORMAL: case GL_CURRENT_TEXTURE_COORDS:
             GLRenderer_getParamsv(currentRenderer,pname,GL_FLOAT,params); return;
-        case GL_VIEWPORT:case GL_SCISSOR_BOX:{
-            GLint v[4];glGetIntegerv(pname,v);v[1]=gd_clip_y(currentRenderer->clipHeight,v[1],v[3]);
-            for(int i=0;i<4;i++)params[i]=(GLfloat)v[i];return;}
         default: glGetFloatv(pname,params); return;
     }
 }

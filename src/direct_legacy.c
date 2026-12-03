@@ -119,21 +119,18 @@ API(void,glFrustum,(GLdouble l,GLdouble r,GLdouble b,GLdouble t,GLdouble n,GLdou
     if(!gd_api_state_change())return;if(l==r||b==t||n==f||n<=0||f<=0){gd_api_error(GL_INVALID_VALUE);return;}
     float m[16];mat4_frustum(m,l,r,b,t,n,f);float* current=GLRenderer_getCurrentMatrix(currentRenderer);mat4_multiply(current,current,m);
 }
-API(void,glPushAttrib,(GLbitfield mask)){if(gd_api_state_change()&&gd_glx_require_unflipped("push-attrib")){GLX_CONTEXT_LOCK();AttribStack_push(mask);GLX_CONTEXT_UNLOCK();}}
-API(void,glPopAttrib,(void)){if(gd_api_state_change()&&gd_glx_require_unflipped("pop-attrib")){GLX_CONTEXT_LOCK();AttribStack_pop();GLX_CONTEXT_UNLOCK();gd_collect_shared();}}
+API(void,glPushAttrib,(GLbitfield mask)){if(gd_api_state_change()){GLX_CONTEXT_LOCK();AttribStack_push(mask);GLX_CONTEXT_UNLOCK();}}
+API(void,glPopAttrib,(void)){if(gd_api_state_change()){GLX_CONTEXT_LOCK();AttribStack_pop();GLX_CONTEXT_UNLOCK();gd_collect_shared();}}
 API(void,glRasterPos4f,(GLfloat x,GLfloat y,GLfloat z,GLfloat w)){if(gd_api_state_change())GLRenderer_setRasterPos(currentRenderer,true,x,y,z,w);}
 API(void,glWindowPos3f,(GLfloat x,GLfloat y,GLfloat z)){if(gd_api_state_change())GLRenderer_setRasterPos(currentRenderer,false,x,y,z,1);}
 API(void,glPixelZoom,(GLfloat x,GLfloat y)){if(gd_api_state_change())GLRenderer_setPixelZoom(currentRenderer,x,y);}
 API(void,glDrawPixels,(GLsizei width,GLsizei height,GLenum format,GLenum type,const void* data)){
-    if(gd_api_state_change()&&gd_glx_require_unflipped("draw-pixels")&&GLRenderer_shouldDraw(currentRenderer))GLRenderer_drawPixels(currentRenderer,width,height,format,type,(void*)data);
+    if(gd_api_state_change()&&GLRenderer_shouldDraw(currentRenderer))GLRenderer_drawPixels(currentRenderer,width,height,format,type,(void*)data);
 }
 API(void,glGetDoublev,(GLenum pname,GLdouble* params)){
     if(!gd_api_state_change())return;float values[16]={0};
     switch(pname){case GL_MODELVIEW_MATRIX:case GL_PROJECTION_MATRIX:case GL_TEXTURE_MATRIX:
         GLRenderer_getParamsv(currentRenderer,pname,GL_FLOAT,values);for(int i=0;i<16;i++)params[i]=values[i];break;
-        case GL_VIEWPORT:case GL_SCISSOR_BOX:{
-            GLint v[4];glGetIntegerv(pname,v);v[1]=gd_clip_y(currentRenderer->clipHeight,v[1],v[3]);
-            for(int i=0;i<4;i++)params[i]=v[i];break;}
         default:glGetFloatv(pname,values);params[0]=values[0];break;}
 }
 API(GLboolean,glIsEnabled,(GLenum cap)){
@@ -160,7 +157,7 @@ API(void,glProgramLocalParameter4fARB,(GLenum target,GLuint index,GLfloat x,GLfl
 API(void,glGetProgramivARB,(GLenum target,GLenum pname,GLint* value)){if(gd_api_state_change())ShaderConverter_getProgramiv(target,pname,value);}
 extern void api_glReadPixels(GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,void*) __asm__("glReadPixels");
 API(void,glGetTexImage,(GLenum target,GLint level,GLenum format,GLenum type,void* data)){
-    if(!gd_api_state_change()||!gd_glx_require_unflipped("get-tex-image"))return;
+    if(!gd_api_state_change())return;
     GLenum native=parseTexTarget(target);
     if(native!=GL_TEXTURE_2D&&(native<GL_TEXTURE_CUBE_MAP_POSITIVE_X||native>GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)){gd_api_error(GL_INVALID_ENUM);return;}
     GLTexture* texture=GLTexture_getBound(target);

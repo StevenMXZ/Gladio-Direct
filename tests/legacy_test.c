@@ -22,7 +22,6 @@ int main(int argc, char **argv) {
     void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     assert(lib);
     LOAD(PFNGLDRAWELEMENTSPROC, draw, "glDrawElements");
-    LOAD(PFNGLDRAWARRAYSPROC, draw_arrays, "glDrawArrays");
     LOAD(PFNGLREADPIXELSPROC, read, "glReadPixels");
     LOAD(PFNGLGENTEXTURESPROC, gen, "glGenTextures");
     LOAD(PFNGLBINDTEXTUREPROC, bind, "glBindTexture");
@@ -142,65 +141,6 @@ int main(int argc, char **argv) {
         draw(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, simple);
     pixel(read, 255, 0, 0, 255);
     assert(!error());
-    // Alternate the immutable quad EBO and client-index payloads, including
-    // nonzero first and changed client contents at the same addresses.
-    GLfloat quad_positions[] = {9,9, -1,-1, 1,-1, 1,1, -1,1};
-    unsigned char quad_colors[] = {0,0,0,255, 0,255,0,255, 0,255,0,255, 0,255,0,255, 0,255,0,255};
-    GLfloat quad_uv[10] = {0};
-    vertex(2, GL_FLOAT, 0, quad_positions);
-    color(4, GL_UNSIGNED_BYTE, 0, quad_colors);
-    for (unsigned unit = 0; unit < 2; unit++) {
-        client(GL_TEXTURE0 + unit);
-        texcoord(2, GL_FLOAT, 0, quad_uv);
-    }
-    GLushort quad_triangle[] = {1, 2, 3, 1, 3, 4};
-    for (unsigned i = 0; i < 16; ++i) {
-        draw_arrays(0x0007, 1, 4); // GL_QUADS
-        pixel(read, 0, 255, 0, 255);
-        for (unsigned j = 1; j < 5; ++j) {
-            quad_colors[j*4+1] = 0;
-            quad_colors[j*4+2] = 255;
-        }
-        draw(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, quad_triangle);
-        pixel(read, 0, 0, 255, 255);
-        for (unsigned j = 1; j < 5; ++j) {
-            quad_colors[j*4+1] = 255;
-            quad_colors[j*4+2] = 0;
-        }
-        assert(!error());
-    }
-    /* Force a persistent page/ring wrap on real GLES, with no pointer
-       changes between draws. The payload must be snapshotted at draw time. */
-    if (getenv("GLADIO_TEST_PERSISTENT_WRAP")) {
-        struct PaddedVertex {
-            GLfloat pos[2];
-            unsigned char rgba[4];
-            unsigned char padding[1012];
-        } padded[3] = {
-            {.pos={-1,-1}}, {.pos={3,-1}}, {.pos={-1,3}}
-        };
-        void (*disable_client)(GLenum)=dlsym(lib,"glDisableClientState");
-        assert(disable_client);
-        for(unsigned unit=0;unit<2;unit++) {
-            client(GL_TEXTURE0+unit);
-            disable_client(0x8078);
-        }
-        vertex(2,GL_FLOAT,sizeof(padded[0]),padded[0].pos);
-        color(4,GL_UNSIGNED_BYTE,sizeof(padded[0]),padded[0].rgba);
-        for(unsigned i=0;i<650;i++) {
-            for(unsigned j=0;j<3;j++) {
-                padded[j].rgba[0]=(i&1)?255:0;
-                padded[j].rgba[1]=(i&1)?0:255;
-                padded[j].rgba[2]=0;
-                padded[j].rgba[3]=255;
-            }
-            draw(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,simple);
-            if(i%79==0 || i==649) {
-                pixel(read,(i&1)?255:0,(i&1)?0:255,0,255);
-                assert(!error());
-            }
-        }
-    }
     free(v);
     gd_context_destroy(ctx);
     assert(gd_context_release());
