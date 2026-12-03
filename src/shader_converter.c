@@ -2211,7 +2211,11 @@ void ShaderConverter_detachShader(GLuint programId, GLuint shaderId) {
  * strict GLES compilers reject. Retry only a failed min overload, retaining
  * native integer overloads and never replacing an application-defined min. */
 static bool retry_min_overload(ShaderObject* shader, const char* source, const char* log) {
-    if (!strstr(log,"min") || !strstr(log,"overload") ||
+    /* Qualcomm reports "no matching overloaded function", while Mesa
+       reports "no matching function for call to `min(...)'". */
+    bool overloadError = strstr(log,"overload") ||
+                         strstr(log,"no matching function for call");
+    if (!strstr(log,"min") || !overloadError ||
         strstr(source,"gd_compat_min") || strstr(source,"#define min") ||
         strstr(source,"#define\tmin")) return false;
     for (int i=0;i<shader->code.functions.size;i++) {
