@@ -47,11 +47,12 @@ int main(int argc, char** argv) {
     color_mask_indexed(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     assert(error() == GL_NO_ERROR);
     void (*clamp_color)(GLenum,GLenum)=dlsym(library,"glClampColor");
-    assert(clamp_color);
+    void (*clamp_arb)(GLenum,GLenum)=dlsym(library,"glClampColorARB");
+    assert(clamp_color && clamp_arb);
     GLint clamp_value=-1;
     get_integer(0x891c,&clamp_value);assert(clamp_value==0x891d);
     clamp_color(0x891c,GL_TRUE);get_integer(0x891c,&clamp_value);assert(clamp_value==GL_TRUE);
-    clamp_color(0x891c,GL_FALSE);get_integer(0x891c,&clamp_value);assert(clamp_value==GL_FALSE);
+    clamp_arb(0x891c,GL_FALSE);get_integer(0x891c,&clamp_value);assert(clamp_value==GL_FALSE);
     clamp_color(0x891c,0x891d);assert(!error());
 
     /* GLES sample-count queries use renderbuffer storage. Desktop multisample

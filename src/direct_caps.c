@@ -221,3 +221,8 @@ API(void, glGetQueryObjecti64vARB, (GLuint id, GLenum pname, GLint64* params)) {
 API(void, glGetQueryObjectui64vARB, (GLuint id, GLenum pname, GLuint64* params)) {
     api_glGetQueryObjectui64v(id, pname, params);
 }
+
+/* The ARB entry point shares the desktop read-clamp implementation. */
+API(void, glClampColorARB, (GLenum target, GLenum clamp)) {
+    api_glClampColor(target, clamp);
+}

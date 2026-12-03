@@ -1,12 +1,10 @@
 #include "display_lists.h"
-#include "gl_context.h"
+#include "direct_api.h"
 #include "direct.h"
 #include "target.h"
 #include "arb_program.h"
 
 /* Different C identifiers keep GLES dispatch macros away from public symbols. */
-#define API(ret, name, args) GD_PUBLIC ret api_##name args __asm__(#name); \
-    GD_PUBLIC ret api_##name args
 static void set_error(GLenum e) {
     if (currentRenderer && !currentRenderer->apiError) currentRenderer->apiError = e;
 }
@@ -62,13 +60,13 @@ API(void, glPixelStorei, (GLenum pname, GLint param)) {
     if (pname==GL_UNPACK_SWAP_BYTES) {currentRenderer->unpackSwapBytes=param!=0;return;}
     glPixelStorei(pname,param);
 }
-API(void, glFinish, (void)) {
+API(void, glFinish, (void)) { GD_STARTUP_WATCH();
     if(!state_change())return;
     uint64_t start=gd_profile_start(&currentRenderer->profile);
     if(!gd_glx_flush_front(true)){glFinish();GLRenderer_profileError(currentRenderer,"finish");}
     gd_profile_end(&currentRenderer->profile,GD_FINISH,start,0);
 }
-API(void, glFlush, (void)) { if(state_change()&&!gd_glx_flush_front(false)){glFlush();GLRenderer_profileError(currentRenderer,"flush");} }
+API(void, glFlush, (void)) { GD_STARTUP_WATCH(); if(state_change()&&!gd_glx_flush_front(false)){glFlush();GLRenderer_profileError(currentRenderer,"flush");} }
 API(void, glEnable, (GLenum cap)) {
     if(gd_list_record(GD_LIST_glEnable,(double[]){cap},1))return;
 
@@ -201,7 +199,7 @@ API(void, glShaderSource, (GLuint id, GLsizei count, const GLchar* const* string
     if (!ShaderConverter_getShader(id)) { set_error(GL_INVALID_VALUE); return; }
     if (!ShaderConverter_setShaderSource(id,count,strings,lengths)) set_error(GL_INVALID_VALUE);
 }
-API(void, glCompileShader, (GLuint id)) {
+API(void, glCompileShader, (GLuint id)) { GD_STARTUP_WATCH();
     if (!state_change()) return;
     if (!ShaderConverter_getShader(id)) { set_error(GL_INVALID_VALUE); return; }
     ShaderConverter_compileShader(id);
@@ -230,7 +228,7 @@ API(void, glAttachShader, (GLuint program, GLuint shader)) {
 API(void, glDetachShader, (GLuint program, GLuint shader)) {
     if (state_change()) ShaderConverter_detachShader(program,shader);
 }
-API(void, glLinkProgram, (GLuint program)) { if (state_change()) ShaderConverter_linkProgram(program); }
+API(void, glLinkProgram, (GLuint program)) { GD_STARTUP_WATCH(); if (state_change()) ShaderConverter_linkProgram(program); }
 API(void, glGetProgramiv, (GLuint id, GLenum pname, GLint* result)) {
     if (state_change()) ShaderConverter_getProgramiv(id,pname,result);
 }

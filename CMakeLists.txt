@@ -8,7 +8,7 @@ add_library(gladio_core OBJECT
     src/arrays.c src/arb_program.c src/attrib_stack.c src/compressed_texture.c
     src/gl_buffer.c src/gl_formats.c src/gl_framebuffer.c src/gl_query.c
     src/gl_renderer.c src/gl_texture.c src/gl_vao.c src/shader_converter.c
-    src/shader_material.c src/core.c src/gles_dispatch.c)
+    src/shader_material.c src/core.c src/gles_dispatch.c src/call_watch.c)
 set_target_properties(gladio_core PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 target_compile_features(gladio_core PUBLIC c_std_11)
 target_compile_definitions(gladio_core PRIVATE _GNU_SOURCE)
@@ -40,6 +40,14 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
     target_link_libraries(dispatch_test PRIVATE gladio_core)
     target_compile_options(dispatch_test PRIVATE -UNDEBUG)
     add_test(NAME private_dispatch COMMAND dispatch_test)
+    add_test(NAME private_dispatch_profile COMMAND dispatch_test)
+    set_tests_properties(private_dispatch_profile PROPERTIES ENVIRONMENT "GLADIO_PROFILE=1")
+    add_executable(call_watch_test tests/call_watch_test.c src/call_watch.c)
+    target_include_directories(call_watch_test PRIVATE include)
+    target_compile_definitions(call_watch_test PRIVATE _GNU_SOURCE)
+    target_compile_options(call_watch_test PRIVATE -UNDEBUG)
+    target_link_libraries(call_watch_test PRIVATE Threads::Threads)
+    add_test(NAME startup_call_watch COMMAND call_watch_test)
     add_executable(persistent_stream_test tests/persistent_stream_test.c)
     target_include_directories(persistent_stream_test PRIVATE include ${GD_GLES_INCLUDE} ${GD_KHR_INCLUDE})
     target_link_libraries(persistent_stream_test PRIVATE gladio_core)

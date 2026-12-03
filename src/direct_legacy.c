@@ -166,14 +166,14 @@ API(GLboolean,glIsEnabled,(GLenum cap)){
 API(void,glGenProgramsARB,(GLsizei n,GLuint* ids)){if(!gd_api_state_change())return;if(n<0){gd_api_error(GL_INVALID_VALUE);return;}for(int i=0;i<n;i++)ids[i]=ARBProgram_create()->id;}
 API(void,glBindProgramARB,(GLenum target,GLuint id)){if(gd_api_state_change())ARBProgram_bind(target,id);}
 API(void,glDeleteProgramsARB,(GLsizei n,const GLuint* ids)){if(!gd_api_state_change())return;for(int i=0;i<n;i++)ARBProgram_delete(ids[i]);}
-API(void,glProgramStringARB,(GLenum target,GLenum format,GLsizei length,const void* text)){
+API(void,glProgramStringARB,(GLenum target,GLenum format,GLsizei length,const void* text)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;if(length<0){gd_api_error(GL_INVALID_VALUE);return;}ARBProgram* p=ARBProgram_getBound(target);if(p)ARBProgram_setSource(p,format,(char*)text,length);
 }
 API(void,glProgramEnvParameter4fARB,(GLenum target,GLuint index,GLfloat x,GLfloat y,GLfloat z,GLfloat w)){if(gd_api_state_change())ARBProgram_setEnvParameter(target,index,x,y,z,w);}
 API(void,glProgramLocalParameter4fARB,(GLenum target,GLuint index,GLfloat x,GLfloat y,GLfloat z,GLfloat w)){if(gd_api_state_change()){ARBProgram* p=ARBProgram_getBound(target);if(p)ARBProgram_setLocalParameter(p,index,x,y,z,w);}}
 API(void,glGetProgramivARB,(GLenum target,GLenum pname,GLint* value)){if(gd_api_state_change())ShaderConverter_getProgramiv(target,pname,value);}
 extern void api_glReadPixels(GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,void*) __asm__("glReadPixels");
-API(void,glGetTexImage,(GLenum target,GLint level,GLenum format,GLenum type,void* data)){
+API(void,glGetTexImage,(GLenum target,GLint level,GLenum format,GLenum type,void* data)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change()||!gd_glx_require_unflipped("get-tex-image"))return;
     GLenum native=parseTexTarget(target);
     if(native!=GL_TEXTURE_2D&&(native<GL_TEXTURE_CUBE_MAP_POSITIVE_X||native>GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)){gd_api_error(GL_INVALID_ENUM);return;}
@@ -330,4 +330,22 @@ API(void,glGetAttachedShaders,(GLuint id,GLsizei count,GLsizei* written,GLuint* 
     GLX_CONTEXT_LOCK();ShaderProgram* p=SparseArray_get(currentRenderer->clientState.programs,id);
     if(p){GLsizei n=MIN(count,p->attachedShaders.size);for(int i=0;i<n;i++)ids[i]=((ShaderObject*)p->attachedShaders.elements[i])->id;if(written)*written=n;}
     else gd_api_error(GL_INVALID_VALUE);GLX_CONTEXT_UNLOCK();
+}
+
+/* EXT_gpu_program_parameters: validate the entire range before changing it. */
+API(void, glProgramLocalParameters4fvEXT,
+    (GLenum target, GLuint index, GLsizei count, const GLfloat* params)) {
+    if (!gd_api_state_change()) return;
+    if (target != GL_VERTEX_PROGRAM_ARB && target != GL_FRAGMENT_PROGRAM_ARB) {
+        gd_api_error(GL_INVALID_ENUM); return;
+    }
+    if (count < 0 || index >= 256 || (GLuint)count > 256 - index) {
+        gd_api_error(GL_INVALID_VALUE); return;
+    }
+    ARBProgram* p = ARBProgram_getBound(target);
+    if (!p) { gd_api_error(GL_INVALID_OPERATION); return; }
+    for (GLsizei i = 0; i < count; ++i) {
+        const GLfloat* v = params + (size_t)i * 4;
+        ARBProgram_setLocalParameter(p, index + i, v[0], v[1], v[2], v[3]);
+    }
 }

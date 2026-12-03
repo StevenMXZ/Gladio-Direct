@@ -1,5 +1,6 @@
 #include "display_lists.h"
 #include "gl_context.h"
+#include "call_watch.h"
 #include "direct.h"
 #include "target.h"
 #include "attrib_stack.h"
@@ -301,6 +302,8 @@ static void sweep_views(GDContext* c, bool all) {
 }
 static EGLSurface surface(GDContext* c,GDTarget* t) { return t && t->surface?t->surface:c->surface; }
 GDContext* gd_context_create(int width,int height,GDContext* shared) {
+    const char* profile = getenv("GLADIO_PROFILE");
+    GD_CALL_WATCH("context-create", profile && !strcmp(profile,"1"));
     error_text[0]=0;
     if(width<=0||height<=0||width>32767||height>32767)return NULL;
     pthread_once(&key_once,make_key);pthread_mutex_lock(&runtime_mutex);
@@ -545,6 +548,8 @@ struct ThreadPool* gd_decode_pool(void) {
     return c->decodePool;
 }
 int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
+    const char* profile = getenv("GLADIO_PROFILE");
+    GD_CALL_WATCH("context-bind", c && !c->renderer.startupPresented && profile && !strcmp(profile,"1"));
     pthread_once(&key_once,make_key);pthread_mutex_lock(&runtime_mutex);
     GDContext* old=pthread_getspecific(current_key);
     if(c&&(!lookup(c)||c->deleted||(c->owned&&!pthread_equal(c->owner,pthread_self()))))goto fail;

@@ -1,4 +1,5 @@
 #include "gl_context.h"
+#include "call_watch.h"
 #include "glx_client.h"
 #include "target.h"
 #include "x11_wire.h"
@@ -522,7 +523,9 @@ out:
     return submitted;
 }
 void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
-    (void)swap_buffers(dpy, drawable, false, false);
+    GD_CALL_WATCH("glXSwapBuffers", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    if (swap_buffers(dpy, drawable, false, false) && currentRenderer)
+        currentRenderer->startupPresented = true;
 }
 #if defined(GLADIO_HOST_X11_TEST) && !defined(__ANDROID__)
 GD_PUBLIC int gd_test_last_present_complete(void) {

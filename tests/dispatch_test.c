@@ -36,7 +36,8 @@ int main(void) {
     /* A failed resolution must never expose a partial dispatch table. */
     assert(!gd_glReadPixels && !gd_glBindBuffer);
     assert(gd_load_gles(resolve, NULL, &missing) && !missing);
-    assert(gd_glReadPixels == read_pixels);
+    const char* profile = getenv("GLADIO_PROFILE");
+    assert((gd_glReadPixels == read_pixels) == !(profile && !strcmp(profile,"1")));
 
     GLRenderer renderer = {0};
     renderer.clientState.vao = &renderer.clientState.defaultVAO;

@@ -449,3 +449,6 @@ glClampColor
 
 glGetBooleani_v
 glFramebufferTexture
+
+glClampColorARB
+glProgramLocalParameters4fvEXT

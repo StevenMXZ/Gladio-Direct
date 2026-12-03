@@ -72,7 +72,7 @@ API(void,glClearStencil,(GLint s)){
     if(!gd_api_state_change()){return;}
     glClearStencil(s);
 }
-API(GLenum,glClientWaitSync,(GLsync sync,GLbitfield flags,GLuint64 timeout)){
+API(GLenum,glClientWaitSync,(GLsync sync,GLbitfield flags,GLuint64 timeout)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change()){return 0;}
     return glClientWaitSync(sync,flags,timeout);
 }
@@ -80,7 +80,7 @@ API(void,glColorMaski,(GLuint index,GLboolean r,GLboolean g,GLboolean b,GLboolea
     if(!gd_api_state_change()){return;}
     glColorMaski(index,r,g,b,a);
 }
-API(void,glCompressedTexImage3D,(GLenum target,GLint level,GLenum internalformat,GLsizei width,GLsizei height,GLsizei depth,GLint border,GLsizei imageSize,const void *data)){
+API(void,glCompressedTexImage3D,(GLenum target,GLint level,GLenum internalformat,GLsizei width,GLsizei height,GLsizei depth,GLint border,GLsizei imageSize,const void *data)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change()){return;}
     glCompressedTexImage3D(target,level,internalformat,width,height,depth,border,imageSize,data);
 }
@@ -331,7 +331,7 @@ API(GLboolean,glIsVertexArray,(GLuint array)){
     if(!gd_api_state_change()){return 0;}
     return glIsVertexArray(array);
 }
-API(void *,glMapBufferRange,(GLenum target,GLintptr offset,GLsizeiptr length,GLbitfield access)){
+API(void *,glMapBufferRange,(GLenum target,GLintptr offset,GLsizeiptr length,GLbitfield access)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change()){return 0;}
     return glMapBufferRange(target,offset,length,access);
 }
@@ -547,7 +547,7 @@ API(void,glValidateProgram,(GLuint program)){
     if(!gd_api_state_change()){return;}
     glValidateProgram(program);
 }
-API(void,glWaitSync,(GLsync sync,GLbitfield flags,GLuint64 timeout)){
+API(void,glWaitSync,(GLsync sync,GLbitfield flags,GLuint64 timeout)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change()){return;}
     glWaitSync(sync,flags,timeout);
 }

@@ -39,7 +39,7 @@ API(void,glBindBuffer,(GLenum target,GLuint id)){
     if(existing&&existing->deletePending){gd_api_error(GL_INVALID_OPERATION);return;}
     GLBuffer_bind(target,id);gd_collect_shared();
 }
-API(void,glBufferData,(GLenum target,GLsizeiptr size,const void* data,GLenum usage)){
+API(void,glBufferData,(GLenum target,GLsizeiptr size,const void* data,GLenum usage)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
     GLBuffer* b=GLBuffer_getBound(target);if(!b){gd_api_error(GL_INVALID_OPERATION);return;}
     if(size<0||size>INT_MAX){gd_api_error(GL_INVALID_VALUE);return;}
@@ -47,7 +47,7 @@ API(void,glBufferData,(GLenum target,GLsizeiptr size,const void* data,GLenum usa
     if(b->immutable){gd_api_error(GL_INVALID_OPERATION);return;}
     glBufferData(target,size,data,usage);b->size=size;
 }
-API(void,glBufferStorage,(GLenum target,GLsizeiptr size,const void* data,GLbitfield flags)){
+API(void,glBufferStorage,(GLenum target,GLsizeiptr size,const void* data,GLbitfield flags)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;
     PFNGLBUFFERSTORAGEEXTPROC storage=currentRenderer->host.bufferStorage;
     if(!storage){gd_api_error(GL_INVALID_OPERATION);return;}
@@ -67,7 +67,7 @@ API(void,glBufferStorage,(GLenum target,GLsizeiptr size,const void* data,GLbitfi
 API(void,glBufferStorageEXT,(GLenum target,GLsizeiptr size,const void* data,GLbitfield flags)){
     api_glBufferStorage(target,size,data,flags);
 }
-API(void,glBufferSubData,(GLenum target,GLintptr offset,GLsizeiptr size,const void* data)){
+API(void,glBufferSubData,(GLenum target,GLintptr offset,GLsizeiptr size,const void* data)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
     GLBuffer* b=GLBuffer_getBound(target);if(!b||offset<0||size<0||offset>b->size||size>b->size-offset){gd_api_error(GL_INVALID_VALUE);return;}
     glBufferSubData(target,offset,size,data);
@@ -109,7 +109,7 @@ static void copy_buffer_readback(GLBuffer* buffer, GLintptr offset, GLsizeiptr s
     glDeleteBuffers(1, &staging);
 }
 
-API(void,glGetBufferSubData,(GLenum target,GLintptr offset,GLsizeiptr size,void* data)){
+API(void,glGetBufferSubData,(GLenum target,GLintptr offset,GLsizeiptr size,void* data)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;
     if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
     GLBuffer* buffer=GLBuffer_getBound(target);
@@ -438,7 +438,7 @@ static bool prepare_upload(GLsizei w, GLsizei h, GLint* internal, GLenum* format
 }
 API(void, glTexImage2D,
     (GLenum target, GLint level, GLint internal, GLsizei width, GLsizei height, GLint border, GLenum format,
-     GLenum type, const void* pixels)) {
+     GLenum type, const void* pixels)) { GD_STARTUP_WATCH();
     if (!gd_api_state_change())
         return;
     if (!tex_target(target)) {
@@ -478,7 +478,7 @@ API(void, glTexImage2D,
 }
 API(void, glTexSubImage2D,
     (GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type,
-     const void* data)) {
+     const void* data)) { GD_STARTUP_WATCH();
     if (!gd_api_state_change())
         return;
     if (w < 0 || h < 0) {
@@ -512,14 +512,14 @@ API(void,glTexImage1D,(GLenum target,GLint level,GLint internal,GLsizei width,GL
 API(void,glTexSubImage1D,(GLenum target,GLint level,GLint x,GLsizei width,GLenum format,GLenum type,const void* pixels)){
     api_glTexSubImage2D(target,level,x,0,width,1,format,type,pixels);
 }
-API(void,glTexImage3D,(GLenum target,GLint level,GLint internal,GLsizei w,GLsizei h,GLsizei d,GLint border,GLenum format,GLenum type,const void* pixels)){
+API(void,glTexImage3D,(GLenum target,GLint level,GLint internal,GLsizei w,GLsizei h,GLsizei d,GLint border,GLenum format,GLenum type,const void* pixels)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;GLint original=internal,saved[7];void* staging=NULL;
     if(!swap_unpack(w,h,d,true,format,type,pixels,saved,&staging))return;
     convertTexImageFormat(parseTexTarget(target),&internal,&format,&type,NULL,0);
     glTexImage3D(parseTexTarget(target),level,internal,w,h,d,border,format,type,staging?staging:pixels);
     if(staging){unpack_dense(saved,true);free(staging);}texture_size(target,level,original,w,h);
 }
-API(void,glTexSubImage3D,(GLenum target,GLint level,GLint x,GLint y,GLint z,GLsizei w,GLsizei h,GLsizei d,GLenum format,GLenum type,const void* pixels)){
+API(void,glTexSubImage3D,(GLenum target,GLint level,GLint x,GLint y,GLint z,GLsizei w,GLsizei h,GLsizei d,GLenum format,GLenum type,const void* pixels)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;GLint saved[7];void* staging=NULL;
     if(!swap_unpack(w,h,d,true,format,type,pixels,saved,&staging))return;
     glTexSubImage3D(parseTexTarget(target),level,x,y,z,w,h,d,format,type,staging?staging:pixels);
@@ -603,7 +603,7 @@ static void unpack_dense(GLint saved[7], bool restore) {
 }
 API(void, glCompressedTexImage2D,
     (GLenum target, GLint level, GLenum internal, GLsizei w, GLsizei h, GLint border, GLsizei size,
-     const void* data)) {
+     const void* data)) { GD_STARTUP_WATCH();
     if (!gd_api_state_change())
         return;
     if (!isCompressedFormat(internal)) {
@@ -649,7 +649,7 @@ API(void, glCompressedTexImage2D,
 }
 API(void, glCompressedTexSubImage2D,
     (GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLsizei size,
-     const void* data)) {
+     const void* data)) { GD_STARTUP_WATCH();
     if (!gd_api_state_change())
         return;
     if (!isCompressedFormat(format)) {

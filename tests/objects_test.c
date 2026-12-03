@@ -46,17 +46,36 @@ int main(int argc,char** argv){
     void (*source_arb)(GLenum,GLenum,GLsizei,const void*)=dlsym(gl,"glProgramStringARB");
     void (*delete_arb)(GLsizei,const GLuint*)=dlsym(gl,"glDeleteProgramsARB");
     assert(gen_arb&&bind_arb&&source_arb&&delete_arb);
-    GLuint assembly[2];gen_arb(2,assembly);
+    GLuint assembly[3];gen_arb(3,assembly);
     const char vp[]="!!ARBvp1.0\nMOV result.position, vertex.position;\nEND\n";
-    const char fp[]="!!ARBfp1.0\nMOV result.color, {1.0, 0.0, 0.0, 1.0};\nEND\n";
+    const char fp[]="!!ARBfp1.0\nPARAM c0 = program.local[7];\nPARAM c1 = program.local[8];\nADD result.color, c0, c1;\nEND\n";
     bind_arb(0x8620,assembly[0]);source_arb(0x8620,0x8875,sizeof(vp)-1,vp);
     bind_arb(0x8804,assembly[1]);source_arb(0x8804,0x8875,sizeof(fp)-1,fp);
+    void (*local_batch)(GLenum,GLuint,GLsizei,const GLfloat*)=
+        dlsym(gl,"glProgramLocalParameters4fvEXT");
+    assert(local_batch);
+    const GLfloat locals[]={.25f,0,0,.5f,.75f,0,0,.5f};
+    local_batch(0x8804,7,2,locals);assert(!error());
+    local_batch(0x8804,7,-1,locals);assert(error()==GL_INVALID_VALUE);
+    local_batch(0x8804,255,2,locals);assert(error()==GL_INVALID_VALUE);
+    local_batch(0xdead,7,2,locals);assert(error()==GL_INVALID_ENUM);
     enable(0x8620);enable(0x8804);
     const GLfloat arbVertices[]={-1,-1,1,-1,0,1};
     enable_client(0x8074);vertex_pointer(2,GL_FLOAT,0,arbVertices);
     draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);assert(!error());
+    const GLfloat greenLocals[]={0,.25f,0,.5f,0,.75f,0,.5f};
+    local_batch(0x8804,7,2,greenLocals);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0);assert(!error());
+    /* Environment scalars use the same PARAM initializer syntax. */
+    const char envFp[]="!!ARBfp1.0\nPARAM c0 = program.local[7];\nPARAM c1 = program.env[8];\nADD result.color, c0, c1;\nEND\n";
+    bind_arb(0x8804,assembly[2]);source_arb(0x8804,0x8875,sizeof(envFp)-1,envFp);
+    void (*env_arb)(GLenum,GLuint,GLfloat,GLfloat,GLfloat,GLfloat)=
+        dlsym(gl,"glProgramEnvParameter4fARB");assert(env_arb);
+    local_batch(0x8804,7,2,greenLocals);
+    env_arb(0x8804,8,0,.75f,0,.5f);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0);assert(!error());
     disable(0x8620);disable(0x8804);disable_client(0x8074);
-    bind_arb(0x8620,0);bind_arb(0x8804,0);delete_arb(2,assembly);
+    bind_arb(0x8620,0);bind_arb(0x8804,0);delete_arb(3,assembly);
     /* WineD3D's PBO check uses BGRA packed 8888 reversed for both upload
        and readback. Compare every component, including non-opaque alpha. */
     GLuint probeTexture, probePbo;

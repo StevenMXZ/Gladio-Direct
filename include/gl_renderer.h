@@ -213,6 +213,7 @@ typedef struct GLRenderer {
 
     bool unpackSwapBytes;
     GDRenderProfile profile;
+    bool startupPresented;
     unsigned driverErrorMessages, apiErrorMessages, errorOriginMessages;
     uint32_t driverErrorHashes[16];
     size_t streamCapacity[VERTEX_ATTRIB_COUNT+1], streamOffset[VERTEX_ATTRIB_COUNT+1];

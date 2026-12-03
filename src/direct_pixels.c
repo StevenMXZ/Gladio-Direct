@@ -106,7 +106,7 @@ static void desktop_read_pixels(GLint x,GLint y,GLsizei w,GLsizei h,GLenum forma
 out:free(rgba);free(converted);
 }
 
-API(void,glReadPixels,(GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum type,void* pixels)) {
+API(void,glReadPixels,(GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum type,void* pixels)) { GD_STARTUP_WATCH();
     if(!currentRenderer)return;
     uint64_t profile=gd_profile_start(&currentRenderer->profile);
     desktop_read_pixels(x,y,w,h,format,type,pixels);

@@ -60,21 +60,24 @@ static void getInstructionMap(ArrayMap* instructionMap) {
 static ARBUniform* parseARBUniform(char* string) {
     ARBUniform* uniform = calloc(1, sizeof(ARBUniform));
     uniform->location = -1;
-    if (strstr(string, "vec4")) {
-        uniform->type = ARB_UNIFORM_TYPE_CONST;
-        sscanf(string, "vec4(%f, %f, %f, %f)", &uniform->value[0], &uniform->value[1], &uniform->value[2], &uniform->value[3]);
+    /* Scalar PARAM initializers are wrapped in vec4(...). Classify the
+       underlying program parameter before testing for a constant constructor. */
+    char* source = strstr(string, "gd_ProgramLocal");
+    int index = 0;
+    if (source && (sscanf(source, "gd_ProgramLocal0[%d]", &index) == 1 ||
+                   sscanf(source, "gd_ProgramLocal1[%d]", &index) == 1)) {
+        uniform->type = ARB_UNIFORM_TYPE_PROGRAM_LOCAL;
+        uniform->index = index;
+    }
+    else if ((source = strstr(string, "gd_ProgramEnv")) &&
+             (sscanf(source, "gd_ProgramEnv0[%d]", &index) == 1 ||
+              sscanf(source, "gd_ProgramEnv1[%d]", &index) == 1)) {
+        uniform->type = ARB_UNIFORM_TYPE_PROGRAM_ENV;
+        uniform->index = index;
     }
     else {
-        int index;
-        if (sscanf(string, "gd_ProgramLocal0[%d]", &index) ||
-            sscanf(string, "gd_ProgramLocal1[%d]", &index)) {
-            uniform->type = ARB_UNIFORM_TYPE_PROGRAM_LOCAL;
-        }
-        else if (sscanf(string, "gd_ProgramEnv0[%d]", &index) ||
-                 sscanf(string, "gd_ProgramEnv1[%d]", &index)) {
-            uniform->type = ARB_UNIFORM_TYPE_PROGRAM_ENV;
-        }
-        uniform->index = index;
+        uniform->type = ARB_UNIFORM_TYPE_CONST;
+        sscanf(string, "vec4(%f, %f, %f, %f)", &uniform->value[0], &uniform->value[1], &uniform->value[2], &uniform->value[3]);
     }
     free(string);
     return uniform;
@@ -786,6 +789,7 @@ static void destroyARBProgram(ARBProgram* program) {
         MEMFREE(variable->name);
         free(variable);
     }
+    ArrayList_free(&program->variables, false);
 
     free(program);
 }

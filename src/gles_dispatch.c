@@ -2,6 +2,10 @@
 #include "gles_dispatch.h"
 #include <pthread.h>
 #include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include "gl_context.h"
+#include "call_watch.h"
 static pthread_mutex_t dispatch_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int loaded;
 PFNGLACTIVETEXTUREPROC gd_glActiveTexture;
@@ -259,6 +263,1281 @@ PFNGLVERTEXATTRIBIPOINTERPROC gd_glVertexAttribIPointer;
 PFNGLVERTEXATTRIBPOINTERPROC gd_glVertexAttribPointer;
 PFNGLVIEWPORTPROC gd_glViewport;
 PFNGLWAITSYNCPROC gd_glWaitSync;
+static PFNGLACTIVETEXTUREPROC native_glActiveTexture;
+static void GL_APIENTRY watch_glActiveTexture(GLenum texture) {
+    GD_CALL_WATCH("gles:glActiveTexture", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glActiveTexture(texture);
+}
+static PFNGLATTACHSHADERPROC native_glAttachShader;
+static void GL_APIENTRY watch_glAttachShader(GLuint program, GLuint shader) {
+    GD_CALL_WATCH("gles:glAttachShader", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glAttachShader(program, shader);
+}
+static PFNGLBEGINQUERYPROC native_glBeginQuery;
+static void GL_APIENTRY watch_glBeginQuery(GLenum target, GLuint id) {
+    GD_CALL_WATCH("gles:glBeginQuery", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBeginQuery(target, id);
+}
+static PFNGLBEGINTRANSFORMFEEDBACKPROC native_glBeginTransformFeedback;
+static void GL_APIENTRY watch_glBeginTransformFeedback(GLenum primitiveMode) {
+    GD_CALL_WATCH("gles:glBeginTransformFeedback", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBeginTransformFeedback(primitiveMode);
+}
+static PFNGLBINDATTRIBLOCATIONPROC native_glBindAttribLocation;
+static void GL_APIENTRY watch_glBindAttribLocation(GLuint program, GLuint index, const GLchar *name) {
+    GD_CALL_WATCH("gles:glBindAttribLocation", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBindAttribLocation(program, index, name);
+}
+static PFNGLBINDBUFFERPROC native_glBindBuffer;
+static void GL_APIENTRY watch_glBindBuffer(GLenum target, GLuint buffer) {
+    GD_CALL_WATCH("gles:glBindBuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBindBuffer(target, buffer);
+}
+static PFNGLBINDBUFFERBASEPROC native_glBindBufferBase;
+static void GL_APIENTRY watch_glBindBufferBase(GLenum target, GLuint index, GLuint buffer) {
+    GD_CALL_WATCH("gles:glBindBufferBase", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBindBufferBase(target, index, buffer);
+}
+static PFNGLBINDBUFFERRANGEPROC native_glBindBufferRange;
+static void GL_APIENTRY watch_glBindBufferRange(GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size) {
+    GD_CALL_WATCH("gles:glBindBufferRange", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBindBufferRange(target, index, buffer, offset, size);
+}
+static PFNGLBINDFRAMEBUFFERPROC native_glBindFramebuffer;
+static void GL_APIENTRY watch_glBindFramebuffer(GLenum target, GLuint framebuffer) {
+    GD_CALL_WATCH("gles:glBindFramebuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBindFramebuffer(target, framebuffer);
+}
+static PFNGLBINDRENDERBUFFERPROC native_glBindRenderbuffer;
+static void GL_APIENTRY watch_glBindRenderbuffer(GLenum target, GLuint renderbuffer) {
+    GD_CALL_WATCH("gles:glBindRenderbuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBindRenderbuffer(target, renderbuffer);
+}
+static PFNGLBINDSAMPLERPROC native_glBindSampler;
+static void GL_APIENTRY watch_glBindSampler(GLuint unit, GLuint sampler) {
+    GD_CALL_WATCH("gles:glBindSampler", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBindSampler(unit, sampler);
+}
+static PFNGLBINDTEXTUREPROC native_glBindTexture;
+static void GL_APIENTRY watch_glBindTexture(GLenum target, GLuint texture) {
+    GD_CALL_WATCH("gles:glBindTexture", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBindTexture(target, texture);
+}
+static PFNGLBINDTRANSFORMFEEDBACKPROC native_glBindTransformFeedback;
+static void GL_APIENTRY watch_glBindTransformFeedback(GLenum target, GLuint id) {
+    GD_CALL_WATCH("gles:glBindTransformFeedback", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBindTransformFeedback(target, id);
+}
+static PFNGLBINDVERTEXARRAYPROC native_glBindVertexArray;
+static void GL_APIENTRY watch_glBindVertexArray(GLuint array) {
+    GD_CALL_WATCH("gles:glBindVertexArray", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBindVertexArray(array);
+}
+static PFNGLBLENDCOLORPROC native_glBlendColor;
+static void GL_APIENTRY watch_glBlendColor(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha) {
+    GD_CALL_WATCH("gles:glBlendColor", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBlendColor(red, green, blue, alpha);
+}
+static PFNGLBLENDEQUATIONPROC native_glBlendEquation;
+static void GL_APIENTRY watch_glBlendEquation(GLenum mode) {
+    GD_CALL_WATCH("gles:glBlendEquation", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBlendEquation(mode);
+}
+static PFNGLBLENDEQUATIONSEPARATEPROC native_glBlendEquationSeparate;
+static void GL_APIENTRY watch_glBlendEquationSeparate(GLenum modeRGB, GLenum modeAlpha) {
+    GD_CALL_WATCH("gles:glBlendEquationSeparate", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBlendEquationSeparate(modeRGB, modeAlpha);
+}
+static PFNGLBLENDEQUATIONSEPARATEIPROC native_glBlendEquationSeparatei;
+static void GL_APIENTRY watch_glBlendEquationSeparatei(GLuint buf, GLenum modeRGB, GLenum modeAlpha) {
+    GD_CALL_WATCH("gles:glBlendEquationSeparatei", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBlendEquationSeparatei(buf, modeRGB, modeAlpha);
+}
+static PFNGLBLENDEQUATIONIPROC native_glBlendEquationi;
+static void GL_APIENTRY watch_glBlendEquationi(GLuint buf, GLenum mode) {
+    GD_CALL_WATCH("gles:glBlendEquationi", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBlendEquationi(buf, mode);
+}
+static PFNGLBLENDFUNCPROC native_glBlendFunc;
+static void GL_APIENTRY watch_glBlendFunc(GLenum sfactor, GLenum dfactor) {
+    GD_CALL_WATCH("gles:glBlendFunc", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBlendFunc(sfactor, dfactor);
+}
+static PFNGLBLENDFUNCSEPARATEPROC native_glBlendFuncSeparate;
+static void GL_APIENTRY watch_glBlendFuncSeparate(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha) {
+    GD_CALL_WATCH("gles:glBlendFuncSeparate", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBlendFuncSeparate(sfactorRGB, dfactorRGB, sfactorAlpha, dfactorAlpha);
+}
+static PFNGLBLENDFUNCSEPARATEIPROC native_glBlendFuncSeparatei;
+static void GL_APIENTRY watch_glBlendFuncSeparatei(GLuint buf, GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha) {
+    GD_CALL_WATCH("gles:glBlendFuncSeparatei", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBlendFuncSeparatei(buf, srcRGB, dstRGB, srcAlpha, dstAlpha);
+}
+static PFNGLBLENDFUNCIPROC native_glBlendFunci;
+static void GL_APIENTRY watch_glBlendFunci(GLuint buf, GLenum src, GLenum dst) {
+    GD_CALL_WATCH("gles:glBlendFunci", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBlendFunci(buf, src, dst);
+}
+static PFNGLBLITFRAMEBUFFERPROC native_glBlitFramebuffer;
+static void GL_APIENTRY watch_glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter) {
+    GD_CALL_WATCH("gles:glBlitFramebuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter);
+}
+static PFNGLBUFFERDATAPROC native_glBufferData;
+static void GL_APIENTRY watch_glBufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage) {
+    GD_CALL_WATCH("gles:glBufferData", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBufferData(target, size, data, usage);
+}
+static PFNGLBUFFERSUBDATAPROC native_glBufferSubData;
+static void GL_APIENTRY watch_glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void *data) {
+    GD_CALL_WATCH("gles:glBufferSubData", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBufferSubData(target, offset, size, data);
+}
+static PFNGLCHECKFRAMEBUFFERSTATUSPROC native_glCheckFramebufferStatus;
+static GLenum GL_APIENTRY watch_glCheckFramebufferStatus(GLenum target) {
+    GD_CALL_WATCH("gles:glCheckFramebufferStatus", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glCheckFramebufferStatus(target);
+}
+static PFNGLCLEARPROC native_glClear;
+static void GL_APIENTRY watch_glClear(GLbitfield mask) {
+    GD_CALL_WATCH("gles:glClear", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glClear(mask);
+}
+static PFNGLCLEARBUFFERFIPROC native_glClearBufferfi;
+static void GL_APIENTRY watch_glClearBufferfi(GLenum buffer, GLint drawbuffer, GLfloat depth, GLint stencil) {
+    GD_CALL_WATCH("gles:glClearBufferfi", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glClearBufferfi(buffer, drawbuffer, depth, stencil);
+}
+static PFNGLCLEARBUFFERFVPROC native_glClearBufferfv;
+static void GL_APIENTRY watch_glClearBufferfv(GLenum buffer, GLint drawbuffer, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glClearBufferfv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glClearBufferfv(buffer, drawbuffer, value);
+}
+static PFNGLCLEARBUFFERIVPROC native_glClearBufferiv;
+static void GL_APIENTRY watch_glClearBufferiv(GLenum buffer, GLint drawbuffer, const GLint *value) {
+    GD_CALL_WATCH("gles:glClearBufferiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glClearBufferiv(buffer, drawbuffer, value);
+}
+static PFNGLCLEARBUFFERUIVPROC native_glClearBufferuiv;
+static void GL_APIENTRY watch_glClearBufferuiv(GLenum buffer, GLint drawbuffer, const GLuint *value) {
+    GD_CALL_WATCH("gles:glClearBufferuiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glClearBufferuiv(buffer, drawbuffer, value);
+}
+static PFNGLCLEARCOLORPROC native_glClearColor;
+static void GL_APIENTRY watch_glClearColor(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha) {
+    GD_CALL_WATCH("gles:glClearColor", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glClearColor(red, green, blue, alpha);
+}
+static PFNGLCLEARDEPTHFPROC native_glClearDepthf;
+static void GL_APIENTRY watch_glClearDepthf(GLfloat d) {
+    GD_CALL_WATCH("gles:glClearDepthf", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glClearDepthf(d);
+}
+static PFNGLCLEARSTENCILPROC native_glClearStencil;
+static void GL_APIENTRY watch_glClearStencil(GLint s) {
+    GD_CALL_WATCH("gles:glClearStencil", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glClearStencil(s);
+}
+static PFNGLCLIENTWAITSYNCPROC native_glClientWaitSync;
+static GLenum GL_APIENTRY watch_glClientWaitSync(GLsync sync, GLbitfield flags, GLuint64 timeout) {
+    GD_CALL_WATCH("gles:glClientWaitSync", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glClientWaitSync(sync, flags, timeout);
+}
+static PFNGLCOLORMASKPROC native_glColorMask;
+static void GL_APIENTRY watch_glColorMask(GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha) {
+    GD_CALL_WATCH("gles:glColorMask", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glColorMask(red, green, blue, alpha);
+}
+static PFNGLCOLORMASKIPROC native_glColorMaski;
+static void GL_APIENTRY watch_glColorMaski(GLuint index, GLboolean r, GLboolean g, GLboolean b, GLboolean a) {
+    GD_CALL_WATCH("gles:glColorMaski", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glColorMaski(index, r, g, b, a);
+}
+static PFNGLCOMPILESHADERPROC native_glCompileShader;
+static void GL_APIENTRY watch_glCompileShader(GLuint shader) {
+    GD_CALL_WATCH("gles:glCompileShader", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glCompileShader(shader);
+}
+static PFNGLCOMPRESSEDTEXIMAGE2DPROC native_glCompressedTexImage2D;
+static void GL_APIENTRY watch_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const void *data) {
+    GD_CALL_WATCH("gles:glCompressedTexImage2D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glCompressedTexImage2D(target, level, internalformat, width, height, border, imageSize, data);
+}
+static PFNGLCOMPRESSEDTEXIMAGE3DPROC native_glCompressedTexImage3D;
+static void GL_APIENTRY watch_glCompressedTexImage3D(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLsizei imageSize, const void *data) {
+    GD_CALL_WATCH("gles:glCompressedTexImage3D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glCompressedTexImage3D(target, level, internalformat, width, height, depth, border, imageSize, data);
+}
+static PFNGLCOMPRESSEDTEXSUBIMAGE2DPROC native_glCompressedTexSubImage2D;
+static void GL_APIENTRY watch_glCompressedTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const void *data) {
+    GD_CALL_WATCH("gles:glCompressedTexSubImage2D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glCompressedTexSubImage2D(target, level, xoffset, yoffset, width, height, format, imageSize, data);
+}
+static PFNGLCOMPRESSEDTEXSUBIMAGE3DPROC native_glCompressedTexSubImage3D;
+static void GL_APIENTRY watch_glCompressedTexSubImage3D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLsizei imageSize, const void *data) {
+    GD_CALL_WATCH("gles:glCompressedTexSubImage3D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glCompressedTexSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, imageSize, data);
+}
+static PFNGLCOPYBUFFERSUBDATAPROC native_glCopyBufferSubData;
+static void GL_APIENTRY watch_glCopyBufferSubData(GLenum readTarget, GLenum writeTarget, GLintptr readOffset, GLintptr writeOffset, GLsizeiptr size) {
+    GD_CALL_WATCH("gles:glCopyBufferSubData", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glCopyBufferSubData(readTarget, writeTarget, readOffset, writeOffset, size);
+}
+static PFNGLCOPYTEXIMAGE2DPROC native_glCopyTexImage2D;
+static void GL_APIENTRY watch_glCopyTexImage2D(GLenum target, GLint level, GLenum internalformat, GLint x, GLint y, GLsizei width, GLsizei height, GLint border) {
+    GD_CALL_WATCH("gles:glCopyTexImage2D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glCopyTexImage2D(target, level, internalformat, x, y, width, height, border);
+}
+static PFNGLCOPYTEXSUBIMAGE2DPROC native_glCopyTexSubImage2D;
+static void GL_APIENTRY watch_glCopyTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint x, GLint y, GLsizei width, GLsizei height) {
+    GD_CALL_WATCH("gles:glCopyTexSubImage2D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glCopyTexSubImage2D(target, level, xoffset, yoffset, x, y, width, height);
+}
+static PFNGLCOPYTEXSUBIMAGE3DPROC native_glCopyTexSubImage3D;
+static void GL_APIENTRY watch_glCopyTexSubImage3D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLint x, GLint y, GLsizei width, GLsizei height) {
+    GD_CALL_WATCH("gles:glCopyTexSubImage3D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glCopyTexSubImage3D(target, level, xoffset, yoffset, zoffset, x, y, width, height);
+}
+static PFNGLCREATEPROGRAMPROC native_glCreateProgram;
+static GLuint GL_APIENTRY watch_glCreateProgram(void) {
+    GD_CALL_WATCH("gles:glCreateProgram", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glCreateProgram();
+}
+static PFNGLCREATESHADERPROC native_glCreateShader;
+static GLuint GL_APIENTRY watch_glCreateShader(GLenum type) {
+    GD_CALL_WATCH("gles:glCreateShader", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glCreateShader(type);
+}
+static PFNGLCULLFACEPROC native_glCullFace;
+static void GL_APIENTRY watch_glCullFace(GLenum mode) {
+    GD_CALL_WATCH("gles:glCullFace", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glCullFace(mode);
+}
+static PFNGLDELETEBUFFERSPROC native_glDeleteBuffers;
+static void GL_APIENTRY watch_glDeleteBuffers(GLsizei n, const GLuint *buffers) {
+    GD_CALL_WATCH("gles:glDeleteBuffers", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDeleteBuffers(n, buffers);
+}
+static PFNGLDELETEFRAMEBUFFERSPROC native_glDeleteFramebuffers;
+static void GL_APIENTRY watch_glDeleteFramebuffers(GLsizei n, const GLuint *framebuffers) {
+    GD_CALL_WATCH("gles:glDeleteFramebuffers", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDeleteFramebuffers(n, framebuffers);
+}
+static PFNGLDELETEPROGRAMPROC native_glDeleteProgram;
+static void GL_APIENTRY watch_glDeleteProgram(GLuint program) {
+    GD_CALL_WATCH("gles:glDeleteProgram", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDeleteProgram(program);
+}
+static PFNGLDELETEQUERIESPROC native_glDeleteQueries;
+static void GL_APIENTRY watch_glDeleteQueries(GLsizei n, const GLuint *ids) {
+    GD_CALL_WATCH("gles:glDeleteQueries", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDeleteQueries(n, ids);
+}
+static PFNGLDELETERENDERBUFFERSPROC native_glDeleteRenderbuffers;
+static void GL_APIENTRY watch_glDeleteRenderbuffers(GLsizei n, const GLuint *renderbuffers) {
+    GD_CALL_WATCH("gles:glDeleteRenderbuffers", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDeleteRenderbuffers(n, renderbuffers);
+}
+static PFNGLDELETESAMPLERSPROC native_glDeleteSamplers;
+static void GL_APIENTRY watch_glDeleteSamplers(GLsizei count, const GLuint *samplers) {
+    GD_CALL_WATCH("gles:glDeleteSamplers", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDeleteSamplers(count, samplers);
+}
+static PFNGLDELETESHADERPROC native_glDeleteShader;
+static void GL_APIENTRY watch_glDeleteShader(GLuint shader) {
+    GD_CALL_WATCH("gles:glDeleteShader", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDeleteShader(shader);
+}
+static PFNGLDELETESYNCPROC native_glDeleteSync;
+static void GL_APIENTRY watch_glDeleteSync(GLsync sync) {
+    GD_CALL_WATCH("gles:glDeleteSync", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDeleteSync(sync);
+}
+static PFNGLDELETETEXTURESPROC native_glDeleteTextures;
+static void GL_APIENTRY watch_glDeleteTextures(GLsizei n, const GLuint *textures) {
+    GD_CALL_WATCH("gles:glDeleteTextures", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDeleteTextures(n, textures);
+}
+static PFNGLDELETETRANSFORMFEEDBACKSPROC native_glDeleteTransformFeedbacks;
+static void GL_APIENTRY watch_glDeleteTransformFeedbacks(GLsizei n, const GLuint *ids) {
+    GD_CALL_WATCH("gles:glDeleteTransformFeedbacks", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDeleteTransformFeedbacks(n, ids);
+}
+static PFNGLDELETEVERTEXARRAYSPROC native_glDeleteVertexArrays;
+static void GL_APIENTRY watch_glDeleteVertexArrays(GLsizei n, const GLuint *arrays) {
+    GD_CALL_WATCH("gles:glDeleteVertexArrays", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDeleteVertexArrays(n, arrays);
+}
+static PFNGLDEPTHFUNCPROC native_glDepthFunc;
+static void GL_APIENTRY watch_glDepthFunc(GLenum func) {
+    GD_CALL_WATCH("gles:glDepthFunc", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDepthFunc(func);
+}
+static PFNGLDEPTHMASKPROC native_glDepthMask;
+static void GL_APIENTRY watch_glDepthMask(GLboolean flag) {
+    GD_CALL_WATCH("gles:glDepthMask", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDepthMask(flag);
+}
+static PFNGLDEPTHRANGEFPROC native_glDepthRangef;
+static void GL_APIENTRY watch_glDepthRangef(GLfloat n, GLfloat f) {
+    GD_CALL_WATCH("gles:glDepthRangef", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDepthRangef(n, f);
+}
+static PFNGLDETACHSHADERPROC native_glDetachShader;
+static void GL_APIENTRY watch_glDetachShader(GLuint program, GLuint shader) {
+    GD_CALL_WATCH("gles:glDetachShader", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDetachShader(program, shader);
+}
+static PFNGLDISABLEPROC native_glDisable;
+static void GL_APIENTRY watch_glDisable(GLenum cap) {
+    GD_CALL_WATCH("gles:glDisable", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDisable(cap);
+}
+static PFNGLDISABLEVERTEXATTRIBARRAYPROC native_glDisableVertexAttribArray;
+static void GL_APIENTRY watch_glDisableVertexAttribArray(GLuint index) {
+    GD_CALL_WATCH("gles:glDisableVertexAttribArray", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDisableVertexAttribArray(index);
+}
+static PFNGLDISABLEIPROC native_glDisablei;
+static void GL_APIENTRY watch_glDisablei(GLenum target, GLuint index) {
+    GD_CALL_WATCH("gles:glDisablei", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDisablei(target, index);
+}
+static PFNGLDRAWARRAYSPROC native_glDrawArrays;
+static void GL_APIENTRY watch_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
+    GD_CALL_WATCH("gles:glDrawArrays", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDrawArrays(mode, first, count);
+}
+static PFNGLDRAWARRAYSINSTANCEDPROC native_glDrawArraysInstanced;
+static void GL_APIENTRY watch_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei instancecount) {
+    GD_CALL_WATCH("gles:glDrawArraysInstanced", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDrawArraysInstanced(mode, first, count, instancecount);
+}
+static PFNGLDRAWBUFFERSPROC native_glDrawBuffers;
+static void GL_APIENTRY watch_glDrawBuffers(GLsizei n, const GLenum *bufs) {
+    GD_CALL_WATCH("gles:glDrawBuffers", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDrawBuffers(n, bufs);
+}
+static PFNGLDRAWELEMENTSPROC native_glDrawElements;
+static void GL_APIENTRY watch_glDrawElements(GLenum mode, GLsizei count, GLenum type, const void *indices) {
+    GD_CALL_WATCH("gles:glDrawElements", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDrawElements(mode, count, type, indices);
+}
+static PFNGLDRAWELEMENTSINSTANCEDPROC native_glDrawElementsInstanced;
+static void GL_APIENTRY watch_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei instancecount) {
+    GD_CALL_WATCH("gles:glDrawElementsInstanced", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDrawElementsInstanced(mode, count, type, indices, instancecount);
+}
+static PFNGLDRAWELEMENTSINSTANCEDBASEVERTEXPROC native_glDrawElementsInstancedBaseVertex;
+static void GL_APIENTRY watch_glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei instancecount, GLint basevertex) {
+    GD_CALL_WATCH("gles:glDrawElementsInstancedBaseVertex", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glDrawElementsInstancedBaseVertex(mode, count, type, indices, instancecount, basevertex);
+}
+static PFNGLENABLEPROC native_glEnable;
+static void GL_APIENTRY watch_glEnable(GLenum cap) {
+    GD_CALL_WATCH("gles:glEnable", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glEnable(cap);
+}
+static PFNGLENABLEVERTEXATTRIBARRAYPROC native_glEnableVertexAttribArray;
+static void GL_APIENTRY watch_glEnableVertexAttribArray(GLuint index) {
+    GD_CALL_WATCH("gles:glEnableVertexAttribArray", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glEnableVertexAttribArray(index);
+}
+static PFNGLENABLEIPROC native_glEnablei;
+static void GL_APIENTRY watch_glEnablei(GLenum target, GLuint index) {
+    GD_CALL_WATCH("gles:glEnablei", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glEnablei(target, index);
+}
+static PFNGLENDQUERYPROC native_glEndQuery;
+static void GL_APIENTRY watch_glEndQuery(GLenum target) {
+    GD_CALL_WATCH("gles:glEndQuery", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glEndQuery(target);
+}
+static PFNGLENDTRANSFORMFEEDBACKPROC native_glEndTransformFeedback;
+static void GL_APIENTRY watch_glEndTransformFeedback(void) {
+    GD_CALL_WATCH("gles:glEndTransformFeedback", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glEndTransformFeedback();
+}
+static PFNGLFENCESYNCPROC native_glFenceSync;
+static GLsync GL_APIENTRY watch_glFenceSync(GLenum condition, GLbitfield flags) {
+    GD_CALL_WATCH("gles:glFenceSync", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glFenceSync(condition, flags);
+}
+static PFNGLFINISHPROC native_glFinish;
+static void GL_APIENTRY watch_glFinish(void) {
+    GD_CALL_WATCH("gles:glFinish", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glFinish();
+}
+static PFNGLFLUSHPROC native_glFlush;
+static void GL_APIENTRY watch_glFlush(void) {
+    GD_CALL_WATCH("gles:glFlush", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glFlush();
+}
+static PFNGLFLUSHMAPPEDBUFFERRANGEPROC native_glFlushMappedBufferRange;
+static void GL_APIENTRY watch_glFlushMappedBufferRange(GLenum target, GLintptr offset, GLsizeiptr length) {
+    GD_CALL_WATCH("gles:glFlushMappedBufferRange", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glFlushMappedBufferRange(target, offset, length);
+}
+static PFNGLFRAMEBUFFERRENDERBUFFERPROC native_glFramebufferRenderbuffer;
+static void GL_APIENTRY watch_glFramebufferRenderbuffer(GLenum target, GLenum attachment, GLenum renderbuffertarget, GLuint renderbuffer) {
+    GD_CALL_WATCH("gles:glFramebufferRenderbuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glFramebufferRenderbuffer(target, attachment, renderbuffertarget, renderbuffer);
+}
+static PFNGLFRAMEBUFFERTEXTUREPROC native_glFramebufferTexture;
+static void GL_APIENTRY watch_glFramebufferTexture(GLenum target, GLenum attachment, GLuint texture, GLint level) {
+    GD_CALL_WATCH("gles:glFramebufferTexture", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glFramebufferTexture(target, attachment, texture, level);
+}
+static PFNGLFRAMEBUFFERTEXTURE2DPROC native_glFramebufferTexture2D;
+static void GL_APIENTRY watch_glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level) {
+    GD_CALL_WATCH("gles:glFramebufferTexture2D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glFramebufferTexture2D(target, attachment, textarget, texture, level);
+}
+static PFNGLFRAMEBUFFERTEXTURELAYERPROC native_glFramebufferTextureLayer;
+static void GL_APIENTRY watch_glFramebufferTextureLayer(GLenum target, GLenum attachment, GLuint texture, GLint level, GLint layer) {
+    GD_CALL_WATCH("gles:glFramebufferTextureLayer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glFramebufferTextureLayer(target, attachment, texture, level, layer);
+}
+static PFNGLFRONTFACEPROC native_glFrontFace;
+static void GL_APIENTRY watch_glFrontFace(GLenum mode) {
+    GD_CALL_WATCH("gles:glFrontFace", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glFrontFace(mode);
+}
+static PFNGLGENBUFFERSPROC native_glGenBuffers;
+static void GL_APIENTRY watch_glGenBuffers(GLsizei n, GLuint *buffers) {
+    GD_CALL_WATCH("gles:glGenBuffers", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGenBuffers(n, buffers);
+}
+static PFNGLGENFRAMEBUFFERSPROC native_glGenFramebuffers;
+static void GL_APIENTRY watch_glGenFramebuffers(GLsizei n, GLuint *framebuffers) {
+    GD_CALL_WATCH("gles:glGenFramebuffers", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGenFramebuffers(n, framebuffers);
+}
+static PFNGLGENQUERIESPROC native_glGenQueries;
+static void GL_APIENTRY watch_glGenQueries(GLsizei n, GLuint *ids) {
+    GD_CALL_WATCH("gles:glGenQueries", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGenQueries(n, ids);
+}
+static PFNGLGENRENDERBUFFERSPROC native_glGenRenderbuffers;
+static void GL_APIENTRY watch_glGenRenderbuffers(GLsizei n, GLuint *renderbuffers) {
+    GD_CALL_WATCH("gles:glGenRenderbuffers", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGenRenderbuffers(n, renderbuffers);
+}
+static PFNGLGENSAMPLERSPROC native_glGenSamplers;
+static void GL_APIENTRY watch_glGenSamplers(GLsizei count, GLuint *samplers) {
+    GD_CALL_WATCH("gles:glGenSamplers", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGenSamplers(count, samplers);
+}
+static PFNGLGENTEXTURESPROC native_glGenTextures;
+static void GL_APIENTRY watch_glGenTextures(GLsizei n, GLuint *textures) {
+    GD_CALL_WATCH("gles:glGenTextures", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGenTextures(n, textures);
+}
+static PFNGLGENTRANSFORMFEEDBACKSPROC native_glGenTransformFeedbacks;
+static void GL_APIENTRY watch_glGenTransformFeedbacks(GLsizei n, GLuint *ids) {
+    GD_CALL_WATCH("gles:glGenTransformFeedbacks", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGenTransformFeedbacks(n, ids);
+}
+static PFNGLGENVERTEXARRAYSPROC native_glGenVertexArrays;
+static void GL_APIENTRY watch_glGenVertexArrays(GLsizei n, GLuint *arrays) {
+    GD_CALL_WATCH("gles:glGenVertexArrays", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGenVertexArrays(n, arrays);
+}
+static PFNGLGENERATEMIPMAPPROC native_glGenerateMipmap;
+static void GL_APIENTRY watch_glGenerateMipmap(GLenum target) {
+    GD_CALL_WATCH("gles:glGenerateMipmap", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGenerateMipmap(target);
+}
+static PFNGLGETACTIVEATTRIBPROC native_glGetActiveAttrib;
+static void GL_APIENTRY watch_glGetActiveAttrib(GLuint program, GLuint index, GLsizei bufSize, GLsizei *length, GLint *size, GLenum *type, GLchar *name) {
+    GD_CALL_WATCH("gles:glGetActiveAttrib", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetActiveAttrib(program, index, bufSize, length, size, type, name);
+}
+static PFNGLGETACTIVEUNIFORMPROC native_glGetActiveUniform;
+static void GL_APIENTRY watch_glGetActiveUniform(GLuint program, GLuint index, GLsizei bufSize, GLsizei *length, GLint *size, GLenum *type, GLchar *name) {
+    GD_CALL_WATCH("gles:glGetActiveUniform", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetActiveUniform(program, index, bufSize, length, size, type, name);
+}
+static PFNGLGETACTIVEUNIFORMBLOCKNAMEPROC native_glGetActiveUniformBlockName;
+static void GL_APIENTRY watch_glGetActiveUniformBlockName(GLuint program, GLuint uniformBlockIndex, GLsizei bufSize, GLsizei *length, GLchar *uniformBlockName) {
+    GD_CALL_WATCH("gles:glGetActiveUniformBlockName", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetActiveUniformBlockName(program, uniformBlockIndex, bufSize, length, uniformBlockName);
+}
+static PFNGLGETACTIVEUNIFORMBLOCKIVPROC native_glGetActiveUniformBlockiv;
+static void GL_APIENTRY watch_glGetActiveUniformBlockiv(GLuint program, GLuint uniformBlockIndex, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetActiveUniformBlockiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetActiveUniformBlockiv(program, uniformBlockIndex, pname, params);
+}
+static PFNGLGETACTIVEUNIFORMSIVPROC native_glGetActiveUniformsiv;
+static void GL_APIENTRY watch_glGetActiveUniformsiv(GLuint program, GLsizei uniformCount, const GLuint *uniformIndices, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetActiveUniformsiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetActiveUniformsiv(program, uniformCount, uniformIndices, pname, params);
+}
+static PFNGLGETATTACHEDSHADERSPROC native_glGetAttachedShaders;
+static void GL_APIENTRY watch_glGetAttachedShaders(GLuint program, GLsizei maxCount, GLsizei *count, GLuint *shaders) {
+    GD_CALL_WATCH("gles:glGetAttachedShaders", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetAttachedShaders(program, maxCount, count, shaders);
+}
+static PFNGLGETATTRIBLOCATIONPROC native_glGetAttribLocation;
+static GLint GL_APIENTRY watch_glGetAttribLocation(GLuint program, const GLchar *name) {
+    GD_CALL_WATCH("gles:glGetAttribLocation", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glGetAttribLocation(program, name);
+}
+static PFNGLGETBOOLEANI_VPROC native_glGetBooleani_v;
+static void GL_APIENTRY watch_glGetBooleani_v(GLenum target, GLuint index, GLboolean *data) {
+    GD_CALL_WATCH("gles:glGetBooleani_v", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetBooleani_v(target, index, data);
+}
+static PFNGLGETBOOLEANVPROC native_glGetBooleanv;
+static void GL_APIENTRY watch_glGetBooleanv(GLenum pname, GLboolean *data) {
+    GD_CALL_WATCH("gles:glGetBooleanv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetBooleanv(pname, data);
+}
+static PFNGLGETBUFFERPARAMETERI64VPROC native_glGetBufferParameteri64v;
+static void GL_APIENTRY watch_glGetBufferParameteri64v(GLenum target, GLenum pname, GLint64 *params) {
+    GD_CALL_WATCH("gles:glGetBufferParameteri64v", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetBufferParameteri64v(target, pname, params);
+}
+static PFNGLGETBUFFERPARAMETERIVPROC native_glGetBufferParameteriv;
+static void GL_APIENTRY watch_glGetBufferParameteriv(GLenum target, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetBufferParameteriv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetBufferParameteriv(target, pname, params);
+}
+static PFNGLGETBUFFERPOINTERVPROC native_glGetBufferPointerv;
+static void GL_APIENTRY watch_glGetBufferPointerv(GLenum target, GLenum pname, void **params) {
+    GD_CALL_WATCH("gles:glGetBufferPointerv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetBufferPointerv(target, pname, params);
+}
+static PFNGLGETERRORPROC native_glGetError;
+static GLenum GL_APIENTRY watch_glGetError(void) {
+    GD_CALL_WATCH("gles:glGetError", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glGetError();
+}
+static PFNGLGETFLOATVPROC native_glGetFloatv;
+static void GL_APIENTRY watch_glGetFloatv(GLenum pname, GLfloat *data) {
+    GD_CALL_WATCH("gles:glGetFloatv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetFloatv(pname, data);
+}
+static PFNGLGETFRAGDATALOCATIONPROC native_glGetFragDataLocation;
+static GLint GL_APIENTRY watch_glGetFragDataLocation(GLuint program, const GLchar *name) {
+    GD_CALL_WATCH("gles:glGetFragDataLocation", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glGetFragDataLocation(program, name);
+}
+static PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC native_glGetFramebufferAttachmentParameteriv;
+static void GL_APIENTRY watch_glGetFramebufferAttachmentParameteriv(GLenum target, GLenum attachment, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetFramebufferAttachmentParameteriv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetFramebufferAttachmentParameteriv(target, attachment, pname, params);
+}
+static PFNGLGETINTEGER64I_VPROC native_glGetInteger64i_v;
+static void GL_APIENTRY watch_glGetInteger64i_v(GLenum target, GLuint index, GLint64 *data) {
+    GD_CALL_WATCH("gles:glGetInteger64i_v", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetInteger64i_v(target, index, data);
+}
+static PFNGLGETINTEGER64VPROC native_glGetInteger64v;
+static void GL_APIENTRY watch_glGetInteger64v(GLenum pname, GLint64 *data) {
+    GD_CALL_WATCH("gles:glGetInteger64v", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetInteger64v(pname, data);
+}
+static PFNGLGETINTEGERI_VPROC native_glGetIntegeri_v;
+static void GL_APIENTRY watch_glGetIntegeri_v(GLenum target, GLuint index, GLint *data) {
+    GD_CALL_WATCH("gles:glGetIntegeri_v", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetIntegeri_v(target, index, data);
+}
+static PFNGLGETINTEGERVPROC native_glGetIntegerv;
+static void GL_APIENTRY watch_glGetIntegerv(GLenum pname, GLint *data) {
+    GD_CALL_WATCH("gles:glGetIntegerv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetIntegerv(pname, data);
+}
+static PFNGLGETINTERNALFORMATIVPROC native_glGetInternalformativ;
+static void GL_APIENTRY watch_glGetInternalformativ(GLenum target, GLenum internalformat, GLenum pname, GLsizei count, GLint *params) {
+    GD_CALL_WATCH("gles:glGetInternalformativ", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetInternalformativ(target, internalformat, pname, count, params);
+}
+static PFNGLGETMULTISAMPLEFVPROC native_glGetMultisamplefv;
+static void GL_APIENTRY watch_glGetMultisamplefv(GLenum pname, GLuint index, GLfloat *val) {
+    GD_CALL_WATCH("gles:glGetMultisamplefv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetMultisamplefv(pname, index, val);
+}
+static PFNGLGETPROGRAMINFOLOGPROC native_glGetProgramInfoLog;
+static void GL_APIENTRY watch_glGetProgramInfoLog(GLuint program, GLsizei bufSize, GLsizei *length, GLchar *infoLog) {
+    GD_CALL_WATCH("gles:glGetProgramInfoLog", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetProgramInfoLog(program, bufSize, length, infoLog);
+}
+static PFNGLGETPROGRAMIVPROC native_glGetProgramiv;
+static void GL_APIENTRY watch_glGetProgramiv(GLuint program, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetProgramiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetProgramiv(program, pname, params);
+}
+static PFNGLGETQUERYOBJECTUIVPROC native_glGetQueryObjectuiv;
+static void GL_APIENTRY watch_glGetQueryObjectuiv(GLuint id, GLenum pname, GLuint *params) {
+    GD_CALL_WATCH("gles:glGetQueryObjectuiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetQueryObjectuiv(id, pname, params);
+}
+static PFNGLGETQUERYIVPROC native_glGetQueryiv;
+static void GL_APIENTRY watch_glGetQueryiv(GLenum target, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetQueryiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetQueryiv(target, pname, params);
+}
+static PFNGLGETRENDERBUFFERPARAMETERIVPROC native_glGetRenderbufferParameteriv;
+static void GL_APIENTRY watch_glGetRenderbufferParameteriv(GLenum target, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetRenderbufferParameteriv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetRenderbufferParameteriv(target, pname, params);
+}
+static PFNGLGETSAMPLERPARAMETERFVPROC native_glGetSamplerParameterfv;
+static void GL_APIENTRY watch_glGetSamplerParameterfv(GLuint sampler, GLenum pname, GLfloat *params) {
+    GD_CALL_WATCH("gles:glGetSamplerParameterfv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetSamplerParameterfv(sampler, pname, params);
+}
+static PFNGLGETSAMPLERPARAMETERIVPROC native_glGetSamplerParameteriv;
+static void GL_APIENTRY watch_glGetSamplerParameteriv(GLuint sampler, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetSamplerParameteriv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetSamplerParameteriv(sampler, pname, params);
+}
+static PFNGLGETSHADERINFOLOGPROC native_glGetShaderInfoLog;
+static void GL_APIENTRY watch_glGetShaderInfoLog(GLuint shader, GLsizei bufSize, GLsizei *length, GLchar *infoLog) {
+    GD_CALL_WATCH("gles:glGetShaderInfoLog", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetShaderInfoLog(shader, bufSize, length, infoLog);
+}
+static PFNGLGETSHADERPRECISIONFORMATPROC native_glGetShaderPrecisionFormat;
+static void GL_APIENTRY watch_glGetShaderPrecisionFormat(GLenum shadertype, GLenum precisiontype, GLint *range, GLint *precision) {
+    GD_CALL_WATCH("gles:glGetShaderPrecisionFormat", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetShaderPrecisionFormat(shadertype, precisiontype, range, precision);
+}
+static PFNGLGETSHADERIVPROC native_glGetShaderiv;
+static void GL_APIENTRY watch_glGetShaderiv(GLuint shader, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetShaderiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetShaderiv(shader, pname, params);
+}
+static PFNGLGETSTRINGPROC native_glGetString;
+static const GLubyte * GL_APIENTRY watch_glGetString(GLenum name) {
+    GD_CALL_WATCH("gles:glGetString", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glGetString(name);
+}
+static PFNGLGETSTRINGIPROC native_glGetStringi;
+static const GLubyte * GL_APIENTRY watch_glGetStringi(GLenum name, GLuint index) {
+    GD_CALL_WATCH("gles:glGetStringi", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glGetStringi(name, index);
+}
+static PFNGLGETSYNCIVPROC native_glGetSynciv;
+static void GL_APIENTRY watch_glGetSynciv(GLsync sync, GLenum pname, GLsizei count, GLsizei *length, GLint *values) {
+    GD_CALL_WATCH("gles:glGetSynciv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetSynciv(sync, pname, count, length, values);
+}
+static PFNGLGETTEXLEVELPARAMETERIVPROC native_glGetTexLevelParameteriv;
+static void GL_APIENTRY watch_glGetTexLevelParameteriv(GLenum target, GLint level, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetTexLevelParameteriv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetTexLevelParameteriv(target, level, pname, params);
+}
+static PFNGLGETTEXPARAMETERIIVPROC native_glGetTexParameterIiv;
+static void GL_APIENTRY watch_glGetTexParameterIiv(GLenum target, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetTexParameterIiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetTexParameterIiv(target, pname, params);
+}
+static PFNGLGETTEXPARAMETERIUIVPROC native_glGetTexParameterIuiv;
+static void GL_APIENTRY watch_glGetTexParameterIuiv(GLenum target, GLenum pname, GLuint *params) {
+    GD_CALL_WATCH("gles:glGetTexParameterIuiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetTexParameterIuiv(target, pname, params);
+}
+static PFNGLGETTEXPARAMETERFVPROC native_glGetTexParameterfv;
+static void GL_APIENTRY watch_glGetTexParameterfv(GLenum target, GLenum pname, GLfloat *params) {
+    GD_CALL_WATCH("gles:glGetTexParameterfv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetTexParameterfv(target, pname, params);
+}
+static PFNGLGETTEXPARAMETERIVPROC native_glGetTexParameteriv;
+static void GL_APIENTRY watch_glGetTexParameteriv(GLenum target, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetTexParameteriv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetTexParameteriv(target, pname, params);
+}
+static PFNGLGETTRANSFORMFEEDBACKVARYINGPROC native_glGetTransformFeedbackVarying;
+static void GL_APIENTRY watch_glGetTransformFeedbackVarying(GLuint program, GLuint index, GLsizei bufSize, GLsizei *length, GLsizei *size, GLenum *type, GLchar *name) {
+    GD_CALL_WATCH("gles:glGetTransformFeedbackVarying", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetTransformFeedbackVarying(program, index, bufSize, length, size, type, name);
+}
+static PFNGLGETUNIFORMBLOCKINDEXPROC native_glGetUniformBlockIndex;
+static GLuint GL_APIENTRY watch_glGetUniformBlockIndex(GLuint program, const GLchar *uniformBlockName) {
+    GD_CALL_WATCH("gles:glGetUniformBlockIndex", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glGetUniformBlockIndex(program, uniformBlockName);
+}
+static PFNGLGETUNIFORMINDICESPROC native_glGetUniformIndices;
+static void GL_APIENTRY watch_glGetUniformIndices(GLuint program, GLsizei uniformCount, const GLchar *const*uniformNames, GLuint *uniformIndices) {
+    GD_CALL_WATCH("gles:glGetUniformIndices", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetUniformIndices(program, uniformCount, uniformNames, uniformIndices);
+}
+static PFNGLGETUNIFORMLOCATIONPROC native_glGetUniformLocation;
+static GLint GL_APIENTRY watch_glGetUniformLocation(GLuint program, const GLchar *name) {
+    GD_CALL_WATCH("gles:glGetUniformLocation", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glGetUniformLocation(program, name);
+}
+static PFNGLGETUNIFORMFVPROC native_glGetUniformfv;
+static void GL_APIENTRY watch_glGetUniformfv(GLuint program, GLint location, GLfloat *params) {
+    GD_CALL_WATCH("gles:glGetUniformfv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetUniformfv(program, location, params);
+}
+static PFNGLGETUNIFORMIVPROC native_glGetUniformiv;
+static void GL_APIENTRY watch_glGetUniformiv(GLuint program, GLint location, GLint *params) {
+    GD_CALL_WATCH("gles:glGetUniformiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetUniformiv(program, location, params);
+}
+static PFNGLGETUNIFORMUIVPROC native_glGetUniformuiv;
+static void GL_APIENTRY watch_glGetUniformuiv(GLuint program, GLint location, GLuint *params) {
+    GD_CALL_WATCH("gles:glGetUniformuiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetUniformuiv(program, location, params);
+}
+static PFNGLGETVERTEXATTRIBIIVPROC native_glGetVertexAttribIiv;
+static void GL_APIENTRY watch_glGetVertexAttribIiv(GLuint index, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetVertexAttribIiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetVertexAttribIiv(index, pname, params);
+}
+static PFNGLGETVERTEXATTRIBIUIVPROC native_glGetVertexAttribIuiv;
+static void GL_APIENTRY watch_glGetVertexAttribIuiv(GLuint index, GLenum pname, GLuint *params) {
+    GD_CALL_WATCH("gles:glGetVertexAttribIuiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetVertexAttribIuiv(index, pname, params);
+}
+static PFNGLGETVERTEXATTRIBPOINTERVPROC native_glGetVertexAttribPointerv;
+static void GL_APIENTRY watch_glGetVertexAttribPointerv(GLuint index, GLenum pname, void **pointer) {
+    GD_CALL_WATCH("gles:glGetVertexAttribPointerv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetVertexAttribPointerv(index, pname, pointer);
+}
+static PFNGLGETVERTEXATTRIBFVPROC native_glGetVertexAttribfv;
+static void GL_APIENTRY watch_glGetVertexAttribfv(GLuint index, GLenum pname, GLfloat *params) {
+    GD_CALL_WATCH("gles:glGetVertexAttribfv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetVertexAttribfv(index, pname, params);
+}
+static PFNGLGETVERTEXATTRIBIVPROC native_glGetVertexAttribiv;
+static void GL_APIENTRY watch_glGetVertexAttribiv(GLuint index, GLenum pname, GLint *params) {
+    GD_CALL_WATCH("gles:glGetVertexAttribiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetVertexAttribiv(index, pname, params);
+}
+static PFNGLHINTPROC native_glHint;
+static void GL_APIENTRY watch_glHint(GLenum target, GLenum mode) {
+    GD_CALL_WATCH("gles:glHint", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glHint(target, mode);
+}
+static PFNGLISBUFFERPROC native_glIsBuffer;
+static GLboolean GL_APIENTRY watch_glIsBuffer(GLuint buffer) {
+    GD_CALL_WATCH("gles:glIsBuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glIsBuffer(buffer);
+}
+static PFNGLISENABLEDPROC native_glIsEnabled;
+static GLboolean GL_APIENTRY watch_glIsEnabled(GLenum cap) {
+    GD_CALL_WATCH("gles:glIsEnabled", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glIsEnabled(cap);
+}
+static PFNGLISENABLEDIPROC native_glIsEnabledi;
+static GLboolean GL_APIENTRY watch_glIsEnabledi(GLenum target, GLuint index) {
+    GD_CALL_WATCH("gles:glIsEnabledi", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glIsEnabledi(target, index);
+}
+static PFNGLISFRAMEBUFFERPROC native_glIsFramebuffer;
+static GLboolean GL_APIENTRY watch_glIsFramebuffer(GLuint framebuffer) {
+    GD_CALL_WATCH("gles:glIsFramebuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glIsFramebuffer(framebuffer);
+}
+static PFNGLISPROGRAMPROC native_glIsProgram;
+static GLboolean GL_APIENTRY watch_glIsProgram(GLuint program) {
+    GD_CALL_WATCH("gles:glIsProgram", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glIsProgram(program);
+}
+static PFNGLISQUERYPROC native_glIsQuery;
+static GLboolean GL_APIENTRY watch_glIsQuery(GLuint id) {
+    GD_CALL_WATCH("gles:glIsQuery", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glIsQuery(id);
+}
+static PFNGLISRENDERBUFFERPROC native_glIsRenderbuffer;
+static GLboolean GL_APIENTRY watch_glIsRenderbuffer(GLuint renderbuffer) {
+    GD_CALL_WATCH("gles:glIsRenderbuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glIsRenderbuffer(renderbuffer);
+}
+static PFNGLISSAMPLERPROC native_glIsSampler;
+static GLboolean GL_APIENTRY watch_glIsSampler(GLuint sampler) {
+    GD_CALL_WATCH("gles:glIsSampler", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glIsSampler(sampler);
+}
+static PFNGLISSHADERPROC native_glIsShader;
+static GLboolean GL_APIENTRY watch_glIsShader(GLuint shader) {
+    GD_CALL_WATCH("gles:glIsShader", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glIsShader(shader);
+}
+static PFNGLISSYNCPROC native_glIsSync;
+static GLboolean GL_APIENTRY watch_glIsSync(GLsync sync) {
+    GD_CALL_WATCH("gles:glIsSync", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glIsSync(sync);
+}
+static PFNGLISTEXTUREPROC native_glIsTexture;
+static GLboolean GL_APIENTRY watch_glIsTexture(GLuint texture) {
+    GD_CALL_WATCH("gles:glIsTexture", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glIsTexture(texture);
+}
+static PFNGLISTRANSFORMFEEDBACKPROC native_glIsTransformFeedback;
+static GLboolean GL_APIENTRY watch_glIsTransformFeedback(GLuint id) {
+    GD_CALL_WATCH("gles:glIsTransformFeedback", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glIsTransformFeedback(id);
+}
+static PFNGLISVERTEXARRAYPROC native_glIsVertexArray;
+static GLboolean GL_APIENTRY watch_glIsVertexArray(GLuint array) {
+    GD_CALL_WATCH("gles:glIsVertexArray", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glIsVertexArray(array);
+}
+static PFNGLLINEWIDTHPROC native_glLineWidth;
+static void GL_APIENTRY watch_glLineWidth(GLfloat width) {
+    GD_CALL_WATCH("gles:glLineWidth", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glLineWidth(width);
+}
+static PFNGLLINKPROGRAMPROC native_glLinkProgram;
+static void GL_APIENTRY watch_glLinkProgram(GLuint program) {
+    GD_CALL_WATCH("gles:glLinkProgram", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glLinkProgram(program);
+}
+static PFNGLMAPBUFFERRANGEPROC native_glMapBufferRange;
+static void * GL_APIENTRY watch_glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access) {
+    GD_CALL_WATCH("gles:glMapBufferRange", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glMapBufferRange(target, offset, length, access);
+}
+static PFNGLMINSAMPLESHADINGPROC native_glMinSampleShading;
+static void GL_APIENTRY watch_glMinSampleShading(GLfloat value) {
+    GD_CALL_WATCH("gles:glMinSampleShading", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glMinSampleShading(value);
+}
+static PFNGLPAUSETRANSFORMFEEDBACKPROC native_glPauseTransformFeedback;
+static void GL_APIENTRY watch_glPauseTransformFeedback(void) {
+    GD_CALL_WATCH("gles:glPauseTransformFeedback", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glPauseTransformFeedback();
+}
+static PFNGLPIXELSTOREIPROC native_glPixelStorei;
+static void GL_APIENTRY watch_glPixelStorei(GLenum pname, GLint param) {
+    GD_CALL_WATCH("gles:glPixelStorei", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glPixelStorei(pname, param);
+}
+static PFNGLPOLYGONOFFSETPROC native_glPolygonOffset;
+static void GL_APIENTRY watch_glPolygonOffset(GLfloat factor, GLfloat units) {
+    GD_CALL_WATCH("gles:glPolygonOffset", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glPolygonOffset(factor, units);
+}
+static PFNGLREADBUFFERPROC native_glReadBuffer;
+static void GL_APIENTRY watch_glReadBuffer(GLenum src) {
+    GD_CALL_WATCH("gles:glReadBuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glReadBuffer(src);
+}
+static PFNGLREADPIXELSPROC native_glReadPixels;
+static void GL_APIENTRY watch_glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, void *pixels) {
+    GD_CALL_WATCH("gles:glReadPixels", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glReadPixels(x, y, width, height, format, type, pixels);
+}
+static PFNGLRELEASESHADERCOMPILERPROC native_glReleaseShaderCompiler;
+static void GL_APIENTRY watch_glReleaseShaderCompiler(void) {
+    GD_CALL_WATCH("gles:glReleaseShaderCompiler", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glReleaseShaderCompiler();
+}
+static PFNGLRENDERBUFFERSTORAGEPROC native_glRenderbufferStorage;
+static void GL_APIENTRY watch_glRenderbufferStorage(GLenum target, GLenum internalformat, GLsizei width, GLsizei height) {
+    GD_CALL_WATCH("gles:glRenderbufferStorage", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glRenderbufferStorage(target, internalformat, width, height);
+}
+static PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC native_glRenderbufferStorageMultisample;
+static void GL_APIENTRY watch_glRenderbufferStorageMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height) {
+    GD_CALL_WATCH("gles:glRenderbufferStorageMultisample", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glRenderbufferStorageMultisample(target, samples, internalformat, width, height);
+}
+static PFNGLRESUMETRANSFORMFEEDBACKPROC native_glResumeTransformFeedback;
+static void GL_APIENTRY watch_glResumeTransformFeedback(void) {
+    GD_CALL_WATCH("gles:glResumeTransformFeedback", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glResumeTransformFeedback();
+}
+static PFNGLSAMPLECOVERAGEPROC native_glSampleCoverage;
+static void GL_APIENTRY watch_glSampleCoverage(GLfloat value, GLboolean invert) {
+    GD_CALL_WATCH("gles:glSampleCoverage", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glSampleCoverage(value, invert);
+}
+static PFNGLSAMPLEMASKIPROC native_glSampleMaski;
+static void GL_APIENTRY watch_glSampleMaski(GLuint maskNumber, GLbitfield mask) {
+    GD_CALL_WATCH("gles:glSampleMaski", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glSampleMaski(maskNumber, mask);
+}
+static PFNGLSAMPLERPARAMETERIIVPROC native_glSamplerParameterIiv;
+static void GL_APIENTRY watch_glSamplerParameterIiv(GLuint sampler, GLenum pname, const GLint *param) {
+    GD_CALL_WATCH("gles:glSamplerParameterIiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glSamplerParameterIiv(sampler, pname, param);
+}
+static PFNGLSAMPLERPARAMETERIUIVPROC native_glSamplerParameterIuiv;
+static void GL_APIENTRY watch_glSamplerParameterIuiv(GLuint sampler, GLenum pname, const GLuint *param) {
+    GD_CALL_WATCH("gles:glSamplerParameterIuiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glSamplerParameterIuiv(sampler, pname, param);
+}
+static PFNGLSAMPLERPARAMETERFPROC native_glSamplerParameterf;
+static void GL_APIENTRY watch_glSamplerParameterf(GLuint sampler, GLenum pname, GLfloat param) {
+    GD_CALL_WATCH("gles:glSamplerParameterf", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glSamplerParameterf(sampler, pname, param);
+}
+static PFNGLSAMPLERPARAMETERFVPROC native_glSamplerParameterfv;
+static void GL_APIENTRY watch_glSamplerParameterfv(GLuint sampler, GLenum pname, const GLfloat *param) {
+    GD_CALL_WATCH("gles:glSamplerParameterfv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glSamplerParameterfv(sampler, pname, param);
+}
+static PFNGLSAMPLERPARAMETERIPROC native_glSamplerParameteri;
+static void GL_APIENTRY watch_glSamplerParameteri(GLuint sampler, GLenum pname, GLint param) {
+    GD_CALL_WATCH("gles:glSamplerParameteri", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glSamplerParameteri(sampler, pname, param);
+}
+static PFNGLSAMPLERPARAMETERIVPROC native_glSamplerParameteriv;
+static void GL_APIENTRY watch_glSamplerParameteriv(GLuint sampler, GLenum pname, const GLint *param) {
+    GD_CALL_WATCH("gles:glSamplerParameteriv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glSamplerParameteriv(sampler, pname, param);
+}
+static PFNGLSCISSORPROC native_glScissor;
+static void GL_APIENTRY watch_glScissor(GLint x, GLint y, GLsizei width, GLsizei height) {
+    GD_CALL_WATCH("gles:glScissor", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glScissor(x, y, width, height);
+}
+static PFNGLSHADERSOURCEPROC native_glShaderSource;
+static void GL_APIENTRY watch_glShaderSource(GLuint shader, GLsizei count, const GLchar *const*string, const GLint *length) {
+    GD_CALL_WATCH("gles:glShaderSource", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glShaderSource(shader, count, string, length);
+}
+static PFNGLSTENCILFUNCPROC native_glStencilFunc;
+static void GL_APIENTRY watch_glStencilFunc(GLenum func, GLint ref, GLuint mask) {
+    GD_CALL_WATCH("gles:glStencilFunc", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glStencilFunc(func, ref, mask);
+}
+static PFNGLSTENCILFUNCSEPARATEPROC native_glStencilFuncSeparate;
+static void GL_APIENTRY watch_glStencilFuncSeparate(GLenum face, GLenum func, GLint ref, GLuint mask) {
+    GD_CALL_WATCH("gles:glStencilFuncSeparate", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glStencilFuncSeparate(face, func, ref, mask);
+}
+static PFNGLSTENCILMASKPROC native_glStencilMask;
+static void GL_APIENTRY watch_glStencilMask(GLuint mask) {
+    GD_CALL_WATCH("gles:glStencilMask", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glStencilMask(mask);
+}
+static PFNGLSTENCILMASKSEPARATEPROC native_glStencilMaskSeparate;
+static void GL_APIENTRY watch_glStencilMaskSeparate(GLenum face, GLuint mask) {
+    GD_CALL_WATCH("gles:glStencilMaskSeparate", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glStencilMaskSeparate(face, mask);
+}
+static PFNGLSTENCILOPPROC native_glStencilOp;
+static void GL_APIENTRY watch_glStencilOp(GLenum fail, GLenum zfail, GLenum zpass) {
+    GD_CALL_WATCH("gles:glStencilOp", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glStencilOp(fail, zfail, zpass);
+}
+static PFNGLSTENCILOPSEPARATEPROC native_glStencilOpSeparate;
+static void GL_APIENTRY watch_glStencilOpSeparate(GLenum face, GLenum sfail, GLenum dpfail, GLenum dppass) {
+    GD_CALL_WATCH("gles:glStencilOpSeparate", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glStencilOpSeparate(face, sfail, dpfail, dppass);
+}
+static PFNGLTEXBUFFERPROC native_glTexBuffer;
+static void GL_APIENTRY watch_glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer) {
+    GD_CALL_WATCH("gles:glTexBuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexBuffer(target, internalformat, buffer);
+}
+static PFNGLTEXBUFFERRANGEPROC native_glTexBufferRange;
+static void GL_APIENTRY watch_glTexBufferRange(GLenum target, GLenum internalformat, GLuint buffer, GLintptr offset, GLsizeiptr size) {
+    GD_CALL_WATCH("gles:glTexBufferRange", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexBufferRange(target, internalformat, buffer, offset, size);
+}
+static PFNGLTEXIMAGE2DPROC native_glTexImage2D;
+static void GL_APIENTRY watch_glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const void *pixels) {
+    GD_CALL_WATCH("gles:glTexImage2D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexImage2D(target, level, internalformat, width, height, border, format, type, pixels);
+}
+static PFNGLTEXIMAGE3DPROC native_glTexImage3D;
+static void GL_APIENTRY watch_glTexImage3D(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const void *pixels) {
+    GD_CALL_WATCH("gles:glTexImage3D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexImage3D(target, level, internalformat, width, height, depth, border, format, type, pixels);
+}
+static PFNGLTEXPARAMETERIIVPROC native_glTexParameterIiv;
+static void GL_APIENTRY watch_glTexParameterIiv(GLenum target, GLenum pname, const GLint *params) {
+    GD_CALL_WATCH("gles:glTexParameterIiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexParameterIiv(target, pname, params);
+}
+static PFNGLTEXPARAMETERIUIVPROC native_glTexParameterIuiv;
+static void GL_APIENTRY watch_glTexParameterIuiv(GLenum target, GLenum pname, const GLuint *params) {
+    GD_CALL_WATCH("gles:glTexParameterIuiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexParameterIuiv(target, pname, params);
+}
+static PFNGLTEXPARAMETERFPROC native_glTexParameterf;
+static void GL_APIENTRY watch_glTexParameterf(GLenum target, GLenum pname, GLfloat param) {
+    GD_CALL_WATCH("gles:glTexParameterf", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexParameterf(target, pname, param);
+}
+static PFNGLTEXPARAMETERFVPROC native_glTexParameterfv;
+static void GL_APIENTRY watch_glTexParameterfv(GLenum target, GLenum pname, const GLfloat *params) {
+    GD_CALL_WATCH("gles:glTexParameterfv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexParameterfv(target, pname, params);
+}
+static PFNGLTEXPARAMETERIPROC native_glTexParameteri;
+static void GL_APIENTRY watch_glTexParameteri(GLenum target, GLenum pname, GLint param) {
+    GD_CALL_WATCH("gles:glTexParameteri", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexParameteri(target, pname, param);
+}
+static PFNGLTEXSTORAGE2DPROC native_glTexStorage2D;
+static void GL_APIENTRY watch_glTexStorage2D(GLenum target, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height) {
+    GD_CALL_WATCH("gles:glTexStorage2D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexStorage2D(target, levels, internalformat, width, height);
+}
+static PFNGLTEXSTORAGE2DMULTISAMPLEPROC native_glTexStorage2DMultisample;
+static void GL_APIENTRY watch_glTexStorage2DMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height, GLboolean fixedsamplelocations) {
+    GD_CALL_WATCH("gles:glTexStorage2DMultisample", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexStorage2DMultisample(target, samples, internalformat, width, height, fixedsamplelocations);
+}
+static PFNGLTEXSTORAGE3DPROC native_glTexStorage3D;
+static void GL_APIENTRY watch_glTexStorage3D(GLenum target, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth) {
+    GD_CALL_WATCH("gles:glTexStorage3D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexStorage3D(target, levels, internalformat, width, height, depth);
+}
+static PFNGLTEXSTORAGE3DMULTISAMPLEPROC native_glTexStorage3DMultisample;
+static void GL_APIENTRY watch_glTexStorage3DMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLboolean fixedsamplelocations) {
+    GD_CALL_WATCH("gles:glTexStorage3DMultisample", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexStorage3DMultisample(target, samples, internalformat, width, height, depth, fixedsamplelocations);
+}
+static PFNGLTEXSUBIMAGE2DPROC native_glTexSubImage2D;
+static void GL_APIENTRY watch_glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const void *pixels) {
+    GD_CALL_WATCH("gles:glTexSubImage2D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, pixels);
+}
+static PFNGLTEXSUBIMAGE3DPROC native_glTexSubImage3D;
+static void GL_APIENTRY watch_glTexSubImage3D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const void *pixels) {
+    GD_CALL_WATCH("gles:glTexSubImage3D", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTexSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixels);
+}
+static PFNGLTRANSFORMFEEDBACKVARYINGSPROC native_glTransformFeedbackVaryings;
+static void GL_APIENTRY watch_glTransformFeedbackVaryings(GLuint program, GLsizei count, const GLchar *const*varyings, GLenum bufferMode) {
+    GD_CALL_WATCH("gles:glTransformFeedbackVaryings", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glTransformFeedbackVaryings(program, count, varyings, bufferMode);
+}
+static PFNGLUNIFORM1FPROC native_glUniform1f;
+static void GL_APIENTRY watch_glUniform1f(GLint location, GLfloat v0) {
+    GD_CALL_WATCH("gles:glUniform1f", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform1f(location, v0);
+}
+static PFNGLUNIFORM1FVPROC native_glUniform1fv;
+static void GL_APIENTRY watch_glUniform1fv(GLint location, GLsizei count, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glUniform1fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform1fv(location, count, value);
+}
+static PFNGLUNIFORM1IPROC native_glUniform1i;
+static void GL_APIENTRY watch_glUniform1i(GLint location, GLint v0) {
+    GD_CALL_WATCH("gles:glUniform1i", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform1i(location, v0);
+}
+static PFNGLUNIFORM1IVPROC native_glUniform1iv;
+static void GL_APIENTRY watch_glUniform1iv(GLint location, GLsizei count, const GLint *value) {
+    GD_CALL_WATCH("gles:glUniform1iv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform1iv(location, count, value);
+}
+static PFNGLUNIFORM1UIPROC native_glUniform1ui;
+static void GL_APIENTRY watch_glUniform1ui(GLint location, GLuint v0) {
+    GD_CALL_WATCH("gles:glUniform1ui", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform1ui(location, v0);
+}
+static PFNGLUNIFORM1UIVPROC native_glUniform1uiv;
+static void GL_APIENTRY watch_glUniform1uiv(GLint location, GLsizei count, const GLuint *value) {
+    GD_CALL_WATCH("gles:glUniform1uiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform1uiv(location, count, value);
+}
+static PFNGLUNIFORM2FPROC native_glUniform2f;
+static void GL_APIENTRY watch_glUniform2f(GLint location, GLfloat v0, GLfloat v1) {
+    GD_CALL_WATCH("gles:glUniform2f", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform2f(location, v0, v1);
+}
+static PFNGLUNIFORM2FVPROC native_glUniform2fv;
+static void GL_APIENTRY watch_glUniform2fv(GLint location, GLsizei count, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glUniform2fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform2fv(location, count, value);
+}
+static PFNGLUNIFORM2IPROC native_glUniform2i;
+static void GL_APIENTRY watch_glUniform2i(GLint location, GLint v0, GLint v1) {
+    GD_CALL_WATCH("gles:glUniform2i", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform2i(location, v0, v1);
+}
+static PFNGLUNIFORM2IVPROC native_glUniform2iv;
+static void GL_APIENTRY watch_glUniform2iv(GLint location, GLsizei count, const GLint *value) {
+    GD_CALL_WATCH("gles:glUniform2iv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform2iv(location, count, value);
+}
+static PFNGLUNIFORM2UIPROC native_glUniform2ui;
+static void GL_APIENTRY watch_glUniform2ui(GLint location, GLuint v0, GLuint v1) {
+    GD_CALL_WATCH("gles:glUniform2ui", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform2ui(location, v0, v1);
+}
+static PFNGLUNIFORM2UIVPROC native_glUniform2uiv;
+static void GL_APIENTRY watch_glUniform2uiv(GLint location, GLsizei count, const GLuint *value) {
+    GD_CALL_WATCH("gles:glUniform2uiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform2uiv(location, count, value);
+}
+static PFNGLUNIFORM3FPROC native_glUniform3f;
+static void GL_APIENTRY watch_glUniform3f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2) {
+    GD_CALL_WATCH("gles:glUniform3f", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform3f(location, v0, v1, v2);
+}
+static PFNGLUNIFORM3FVPROC native_glUniform3fv;
+static void GL_APIENTRY watch_glUniform3fv(GLint location, GLsizei count, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glUniform3fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform3fv(location, count, value);
+}
+static PFNGLUNIFORM3IPROC native_glUniform3i;
+static void GL_APIENTRY watch_glUniform3i(GLint location, GLint v0, GLint v1, GLint v2) {
+    GD_CALL_WATCH("gles:glUniform3i", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform3i(location, v0, v1, v2);
+}
+static PFNGLUNIFORM3IVPROC native_glUniform3iv;
+static void GL_APIENTRY watch_glUniform3iv(GLint location, GLsizei count, const GLint *value) {
+    GD_CALL_WATCH("gles:glUniform3iv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform3iv(location, count, value);
+}
+static PFNGLUNIFORM3UIPROC native_glUniform3ui;
+static void GL_APIENTRY watch_glUniform3ui(GLint location, GLuint v0, GLuint v1, GLuint v2) {
+    GD_CALL_WATCH("gles:glUniform3ui", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform3ui(location, v0, v1, v2);
+}
+static PFNGLUNIFORM3UIVPROC native_glUniform3uiv;
+static void GL_APIENTRY watch_glUniform3uiv(GLint location, GLsizei count, const GLuint *value) {
+    GD_CALL_WATCH("gles:glUniform3uiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform3uiv(location, count, value);
+}
+static PFNGLUNIFORM4FPROC native_glUniform4f;
+static void GL_APIENTRY watch_glUniform4f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3) {
+    GD_CALL_WATCH("gles:glUniform4f", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform4f(location, v0, v1, v2, v3);
+}
+static PFNGLUNIFORM4FVPROC native_glUniform4fv;
+static void GL_APIENTRY watch_glUniform4fv(GLint location, GLsizei count, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glUniform4fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform4fv(location, count, value);
+}
+static PFNGLUNIFORM4IPROC native_glUniform4i;
+static void GL_APIENTRY watch_glUniform4i(GLint location, GLint v0, GLint v1, GLint v2, GLint v3) {
+    GD_CALL_WATCH("gles:glUniform4i", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform4i(location, v0, v1, v2, v3);
+}
+static PFNGLUNIFORM4IVPROC native_glUniform4iv;
+static void GL_APIENTRY watch_glUniform4iv(GLint location, GLsizei count, const GLint *value) {
+    GD_CALL_WATCH("gles:glUniform4iv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform4iv(location, count, value);
+}
+static PFNGLUNIFORM4UIPROC native_glUniform4ui;
+static void GL_APIENTRY watch_glUniform4ui(GLint location, GLuint v0, GLuint v1, GLuint v2, GLuint v3) {
+    GD_CALL_WATCH("gles:glUniform4ui", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform4ui(location, v0, v1, v2, v3);
+}
+static PFNGLUNIFORM4UIVPROC native_glUniform4uiv;
+static void GL_APIENTRY watch_glUniform4uiv(GLint location, GLsizei count, const GLuint *value) {
+    GD_CALL_WATCH("gles:glUniform4uiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniform4uiv(location, count, value);
+}
+static PFNGLUNIFORMBLOCKBINDINGPROC native_glUniformBlockBinding;
+static void GL_APIENTRY watch_glUniformBlockBinding(GLuint program, GLuint uniformBlockIndex, GLuint uniformBlockBinding) {
+    GD_CALL_WATCH("gles:glUniformBlockBinding", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniformBlockBinding(program, uniformBlockIndex, uniformBlockBinding);
+}
+static PFNGLUNIFORMMATRIX2FVPROC native_glUniformMatrix2fv;
+static void GL_APIENTRY watch_glUniformMatrix2fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glUniformMatrix2fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniformMatrix2fv(location, count, transpose, value);
+}
+static PFNGLUNIFORMMATRIX2X3FVPROC native_glUniformMatrix2x3fv;
+static void GL_APIENTRY watch_glUniformMatrix2x3fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glUniformMatrix2x3fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniformMatrix2x3fv(location, count, transpose, value);
+}
+static PFNGLUNIFORMMATRIX2X4FVPROC native_glUniformMatrix2x4fv;
+static void GL_APIENTRY watch_glUniformMatrix2x4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glUniformMatrix2x4fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniformMatrix2x4fv(location, count, transpose, value);
+}
+static PFNGLUNIFORMMATRIX3FVPROC native_glUniformMatrix3fv;
+static void GL_APIENTRY watch_glUniformMatrix3fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glUniformMatrix3fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniformMatrix3fv(location, count, transpose, value);
+}
+static PFNGLUNIFORMMATRIX3X2FVPROC native_glUniformMatrix3x2fv;
+static void GL_APIENTRY watch_glUniformMatrix3x2fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glUniformMatrix3x2fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniformMatrix3x2fv(location, count, transpose, value);
+}
+static PFNGLUNIFORMMATRIX3X4FVPROC native_glUniformMatrix3x4fv;
+static void GL_APIENTRY watch_glUniformMatrix3x4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glUniformMatrix3x4fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniformMatrix3x4fv(location, count, transpose, value);
+}
+static PFNGLUNIFORMMATRIX4FVPROC native_glUniformMatrix4fv;
+static void GL_APIENTRY watch_glUniformMatrix4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glUniformMatrix4fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniformMatrix4fv(location, count, transpose, value);
+}
+static PFNGLUNIFORMMATRIX4X2FVPROC native_glUniformMatrix4x2fv;
+static void GL_APIENTRY watch_glUniformMatrix4x2fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glUniformMatrix4x2fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniformMatrix4x2fv(location, count, transpose, value);
+}
+static PFNGLUNIFORMMATRIX4X3FVPROC native_glUniformMatrix4x3fv;
+static void GL_APIENTRY watch_glUniformMatrix4x3fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat *value) {
+    GD_CALL_WATCH("gles:glUniformMatrix4x3fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUniformMatrix4x3fv(location, count, transpose, value);
+}
+static PFNGLUNMAPBUFFERPROC native_glUnmapBuffer;
+static GLboolean GL_APIENTRY watch_glUnmapBuffer(GLenum target) {
+    GD_CALL_WATCH("gles:glUnmapBuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    return native_glUnmapBuffer(target);
+}
+static PFNGLUSEPROGRAMPROC native_glUseProgram;
+static void GL_APIENTRY watch_glUseProgram(GLuint program) {
+    GD_CALL_WATCH("gles:glUseProgram", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glUseProgram(program);
+}
+static PFNGLVALIDATEPROGRAMPROC native_glValidateProgram;
+static void GL_APIENTRY watch_glValidateProgram(GLuint program) {
+    GD_CALL_WATCH("gles:glValidateProgram", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glValidateProgram(program);
+}
+static PFNGLVERTEXATTRIB3FVPROC native_glVertexAttrib3fv;
+static void GL_APIENTRY watch_glVertexAttrib3fv(GLuint index, const GLfloat *v) {
+    GD_CALL_WATCH("gles:glVertexAttrib3fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glVertexAttrib3fv(index, v);
+}
+static PFNGLVERTEXATTRIB4FPROC native_glVertexAttrib4f;
+static void GL_APIENTRY watch_glVertexAttrib4f(GLuint index, GLfloat x, GLfloat y, GLfloat z, GLfloat w) {
+    GD_CALL_WATCH("gles:glVertexAttrib4f", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glVertexAttrib4f(index, x, y, z, w);
+}
+static PFNGLVERTEXATTRIB4FVPROC native_glVertexAttrib4fv;
+static void GL_APIENTRY watch_glVertexAttrib4fv(GLuint index, const GLfloat *v) {
+    GD_CALL_WATCH("gles:glVertexAttrib4fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glVertexAttrib4fv(index, v);
+}
+static PFNGLVERTEXATTRIBDIVISORPROC native_glVertexAttribDivisor;
+static void GL_APIENTRY watch_glVertexAttribDivisor(GLuint index, GLuint divisor) {
+    GD_CALL_WATCH("gles:glVertexAttribDivisor", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glVertexAttribDivisor(index, divisor);
+}
+static PFNGLVERTEXATTRIBI4IVPROC native_glVertexAttribI4iv;
+static void GL_APIENTRY watch_glVertexAttribI4iv(GLuint index, const GLint *v) {
+    GD_CALL_WATCH("gles:glVertexAttribI4iv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glVertexAttribI4iv(index, v);
+}
+static PFNGLVERTEXATTRIBI4UIVPROC native_glVertexAttribI4uiv;
+static void GL_APIENTRY watch_glVertexAttribI4uiv(GLuint index, const GLuint *v) {
+    GD_CALL_WATCH("gles:glVertexAttribI4uiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glVertexAttribI4uiv(index, v);
+}
+static PFNGLVERTEXATTRIBIPOINTERPROC native_glVertexAttribIPointer;
+static void GL_APIENTRY watch_glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const void *pointer) {
+    GD_CALL_WATCH("gles:glVertexAttribIPointer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glVertexAttribIPointer(index, size, type, stride, pointer);
+}
+static PFNGLVERTEXATTRIBPOINTERPROC native_glVertexAttribPointer;
+static void GL_APIENTRY watch_glVertexAttribPointer(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void *pointer) {
+    GD_CALL_WATCH("gles:glVertexAttribPointer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glVertexAttribPointer(index, size, type, normalized, stride, pointer);
+}
+static PFNGLVIEWPORTPROC native_glViewport;
+static void GL_APIENTRY watch_glViewport(GLint x, GLint y, GLsizei width, GLsizei height) {
+    GD_CALL_WATCH("gles:glViewport", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glViewport(x, y, width, height);
+}
+static PFNGLWAITSYNCPROC native_glWaitSync;
+static void GL_APIENTRY watch_glWaitSync(GLsync sync, GLbitfield flags, GLuint64 timeout) {
+    GD_CALL_WATCH("gles:glWaitSync", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glWaitSync(sync, flags, timeout);
+}
 int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (missing) *missing = NULL;
     if (!resolver) return 0;
@@ -774,261 +2053,518 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glViewport) { if (missing) *missing = "glViewport"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLWAITSYNCPROC p_glWaitSync = (PFNGLWAITSYNCPROC)resolver("glWaitSync", user);
     if (!p_glWaitSync) { if (missing) *missing = "glWaitSync"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
-    gd_glActiveTexture = p_glActiveTexture;
-    gd_glAttachShader = p_glAttachShader;
-    gd_glBeginQuery = p_glBeginQuery;
-    gd_glBeginTransformFeedback = p_glBeginTransformFeedback;
-    gd_glBindAttribLocation = p_glBindAttribLocation;
-    gd_glBindBuffer = p_glBindBuffer;
-    gd_glBindBufferBase = p_glBindBufferBase;
-    gd_glBindBufferRange = p_glBindBufferRange;
-    gd_glBindFramebuffer = p_glBindFramebuffer;
-    gd_glBindRenderbuffer = p_glBindRenderbuffer;
-    gd_glBindSampler = p_glBindSampler;
-    gd_glBindTexture = p_glBindTexture;
-    gd_glBindTransformFeedback = p_glBindTransformFeedback;
-    gd_glBindVertexArray = p_glBindVertexArray;
-    gd_glBlendColor = p_glBlendColor;
-    gd_glBlendEquation = p_glBlendEquation;
-    gd_glBlendEquationSeparate = p_glBlendEquationSeparate;
-    gd_glBlendEquationSeparatei = p_glBlendEquationSeparatei;
-    gd_glBlendEquationi = p_glBlendEquationi;
-    gd_glBlendFunc = p_glBlendFunc;
-    gd_glBlendFuncSeparate = p_glBlendFuncSeparate;
-    gd_glBlendFuncSeparatei = p_glBlendFuncSeparatei;
-    gd_glBlendFunci = p_glBlendFunci;
-    gd_glBlitFramebuffer = p_glBlitFramebuffer;
-    gd_glBufferData = p_glBufferData;
-    gd_glBufferSubData = p_glBufferSubData;
-    gd_glCheckFramebufferStatus = p_glCheckFramebufferStatus;
-    gd_glClear = p_glClear;
-    gd_glClearBufferfi = p_glClearBufferfi;
-    gd_glClearBufferfv = p_glClearBufferfv;
-    gd_glClearBufferiv = p_glClearBufferiv;
-    gd_glClearBufferuiv = p_glClearBufferuiv;
-    gd_glClearColor = p_glClearColor;
-    gd_glClearDepthf = p_glClearDepthf;
-    gd_glClearStencil = p_glClearStencil;
-    gd_glClientWaitSync = p_glClientWaitSync;
-    gd_glColorMask = p_glColorMask;
-    gd_glColorMaski = p_glColorMaski;
-    gd_glCompileShader = p_glCompileShader;
-    gd_glCompressedTexImage2D = p_glCompressedTexImage2D;
-    gd_glCompressedTexImage3D = p_glCompressedTexImage3D;
-    gd_glCompressedTexSubImage2D = p_glCompressedTexSubImage2D;
-    gd_glCompressedTexSubImage3D = p_glCompressedTexSubImage3D;
-    gd_glCopyBufferSubData = p_glCopyBufferSubData;
-    gd_glCopyTexImage2D = p_glCopyTexImage2D;
-    gd_glCopyTexSubImage2D = p_glCopyTexSubImage2D;
-    gd_glCopyTexSubImage3D = p_glCopyTexSubImage3D;
-    gd_glCreateProgram = p_glCreateProgram;
-    gd_glCreateShader = p_glCreateShader;
-    gd_glCullFace = p_glCullFace;
-    gd_glDeleteBuffers = p_glDeleteBuffers;
-    gd_glDeleteFramebuffers = p_glDeleteFramebuffers;
-    gd_glDeleteProgram = p_glDeleteProgram;
-    gd_glDeleteQueries = p_glDeleteQueries;
-    gd_glDeleteRenderbuffers = p_glDeleteRenderbuffers;
-    gd_glDeleteSamplers = p_glDeleteSamplers;
-    gd_glDeleteShader = p_glDeleteShader;
-    gd_glDeleteSync = p_glDeleteSync;
-    gd_glDeleteTextures = p_glDeleteTextures;
-    gd_glDeleteTransformFeedbacks = p_glDeleteTransformFeedbacks;
-    gd_glDeleteVertexArrays = p_glDeleteVertexArrays;
-    gd_glDepthFunc = p_glDepthFunc;
-    gd_glDepthMask = p_glDepthMask;
-    gd_glDepthRangef = p_glDepthRangef;
-    gd_glDetachShader = p_glDetachShader;
-    gd_glDisable = p_glDisable;
-    gd_glDisableVertexAttribArray = p_glDisableVertexAttribArray;
-    gd_glDisablei = p_glDisablei;
-    gd_glDrawArrays = p_glDrawArrays;
-    gd_glDrawArraysInstanced = p_glDrawArraysInstanced;
-    gd_glDrawBuffers = p_glDrawBuffers;
-    gd_glDrawElements = p_glDrawElements;
-    gd_glDrawElementsInstanced = p_glDrawElementsInstanced;
-    gd_glDrawElementsInstancedBaseVertex = p_glDrawElementsInstancedBaseVertex;
-    gd_glEnable = p_glEnable;
-    gd_glEnableVertexAttribArray = p_glEnableVertexAttribArray;
-    gd_glEnablei = p_glEnablei;
-    gd_glEndQuery = p_glEndQuery;
-    gd_glEndTransformFeedback = p_glEndTransformFeedback;
-    gd_glFenceSync = p_glFenceSync;
-    gd_glFinish = p_glFinish;
-    gd_glFlush = p_glFlush;
-    gd_glFlushMappedBufferRange = p_glFlushMappedBufferRange;
-    gd_glFramebufferRenderbuffer = p_glFramebufferRenderbuffer;
-    gd_glFramebufferTexture = p_glFramebufferTexture;
-    gd_glFramebufferTexture2D = p_glFramebufferTexture2D;
-    gd_glFramebufferTextureLayer = p_glFramebufferTextureLayer;
-    gd_glFrontFace = p_glFrontFace;
-    gd_glGenBuffers = p_glGenBuffers;
-    gd_glGenFramebuffers = p_glGenFramebuffers;
-    gd_glGenQueries = p_glGenQueries;
-    gd_glGenRenderbuffers = p_glGenRenderbuffers;
-    gd_glGenSamplers = p_glGenSamplers;
-    gd_glGenTextures = p_glGenTextures;
-    gd_glGenTransformFeedbacks = p_glGenTransformFeedbacks;
-    gd_glGenVertexArrays = p_glGenVertexArrays;
-    gd_glGenerateMipmap = p_glGenerateMipmap;
-    gd_glGetActiveAttrib = p_glGetActiveAttrib;
-    gd_glGetActiveUniform = p_glGetActiveUniform;
-    gd_glGetActiveUniformBlockName = p_glGetActiveUniformBlockName;
-    gd_glGetActiveUniformBlockiv = p_glGetActiveUniformBlockiv;
-    gd_glGetActiveUniformsiv = p_glGetActiveUniformsiv;
-    gd_glGetAttachedShaders = p_glGetAttachedShaders;
-    gd_glGetAttribLocation = p_glGetAttribLocation;
-    gd_glGetBooleani_v = p_glGetBooleani_v;
-    gd_glGetBooleanv = p_glGetBooleanv;
-    gd_glGetBufferParameteri64v = p_glGetBufferParameteri64v;
-    gd_glGetBufferParameteriv = p_glGetBufferParameteriv;
-    gd_glGetBufferPointerv = p_glGetBufferPointerv;
-    gd_glGetError = p_glGetError;
-    gd_glGetFloatv = p_glGetFloatv;
-    gd_glGetFragDataLocation = p_glGetFragDataLocation;
-    gd_glGetFramebufferAttachmentParameteriv = p_glGetFramebufferAttachmentParameteriv;
-    gd_glGetInteger64i_v = p_glGetInteger64i_v;
-    gd_glGetInteger64v = p_glGetInteger64v;
-    gd_glGetIntegeri_v = p_glGetIntegeri_v;
-    gd_glGetIntegerv = p_glGetIntegerv;
-    gd_glGetInternalformativ = p_glGetInternalformativ;
-    gd_glGetMultisamplefv = p_glGetMultisamplefv;
-    gd_glGetProgramInfoLog = p_glGetProgramInfoLog;
-    gd_glGetProgramiv = p_glGetProgramiv;
-    gd_glGetQueryObjectuiv = p_glGetQueryObjectuiv;
-    gd_glGetQueryiv = p_glGetQueryiv;
-    gd_glGetRenderbufferParameteriv = p_glGetRenderbufferParameteriv;
-    gd_glGetSamplerParameterfv = p_glGetSamplerParameterfv;
-    gd_glGetSamplerParameteriv = p_glGetSamplerParameteriv;
-    gd_glGetShaderInfoLog = p_glGetShaderInfoLog;
-    gd_glGetShaderPrecisionFormat = p_glGetShaderPrecisionFormat;
-    gd_glGetShaderiv = p_glGetShaderiv;
-    gd_glGetString = p_glGetString;
-    gd_glGetStringi = p_glGetStringi;
-    gd_glGetSynciv = p_glGetSynciv;
-    gd_glGetTexLevelParameteriv = p_glGetTexLevelParameteriv;
-    gd_glGetTexParameterIiv = p_glGetTexParameterIiv;
-    gd_glGetTexParameterIuiv = p_glGetTexParameterIuiv;
-    gd_glGetTexParameterfv = p_glGetTexParameterfv;
-    gd_glGetTexParameteriv = p_glGetTexParameteriv;
-    gd_glGetTransformFeedbackVarying = p_glGetTransformFeedbackVarying;
-    gd_glGetUniformBlockIndex = p_glGetUniformBlockIndex;
-    gd_glGetUniformIndices = p_glGetUniformIndices;
-    gd_glGetUniformLocation = p_glGetUniformLocation;
-    gd_glGetUniformfv = p_glGetUniformfv;
-    gd_glGetUniformiv = p_glGetUniformiv;
-    gd_glGetUniformuiv = p_glGetUniformuiv;
-    gd_glGetVertexAttribIiv = p_glGetVertexAttribIiv;
-    gd_glGetVertexAttribIuiv = p_glGetVertexAttribIuiv;
-    gd_glGetVertexAttribPointerv = p_glGetVertexAttribPointerv;
-    gd_glGetVertexAttribfv = p_glGetVertexAttribfv;
-    gd_glGetVertexAttribiv = p_glGetVertexAttribiv;
-    gd_glHint = p_glHint;
-    gd_glIsBuffer = p_glIsBuffer;
-    gd_glIsEnabled = p_glIsEnabled;
-    gd_glIsEnabledi = p_glIsEnabledi;
-    gd_glIsFramebuffer = p_glIsFramebuffer;
-    gd_glIsProgram = p_glIsProgram;
-    gd_glIsQuery = p_glIsQuery;
-    gd_glIsRenderbuffer = p_glIsRenderbuffer;
-    gd_glIsSampler = p_glIsSampler;
-    gd_glIsShader = p_glIsShader;
-    gd_glIsSync = p_glIsSync;
-    gd_glIsTexture = p_glIsTexture;
-    gd_glIsTransformFeedback = p_glIsTransformFeedback;
-    gd_glIsVertexArray = p_glIsVertexArray;
-    gd_glLineWidth = p_glLineWidth;
-    gd_glLinkProgram = p_glLinkProgram;
-    gd_glMapBufferRange = p_glMapBufferRange;
-    gd_glMinSampleShading = p_glMinSampleShading;
-    gd_glPauseTransformFeedback = p_glPauseTransformFeedback;
-    gd_glPixelStorei = p_glPixelStorei;
-    gd_glPolygonOffset = p_glPolygonOffset;
-    gd_glReadBuffer = p_glReadBuffer;
-    gd_glReadPixels = p_glReadPixels;
-    gd_glReleaseShaderCompiler = p_glReleaseShaderCompiler;
-    gd_glRenderbufferStorage = p_glRenderbufferStorage;
-    gd_glRenderbufferStorageMultisample = p_glRenderbufferStorageMultisample;
-    gd_glResumeTransformFeedback = p_glResumeTransformFeedback;
-    gd_glSampleCoverage = p_glSampleCoverage;
-    gd_glSampleMaski = p_glSampleMaski;
-    gd_glSamplerParameterIiv = p_glSamplerParameterIiv;
-    gd_glSamplerParameterIuiv = p_glSamplerParameterIuiv;
-    gd_glSamplerParameterf = p_glSamplerParameterf;
-    gd_glSamplerParameterfv = p_glSamplerParameterfv;
-    gd_glSamplerParameteri = p_glSamplerParameteri;
-    gd_glSamplerParameteriv = p_glSamplerParameteriv;
-    gd_glScissor = p_glScissor;
-    gd_glShaderSource = p_glShaderSource;
-    gd_glStencilFunc = p_glStencilFunc;
-    gd_glStencilFuncSeparate = p_glStencilFuncSeparate;
-    gd_glStencilMask = p_glStencilMask;
-    gd_glStencilMaskSeparate = p_glStencilMaskSeparate;
-    gd_glStencilOp = p_glStencilOp;
-    gd_glStencilOpSeparate = p_glStencilOpSeparate;
-    gd_glTexBuffer = p_glTexBuffer;
-    gd_glTexBufferRange = p_glTexBufferRange;
-    gd_glTexImage2D = p_glTexImage2D;
-    gd_glTexImage3D = p_glTexImage3D;
-    gd_glTexParameterIiv = p_glTexParameterIiv;
-    gd_glTexParameterIuiv = p_glTexParameterIuiv;
-    gd_glTexParameterf = p_glTexParameterf;
-    gd_glTexParameterfv = p_glTexParameterfv;
-    gd_glTexParameteri = p_glTexParameteri;
-    gd_glTexStorage2D = p_glTexStorage2D;
-    gd_glTexStorage2DMultisample = p_glTexStorage2DMultisample;
-    gd_glTexStorage3D = p_glTexStorage3D;
-    gd_glTexStorage3DMultisample = p_glTexStorage3DMultisample;
-    gd_glTexSubImage2D = p_glTexSubImage2D;
-    gd_glTexSubImage3D = p_glTexSubImage3D;
-    gd_glTransformFeedbackVaryings = p_glTransformFeedbackVaryings;
-    gd_glUniform1f = p_glUniform1f;
-    gd_glUniform1fv = p_glUniform1fv;
-    gd_glUniform1i = p_glUniform1i;
-    gd_glUniform1iv = p_glUniform1iv;
-    gd_glUniform1ui = p_glUniform1ui;
-    gd_glUniform1uiv = p_glUniform1uiv;
-    gd_glUniform2f = p_glUniform2f;
-    gd_glUniform2fv = p_glUniform2fv;
-    gd_glUniform2i = p_glUniform2i;
-    gd_glUniform2iv = p_glUniform2iv;
-    gd_glUniform2ui = p_glUniform2ui;
-    gd_glUniform2uiv = p_glUniform2uiv;
-    gd_glUniform3f = p_glUniform3f;
-    gd_glUniform3fv = p_glUniform3fv;
-    gd_glUniform3i = p_glUniform3i;
-    gd_glUniform3iv = p_glUniform3iv;
-    gd_glUniform3ui = p_glUniform3ui;
-    gd_glUniform3uiv = p_glUniform3uiv;
-    gd_glUniform4f = p_glUniform4f;
-    gd_glUniform4fv = p_glUniform4fv;
-    gd_glUniform4i = p_glUniform4i;
-    gd_glUniform4iv = p_glUniform4iv;
-    gd_glUniform4ui = p_glUniform4ui;
-    gd_glUniform4uiv = p_glUniform4uiv;
-    gd_glUniformBlockBinding = p_glUniformBlockBinding;
-    gd_glUniformMatrix2fv = p_glUniformMatrix2fv;
-    gd_glUniformMatrix2x3fv = p_glUniformMatrix2x3fv;
-    gd_glUniformMatrix2x4fv = p_glUniformMatrix2x4fv;
-    gd_glUniformMatrix3fv = p_glUniformMatrix3fv;
-    gd_glUniformMatrix3x2fv = p_glUniformMatrix3x2fv;
-    gd_glUniformMatrix3x4fv = p_glUniformMatrix3x4fv;
-    gd_glUniformMatrix4fv = p_glUniformMatrix4fv;
-    gd_glUniformMatrix4x2fv = p_glUniformMatrix4x2fv;
-    gd_glUniformMatrix4x3fv = p_glUniformMatrix4x3fv;
-    gd_glUnmapBuffer = p_glUnmapBuffer;
-    gd_glUseProgram = p_glUseProgram;
-    gd_glValidateProgram = p_glValidateProgram;
-    gd_glVertexAttrib3fv = p_glVertexAttrib3fv;
-    gd_glVertexAttrib4f = p_glVertexAttrib4f;
-    gd_glVertexAttrib4fv = p_glVertexAttrib4fv;
-    gd_glVertexAttribDivisor = p_glVertexAttribDivisor;
-    gd_glVertexAttribI4iv = p_glVertexAttribI4iv;
-    gd_glVertexAttribI4uiv = p_glVertexAttribI4uiv;
-    gd_glVertexAttribIPointer = p_glVertexAttribIPointer;
-    gd_glVertexAttribPointer = p_glVertexAttribPointer;
-    gd_glViewport = p_glViewport;
-    gd_glWaitSync = p_glWaitSync;
+    const char* profile = getenv("GLADIO_PROFILE");
+    int watch = profile && !strcmp(profile, "1");
+    native_glActiveTexture = p_glActiveTexture;
+    gd_glActiveTexture = watch ? watch_glActiveTexture : p_glActiveTexture;
+    native_glAttachShader = p_glAttachShader;
+    gd_glAttachShader = watch ? watch_glAttachShader : p_glAttachShader;
+    native_glBeginQuery = p_glBeginQuery;
+    gd_glBeginQuery = watch ? watch_glBeginQuery : p_glBeginQuery;
+    native_glBeginTransformFeedback = p_glBeginTransformFeedback;
+    gd_glBeginTransformFeedback = watch ? watch_glBeginTransformFeedback : p_glBeginTransformFeedback;
+    native_glBindAttribLocation = p_glBindAttribLocation;
+    gd_glBindAttribLocation = watch ? watch_glBindAttribLocation : p_glBindAttribLocation;
+    native_glBindBuffer = p_glBindBuffer;
+    gd_glBindBuffer = watch ? watch_glBindBuffer : p_glBindBuffer;
+    native_glBindBufferBase = p_glBindBufferBase;
+    gd_glBindBufferBase = watch ? watch_glBindBufferBase : p_glBindBufferBase;
+    native_glBindBufferRange = p_glBindBufferRange;
+    gd_glBindBufferRange = watch ? watch_glBindBufferRange : p_glBindBufferRange;
+    native_glBindFramebuffer = p_glBindFramebuffer;
+    gd_glBindFramebuffer = watch ? watch_glBindFramebuffer : p_glBindFramebuffer;
+    native_glBindRenderbuffer = p_glBindRenderbuffer;
+    gd_glBindRenderbuffer = watch ? watch_glBindRenderbuffer : p_glBindRenderbuffer;
+    native_glBindSampler = p_glBindSampler;
+    gd_glBindSampler = watch ? watch_glBindSampler : p_glBindSampler;
+    native_glBindTexture = p_glBindTexture;
+    gd_glBindTexture = watch ? watch_glBindTexture : p_glBindTexture;
+    native_glBindTransformFeedback = p_glBindTransformFeedback;
+    gd_glBindTransformFeedback = watch ? watch_glBindTransformFeedback : p_glBindTransformFeedback;
+    native_glBindVertexArray = p_glBindVertexArray;
+    gd_glBindVertexArray = watch ? watch_glBindVertexArray : p_glBindVertexArray;
+    native_glBlendColor = p_glBlendColor;
+    gd_glBlendColor = watch ? watch_glBlendColor : p_glBlendColor;
+    native_glBlendEquation = p_glBlendEquation;
+    gd_glBlendEquation = watch ? watch_glBlendEquation : p_glBlendEquation;
+    native_glBlendEquationSeparate = p_glBlendEquationSeparate;
+    gd_glBlendEquationSeparate = watch ? watch_glBlendEquationSeparate : p_glBlendEquationSeparate;
+    native_glBlendEquationSeparatei = p_glBlendEquationSeparatei;
+    gd_glBlendEquationSeparatei = watch ? watch_glBlendEquationSeparatei : p_glBlendEquationSeparatei;
+    native_glBlendEquationi = p_glBlendEquationi;
+    gd_glBlendEquationi = watch ? watch_glBlendEquationi : p_glBlendEquationi;
+    native_glBlendFunc = p_glBlendFunc;
+    gd_glBlendFunc = watch ? watch_glBlendFunc : p_glBlendFunc;
+    native_glBlendFuncSeparate = p_glBlendFuncSeparate;
+    gd_glBlendFuncSeparate = watch ? watch_glBlendFuncSeparate : p_glBlendFuncSeparate;
+    native_glBlendFuncSeparatei = p_glBlendFuncSeparatei;
+    gd_glBlendFuncSeparatei = watch ? watch_glBlendFuncSeparatei : p_glBlendFuncSeparatei;
+    native_glBlendFunci = p_glBlendFunci;
+    gd_glBlendFunci = watch ? watch_glBlendFunci : p_glBlendFunci;
+    native_glBlitFramebuffer = p_glBlitFramebuffer;
+    gd_glBlitFramebuffer = watch ? watch_glBlitFramebuffer : p_glBlitFramebuffer;
+    native_glBufferData = p_glBufferData;
+    gd_glBufferData = watch ? watch_glBufferData : p_glBufferData;
+    native_glBufferSubData = p_glBufferSubData;
+    gd_glBufferSubData = watch ? watch_glBufferSubData : p_glBufferSubData;
+    native_glCheckFramebufferStatus = p_glCheckFramebufferStatus;
+    gd_glCheckFramebufferStatus = watch ? watch_glCheckFramebufferStatus : p_glCheckFramebufferStatus;
+    native_glClear = p_glClear;
+    gd_glClear = watch ? watch_glClear : p_glClear;
+    native_glClearBufferfi = p_glClearBufferfi;
+    gd_glClearBufferfi = watch ? watch_glClearBufferfi : p_glClearBufferfi;
+    native_glClearBufferfv = p_glClearBufferfv;
+    gd_glClearBufferfv = watch ? watch_glClearBufferfv : p_glClearBufferfv;
+    native_glClearBufferiv = p_glClearBufferiv;
+    gd_glClearBufferiv = watch ? watch_glClearBufferiv : p_glClearBufferiv;
+    native_glClearBufferuiv = p_glClearBufferuiv;
+    gd_glClearBufferuiv = watch ? watch_glClearBufferuiv : p_glClearBufferuiv;
+    native_glClearColor = p_glClearColor;
+    gd_glClearColor = watch ? watch_glClearColor : p_glClearColor;
+    native_glClearDepthf = p_glClearDepthf;
+    gd_glClearDepthf = watch ? watch_glClearDepthf : p_glClearDepthf;
+    native_glClearStencil = p_glClearStencil;
+    gd_glClearStencil = watch ? watch_glClearStencil : p_glClearStencil;
+    native_glClientWaitSync = p_glClientWaitSync;
+    gd_glClientWaitSync = watch ? watch_glClientWaitSync : p_glClientWaitSync;
+    native_glColorMask = p_glColorMask;
+    gd_glColorMask = watch ? watch_glColorMask : p_glColorMask;
+    native_glColorMaski = p_glColorMaski;
+    gd_glColorMaski = watch ? watch_glColorMaski : p_glColorMaski;
+    native_glCompileShader = p_glCompileShader;
+    gd_glCompileShader = watch ? watch_glCompileShader : p_glCompileShader;
+    native_glCompressedTexImage2D = p_glCompressedTexImage2D;
+    gd_glCompressedTexImage2D = watch ? watch_glCompressedTexImage2D : p_glCompressedTexImage2D;
+    native_glCompressedTexImage3D = p_glCompressedTexImage3D;
+    gd_glCompressedTexImage3D = watch ? watch_glCompressedTexImage3D : p_glCompressedTexImage3D;
+    native_glCompressedTexSubImage2D = p_glCompressedTexSubImage2D;
+    gd_glCompressedTexSubImage2D = watch ? watch_glCompressedTexSubImage2D : p_glCompressedTexSubImage2D;
+    native_glCompressedTexSubImage3D = p_glCompressedTexSubImage3D;
+    gd_glCompressedTexSubImage3D = watch ? watch_glCompressedTexSubImage3D : p_glCompressedTexSubImage3D;
+    native_glCopyBufferSubData = p_glCopyBufferSubData;
+    gd_glCopyBufferSubData = watch ? watch_glCopyBufferSubData : p_glCopyBufferSubData;
+    native_glCopyTexImage2D = p_glCopyTexImage2D;
+    gd_glCopyTexImage2D = watch ? watch_glCopyTexImage2D : p_glCopyTexImage2D;
+    native_glCopyTexSubImage2D = p_glCopyTexSubImage2D;
+    gd_glCopyTexSubImage2D = watch ? watch_glCopyTexSubImage2D : p_glCopyTexSubImage2D;
+    native_glCopyTexSubImage3D = p_glCopyTexSubImage3D;
+    gd_glCopyTexSubImage3D = watch ? watch_glCopyTexSubImage3D : p_glCopyTexSubImage3D;
+    native_glCreateProgram = p_glCreateProgram;
+    gd_glCreateProgram = watch ? watch_glCreateProgram : p_glCreateProgram;
+    native_glCreateShader = p_glCreateShader;
+    gd_glCreateShader = watch ? watch_glCreateShader : p_glCreateShader;
+    native_glCullFace = p_glCullFace;
+    gd_glCullFace = watch ? watch_glCullFace : p_glCullFace;
+    native_glDeleteBuffers = p_glDeleteBuffers;
+    gd_glDeleteBuffers = watch ? watch_glDeleteBuffers : p_glDeleteBuffers;
+    native_glDeleteFramebuffers = p_glDeleteFramebuffers;
+    gd_glDeleteFramebuffers = watch ? watch_glDeleteFramebuffers : p_glDeleteFramebuffers;
+    native_glDeleteProgram = p_glDeleteProgram;
+    gd_glDeleteProgram = watch ? watch_glDeleteProgram : p_glDeleteProgram;
+    native_glDeleteQueries = p_glDeleteQueries;
+    gd_glDeleteQueries = watch ? watch_glDeleteQueries : p_glDeleteQueries;
+    native_glDeleteRenderbuffers = p_glDeleteRenderbuffers;
+    gd_glDeleteRenderbuffers = watch ? watch_glDeleteRenderbuffers : p_glDeleteRenderbuffers;
+    native_glDeleteSamplers = p_glDeleteSamplers;
+    gd_glDeleteSamplers = watch ? watch_glDeleteSamplers : p_glDeleteSamplers;
+    native_glDeleteShader = p_glDeleteShader;
+    gd_glDeleteShader = watch ? watch_glDeleteShader : p_glDeleteShader;
+    native_glDeleteSync = p_glDeleteSync;
+    gd_glDeleteSync = watch ? watch_glDeleteSync : p_glDeleteSync;
+    native_glDeleteTextures = p_glDeleteTextures;
+    gd_glDeleteTextures = watch ? watch_glDeleteTextures : p_glDeleteTextures;
+    native_glDeleteTransformFeedbacks = p_glDeleteTransformFeedbacks;
+    gd_glDeleteTransformFeedbacks = watch ? watch_glDeleteTransformFeedbacks : p_glDeleteTransformFeedbacks;
+    native_glDeleteVertexArrays = p_glDeleteVertexArrays;
+    gd_glDeleteVertexArrays = watch ? watch_glDeleteVertexArrays : p_glDeleteVertexArrays;
+    native_glDepthFunc = p_glDepthFunc;
+    gd_glDepthFunc = watch ? watch_glDepthFunc : p_glDepthFunc;
+    native_glDepthMask = p_glDepthMask;
+    gd_glDepthMask = watch ? watch_glDepthMask : p_glDepthMask;
+    native_glDepthRangef = p_glDepthRangef;
+    gd_glDepthRangef = watch ? watch_glDepthRangef : p_glDepthRangef;
+    native_glDetachShader = p_glDetachShader;
+    gd_glDetachShader = watch ? watch_glDetachShader : p_glDetachShader;
+    native_glDisable = p_glDisable;
+    gd_glDisable = watch ? watch_glDisable : p_glDisable;
+    native_glDisableVertexAttribArray = p_glDisableVertexAttribArray;
+    gd_glDisableVertexAttribArray = watch ? watch_glDisableVertexAttribArray : p_glDisableVertexAttribArray;
+    native_glDisablei = p_glDisablei;
+    gd_glDisablei = watch ? watch_glDisablei : p_glDisablei;
+    native_glDrawArrays = p_glDrawArrays;
+    gd_glDrawArrays = watch ? watch_glDrawArrays : p_glDrawArrays;
+    native_glDrawArraysInstanced = p_glDrawArraysInstanced;
+    gd_glDrawArraysInstanced = watch ? watch_glDrawArraysInstanced : p_glDrawArraysInstanced;
+    native_glDrawBuffers = p_glDrawBuffers;
+    gd_glDrawBuffers = watch ? watch_glDrawBuffers : p_glDrawBuffers;
+    native_glDrawElements = p_glDrawElements;
+    gd_glDrawElements = watch ? watch_glDrawElements : p_glDrawElements;
+    native_glDrawElementsInstanced = p_glDrawElementsInstanced;
+    gd_glDrawElementsInstanced = watch ? watch_glDrawElementsInstanced : p_glDrawElementsInstanced;
+    native_glDrawElementsInstancedBaseVertex = p_glDrawElementsInstancedBaseVertex;
+    gd_glDrawElementsInstancedBaseVertex = watch ? watch_glDrawElementsInstancedBaseVertex : p_glDrawElementsInstancedBaseVertex;
+    native_glEnable = p_glEnable;
+    gd_glEnable = watch ? watch_glEnable : p_glEnable;
+    native_glEnableVertexAttribArray = p_glEnableVertexAttribArray;
+    gd_glEnableVertexAttribArray = watch ? watch_glEnableVertexAttribArray : p_glEnableVertexAttribArray;
+    native_glEnablei = p_glEnablei;
+    gd_glEnablei = watch ? watch_glEnablei : p_glEnablei;
+    native_glEndQuery = p_glEndQuery;
+    gd_glEndQuery = watch ? watch_glEndQuery : p_glEndQuery;
+    native_glEndTransformFeedback = p_glEndTransformFeedback;
+    gd_glEndTransformFeedback = watch ? watch_glEndTransformFeedback : p_glEndTransformFeedback;
+    native_glFenceSync = p_glFenceSync;
+    gd_glFenceSync = watch ? watch_glFenceSync : p_glFenceSync;
+    native_glFinish = p_glFinish;
+    gd_glFinish = watch ? watch_glFinish : p_glFinish;
+    native_glFlush = p_glFlush;
+    gd_glFlush = watch ? watch_glFlush : p_glFlush;
+    native_glFlushMappedBufferRange = p_glFlushMappedBufferRange;
+    gd_glFlushMappedBufferRange = watch ? watch_glFlushMappedBufferRange : p_glFlushMappedBufferRange;
+    native_glFramebufferRenderbuffer = p_glFramebufferRenderbuffer;
+    gd_glFramebufferRenderbuffer = watch ? watch_glFramebufferRenderbuffer : p_glFramebufferRenderbuffer;
+    native_glFramebufferTexture = p_glFramebufferTexture;
+    gd_glFramebufferTexture = watch ? watch_glFramebufferTexture : p_glFramebufferTexture;
+    native_glFramebufferTexture2D = p_glFramebufferTexture2D;
+    gd_glFramebufferTexture2D = watch ? watch_glFramebufferTexture2D : p_glFramebufferTexture2D;
+    native_glFramebufferTextureLayer = p_glFramebufferTextureLayer;
+    gd_glFramebufferTextureLayer = watch ? watch_glFramebufferTextureLayer : p_glFramebufferTextureLayer;
+    native_glFrontFace = p_glFrontFace;
+    gd_glFrontFace = watch ? watch_glFrontFace : p_glFrontFace;
+    native_glGenBuffers = p_glGenBuffers;
+    gd_glGenBuffers = watch ? watch_glGenBuffers : p_glGenBuffers;
+    native_glGenFramebuffers = p_glGenFramebuffers;
+    gd_glGenFramebuffers = watch ? watch_glGenFramebuffers : p_glGenFramebuffers;
+    native_glGenQueries = p_glGenQueries;
+    gd_glGenQueries = watch ? watch_glGenQueries : p_glGenQueries;
+    native_glGenRenderbuffers = p_glGenRenderbuffers;
+    gd_glGenRenderbuffers = watch ? watch_glGenRenderbuffers : p_glGenRenderbuffers;
+    native_glGenSamplers = p_glGenSamplers;
+    gd_glGenSamplers = watch ? watch_glGenSamplers : p_glGenSamplers;
+    native_glGenTextures = p_glGenTextures;
+    gd_glGenTextures = watch ? watch_glGenTextures : p_glGenTextures;
+    native_glGenTransformFeedbacks = p_glGenTransformFeedbacks;
+    gd_glGenTransformFeedbacks = watch ? watch_glGenTransformFeedbacks : p_glGenTransformFeedbacks;
+    native_glGenVertexArrays = p_glGenVertexArrays;
+    gd_glGenVertexArrays = watch ? watch_glGenVertexArrays : p_glGenVertexArrays;
+    native_glGenerateMipmap = p_glGenerateMipmap;
+    gd_glGenerateMipmap = watch ? watch_glGenerateMipmap : p_glGenerateMipmap;
+    native_glGetActiveAttrib = p_glGetActiveAttrib;
+    gd_glGetActiveAttrib = watch ? watch_glGetActiveAttrib : p_glGetActiveAttrib;
+    native_glGetActiveUniform = p_glGetActiveUniform;
+    gd_glGetActiveUniform = watch ? watch_glGetActiveUniform : p_glGetActiveUniform;
+    native_glGetActiveUniformBlockName = p_glGetActiveUniformBlockName;
+    gd_glGetActiveUniformBlockName = watch ? watch_glGetActiveUniformBlockName : p_glGetActiveUniformBlockName;
+    native_glGetActiveUniformBlockiv = p_glGetActiveUniformBlockiv;
+    gd_glGetActiveUniformBlockiv = watch ? watch_glGetActiveUniformBlockiv : p_glGetActiveUniformBlockiv;
+    native_glGetActiveUniformsiv = p_glGetActiveUniformsiv;
+    gd_glGetActiveUniformsiv = watch ? watch_glGetActiveUniformsiv : p_glGetActiveUniformsiv;
+    native_glGetAttachedShaders = p_glGetAttachedShaders;
+    gd_glGetAttachedShaders = watch ? watch_glGetAttachedShaders : p_glGetAttachedShaders;
+    native_glGetAttribLocation = p_glGetAttribLocation;
+    gd_glGetAttribLocation = watch ? watch_glGetAttribLocation : p_glGetAttribLocation;
+    native_glGetBooleani_v = p_glGetBooleani_v;
+    gd_glGetBooleani_v = watch ? watch_glGetBooleani_v : p_glGetBooleani_v;
+    native_glGetBooleanv = p_glGetBooleanv;
+    gd_glGetBooleanv = watch ? watch_glGetBooleanv : p_glGetBooleanv;
+    native_glGetBufferParameteri64v = p_glGetBufferParameteri64v;
+    gd_glGetBufferParameteri64v = watch ? watch_glGetBufferParameteri64v : p_glGetBufferParameteri64v;
+    native_glGetBufferParameteriv = p_glGetBufferParameteriv;
+    gd_glGetBufferParameteriv = watch ? watch_glGetBufferParameteriv : p_glGetBufferParameteriv;
+    native_glGetBufferPointerv = p_glGetBufferPointerv;
+    gd_glGetBufferPointerv = watch ? watch_glGetBufferPointerv : p_glGetBufferPointerv;
+    native_glGetError = p_glGetError;
+    gd_glGetError = watch ? watch_glGetError : p_glGetError;
+    native_glGetFloatv = p_glGetFloatv;
+    gd_glGetFloatv = watch ? watch_glGetFloatv : p_glGetFloatv;
+    native_glGetFragDataLocation = p_glGetFragDataLocation;
+    gd_glGetFragDataLocation = watch ? watch_glGetFragDataLocation : p_glGetFragDataLocation;
+    native_glGetFramebufferAttachmentParameteriv = p_glGetFramebufferAttachmentParameteriv;
+    gd_glGetFramebufferAttachmentParameteriv = watch ? watch_glGetFramebufferAttachmentParameteriv : p_glGetFramebufferAttachmentParameteriv;
+    native_glGetInteger64i_v = p_glGetInteger64i_v;
+    gd_glGetInteger64i_v = watch ? watch_glGetInteger64i_v : p_glGetInteger64i_v;
+    native_glGetInteger64v = p_glGetInteger64v;
+    gd_glGetInteger64v = watch ? watch_glGetInteger64v : p_glGetInteger64v;
+    native_glGetIntegeri_v = p_glGetIntegeri_v;
+    gd_glGetIntegeri_v = watch ? watch_glGetIntegeri_v : p_glGetIntegeri_v;
+    native_glGetIntegerv = p_glGetIntegerv;
+    gd_glGetIntegerv = watch ? watch_glGetIntegerv : p_glGetIntegerv;
+    native_glGetInternalformativ = p_glGetInternalformativ;
+    gd_glGetInternalformativ = watch ? watch_glGetInternalformativ : p_glGetInternalformativ;
+    native_glGetMultisamplefv = p_glGetMultisamplefv;
+    gd_glGetMultisamplefv = watch ? watch_glGetMultisamplefv : p_glGetMultisamplefv;
+    native_glGetProgramInfoLog = p_glGetProgramInfoLog;
+    gd_glGetProgramInfoLog = watch ? watch_glGetProgramInfoLog : p_glGetProgramInfoLog;
+    native_glGetProgramiv = p_glGetProgramiv;
+    gd_glGetProgramiv = watch ? watch_glGetProgramiv : p_glGetProgramiv;
+    native_glGetQueryObjectuiv = p_glGetQueryObjectuiv;
+    gd_glGetQueryObjectuiv = watch ? watch_glGetQueryObjectuiv : p_glGetQueryObjectuiv;
+    native_glGetQueryiv = p_glGetQueryiv;
+    gd_glGetQueryiv = watch ? watch_glGetQueryiv : p_glGetQueryiv;
+    native_glGetRenderbufferParameteriv = p_glGetRenderbufferParameteriv;
+    gd_glGetRenderbufferParameteriv = watch ? watch_glGetRenderbufferParameteriv : p_glGetRenderbufferParameteriv;
+    native_glGetSamplerParameterfv = p_glGetSamplerParameterfv;
+    gd_glGetSamplerParameterfv = watch ? watch_glGetSamplerParameterfv : p_glGetSamplerParameterfv;
+    native_glGetSamplerParameteriv = p_glGetSamplerParameteriv;
+    gd_glGetSamplerParameteriv = watch ? watch_glGetSamplerParameteriv : p_glGetSamplerParameteriv;
+    native_glGetShaderInfoLog = p_glGetShaderInfoLog;
+    gd_glGetShaderInfoLog = watch ? watch_glGetShaderInfoLog : p_glGetShaderInfoLog;
+    native_glGetShaderPrecisionFormat = p_glGetShaderPrecisionFormat;
+    gd_glGetShaderPrecisionFormat = watch ? watch_glGetShaderPrecisionFormat : p_glGetShaderPrecisionFormat;
+    native_glGetShaderiv = p_glGetShaderiv;
+    gd_glGetShaderiv = watch ? watch_glGetShaderiv : p_glGetShaderiv;
+    native_glGetString = p_glGetString;
+    gd_glGetString = watch ? watch_glGetString : p_glGetString;
+    native_glGetStringi = p_glGetStringi;
+    gd_glGetStringi = watch ? watch_glGetStringi : p_glGetStringi;
+    native_glGetSynciv = p_glGetSynciv;
+    gd_glGetSynciv = watch ? watch_glGetSynciv : p_glGetSynciv;
+    native_glGetTexLevelParameteriv = p_glGetTexLevelParameteriv;
+    gd_glGetTexLevelParameteriv = watch ? watch_glGetTexLevelParameteriv : p_glGetTexLevelParameteriv;
+    native_glGetTexParameterIiv = p_glGetTexParameterIiv;
+    gd_glGetTexParameterIiv = watch ? watch_glGetTexParameterIiv : p_glGetTexParameterIiv;
+    native_glGetTexParameterIuiv = p_glGetTexParameterIuiv;
+    gd_glGetTexParameterIuiv = watch ? watch_glGetTexParameterIuiv : p_glGetTexParameterIuiv;
+    native_glGetTexParameterfv = p_glGetTexParameterfv;
+    gd_glGetTexParameterfv = watch ? watch_glGetTexParameterfv : p_glGetTexParameterfv;
+    native_glGetTexParameteriv = p_glGetTexParameteriv;
+    gd_glGetTexParameteriv = watch ? watch_glGetTexParameteriv : p_glGetTexParameteriv;
+    native_glGetTransformFeedbackVarying = p_glGetTransformFeedbackVarying;
+    gd_glGetTransformFeedbackVarying = watch ? watch_glGetTransformFeedbackVarying : p_glGetTransformFeedbackVarying;
+    native_glGetUniformBlockIndex = p_glGetUniformBlockIndex;
+    gd_glGetUniformBlockIndex = watch ? watch_glGetUniformBlockIndex : p_glGetUniformBlockIndex;
+    native_glGetUniformIndices = p_glGetUniformIndices;
+    gd_glGetUniformIndices = watch ? watch_glGetUniformIndices : p_glGetUniformIndices;
+    native_glGetUniformLocation = p_glGetUniformLocation;
+    gd_glGetUniformLocation = watch ? watch_glGetUniformLocation : p_glGetUniformLocation;
+    native_glGetUniformfv = p_glGetUniformfv;
+    gd_glGetUniformfv = watch ? watch_glGetUniformfv : p_glGetUniformfv;
+    native_glGetUniformiv = p_glGetUniformiv;
+    gd_glGetUniformiv = watch ? watch_glGetUniformiv : p_glGetUniformiv;
+    native_glGetUniformuiv = p_glGetUniformuiv;
+    gd_glGetUniformuiv = watch ? watch_glGetUniformuiv : p_glGetUniformuiv;
+    native_glGetVertexAttribIiv = p_glGetVertexAttribIiv;
+    gd_glGetVertexAttribIiv = watch ? watch_glGetVertexAttribIiv : p_glGetVertexAttribIiv;
+    native_glGetVertexAttribIuiv = p_glGetVertexAttribIuiv;
+    gd_glGetVertexAttribIuiv = watch ? watch_glGetVertexAttribIuiv : p_glGetVertexAttribIuiv;
+    native_glGetVertexAttribPointerv = p_glGetVertexAttribPointerv;
+    gd_glGetVertexAttribPointerv = watch ? watch_glGetVertexAttribPointerv : p_glGetVertexAttribPointerv;
+    native_glGetVertexAttribfv = p_glGetVertexAttribfv;
+    gd_glGetVertexAttribfv = watch ? watch_glGetVertexAttribfv : p_glGetVertexAttribfv;
+    native_glGetVertexAttribiv = p_glGetVertexAttribiv;
+    gd_glGetVertexAttribiv = watch ? watch_glGetVertexAttribiv : p_glGetVertexAttribiv;
+    native_glHint = p_glHint;
+    gd_glHint = watch ? watch_glHint : p_glHint;
+    native_glIsBuffer = p_glIsBuffer;
+    gd_glIsBuffer = watch ? watch_glIsBuffer : p_glIsBuffer;
+    native_glIsEnabled = p_glIsEnabled;
+    gd_glIsEnabled = watch ? watch_glIsEnabled : p_glIsEnabled;
+    native_glIsEnabledi = p_glIsEnabledi;
+    gd_glIsEnabledi = watch ? watch_glIsEnabledi : p_glIsEnabledi;
+    native_glIsFramebuffer = p_glIsFramebuffer;
+    gd_glIsFramebuffer = watch ? watch_glIsFramebuffer : p_glIsFramebuffer;
+    native_glIsProgram = p_glIsProgram;
+    gd_glIsProgram = watch ? watch_glIsProgram : p_glIsProgram;
+    native_glIsQuery = p_glIsQuery;
+    gd_glIsQuery = watch ? watch_glIsQuery : p_glIsQuery;
+    native_glIsRenderbuffer = p_glIsRenderbuffer;
+    gd_glIsRenderbuffer = watch ? watch_glIsRenderbuffer : p_glIsRenderbuffer;
+    native_glIsSampler = p_glIsSampler;
+    gd_glIsSampler = watch ? watch_glIsSampler : p_glIsSampler;
+    native_glIsShader = p_glIsShader;
+    gd_glIsShader = watch ? watch_glIsShader : p_glIsShader;
+    native_glIsSync = p_glIsSync;
+    gd_glIsSync = watch ? watch_glIsSync : p_glIsSync;
+    native_glIsTexture = p_glIsTexture;
+    gd_glIsTexture = watch ? watch_glIsTexture : p_glIsTexture;
+    native_glIsTransformFeedback = p_glIsTransformFeedback;
+    gd_glIsTransformFeedback = watch ? watch_glIsTransformFeedback : p_glIsTransformFeedback;
+    native_glIsVertexArray = p_glIsVertexArray;
+    gd_glIsVertexArray = watch ? watch_glIsVertexArray : p_glIsVertexArray;
+    native_glLineWidth = p_glLineWidth;
+    gd_glLineWidth = watch ? watch_glLineWidth : p_glLineWidth;
+    native_glLinkProgram = p_glLinkProgram;
+    gd_glLinkProgram = watch ? watch_glLinkProgram : p_glLinkProgram;
+    native_glMapBufferRange = p_glMapBufferRange;
+    gd_glMapBufferRange = watch ? watch_glMapBufferRange : p_glMapBufferRange;
+    native_glMinSampleShading = p_glMinSampleShading;
+    gd_glMinSampleShading = watch ? watch_glMinSampleShading : p_glMinSampleShading;
+    native_glPauseTransformFeedback = p_glPauseTransformFeedback;
+    gd_glPauseTransformFeedback = watch ? watch_glPauseTransformFeedback : p_glPauseTransformFeedback;
+    native_glPixelStorei = p_glPixelStorei;
+    gd_glPixelStorei = watch ? watch_glPixelStorei : p_glPixelStorei;
+    native_glPolygonOffset = p_glPolygonOffset;
+    gd_glPolygonOffset = watch ? watch_glPolygonOffset : p_glPolygonOffset;
+    native_glReadBuffer = p_glReadBuffer;
+    gd_glReadBuffer = watch ? watch_glReadBuffer : p_glReadBuffer;
+    native_glReadPixels = p_glReadPixels;
+    gd_glReadPixels = watch ? watch_glReadPixels : p_glReadPixels;
+    native_glReleaseShaderCompiler = p_glReleaseShaderCompiler;
+    gd_glReleaseShaderCompiler = watch ? watch_glReleaseShaderCompiler : p_glReleaseShaderCompiler;
+    native_glRenderbufferStorage = p_glRenderbufferStorage;
+    gd_glRenderbufferStorage = watch ? watch_glRenderbufferStorage : p_glRenderbufferStorage;
+    native_glRenderbufferStorageMultisample = p_glRenderbufferStorageMultisample;
+    gd_glRenderbufferStorageMultisample = watch ? watch_glRenderbufferStorageMultisample : p_glRenderbufferStorageMultisample;
+    native_glResumeTransformFeedback = p_glResumeTransformFeedback;
+    gd_glResumeTransformFeedback = watch ? watch_glResumeTransformFeedback : p_glResumeTransformFeedback;
+    native_glSampleCoverage = p_glSampleCoverage;
+    gd_glSampleCoverage = watch ? watch_glSampleCoverage : p_glSampleCoverage;
+    native_glSampleMaski = p_glSampleMaski;
+    gd_glSampleMaski = watch ? watch_glSampleMaski : p_glSampleMaski;
+    native_glSamplerParameterIiv = p_glSamplerParameterIiv;
+    gd_glSamplerParameterIiv = watch ? watch_glSamplerParameterIiv : p_glSamplerParameterIiv;
+    native_glSamplerParameterIuiv = p_glSamplerParameterIuiv;
+    gd_glSamplerParameterIuiv = watch ? watch_glSamplerParameterIuiv : p_glSamplerParameterIuiv;
+    native_glSamplerParameterf = p_glSamplerParameterf;
+    gd_glSamplerParameterf = watch ? watch_glSamplerParameterf : p_glSamplerParameterf;
+    native_glSamplerParameterfv = p_glSamplerParameterfv;
+    gd_glSamplerParameterfv = watch ? watch_glSamplerParameterfv : p_glSamplerParameterfv;
+    native_glSamplerParameteri = p_glSamplerParameteri;
+    gd_glSamplerParameteri = watch ? watch_glSamplerParameteri : p_glSamplerParameteri;
+    native_glSamplerParameteriv = p_glSamplerParameteriv;
+    gd_glSamplerParameteriv = watch ? watch_glSamplerParameteriv : p_glSamplerParameteriv;
+    native_glScissor = p_glScissor;
+    gd_glScissor = watch ? watch_glScissor : p_glScissor;
+    native_glShaderSource = p_glShaderSource;
+    gd_glShaderSource = watch ? watch_glShaderSource : p_glShaderSource;
+    native_glStencilFunc = p_glStencilFunc;
+    gd_glStencilFunc = watch ? watch_glStencilFunc : p_glStencilFunc;
+    native_glStencilFuncSeparate = p_glStencilFuncSeparate;
+    gd_glStencilFuncSeparate = watch ? watch_glStencilFuncSeparate : p_glStencilFuncSeparate;
+    native_glStencilMask = p_glStencilMask;
+    gd_glStencilMask = watch ? watch_glStencilMask : p_glStencilMask;
+    native_glStencilMaskSeparate = p_glStencilMaskSeparate;
+    gd_glStencilMaskSeparate = watch ? watch_glStencilMaskSeparate : p_glStencilMaskSeparate;
+    native_glStencilOp = p_glStencilOp;
+    gd_glStencilOp = watch ? watch_glStencilOp : p_glStencilOp;
+    native_glStencilOpSeparate = p_glStencilOpSeparate;
+    gd_glStencilOpSeparate = watch ? watch_glStencilOpSeparate : p_glStencilOpSeparate;
+    native_glTexBuffer = p_glTexBuffer;
+    gd_glTexBuffer = watch ? watch_glTexBuffer : p_glTexBuffer;
+    native_glTexBufferRange = p_glTexBufferRange;
+    gd_glTexBufferRange = watch ? watch_glTexBufferRange : p_glTexBufferRange;
+    native_glTexImage2D = p_glTexImage2D;
+    gd_glTexImage2D = watch ? watch_glTexImage2D : p_glTexImage2D;
+    native_glTexImage3D = p_glTexImage3D;
+    gd_glTexImage3D = watch ? watch_glTexImage3D : p_glTexImage3D;
+    native_glTexParameterIiv = p_glTexParameterIiv;
+    gd_glTexParameterIiv = watch ? watch_glTexParameterIiv : p_glTexParameterIiv;
+    native_glTexParameterIuiv = p_glTexParameterIuiv;
+    gd_glTexParameterIuiv = watch ? watch_glTexParameterIuiv : p_glTexParameterIuiv;
+    native_glTexParameterf = p_glTexParameterf;
+    gd_glTexParameterf = watch ? watch_glTexParameterf : p_glTexParameterf;
+    native_glTexParameterfv = p_glTexParameterfv;
+    gd_glTexParameterfv = watch ? watch_glTexParameterfv : p_glTexParameterfv;
+    native_glTexParameteri = p_glTexParameteri;
+    gd_glTexParameteri = watch ? watch_glTexParameteri : p_glTexParameteri;
+    native_glTexStorage2D = p_glTexStorage2D;
+    gd_glTexStorage2D = watch ? watch_glTexStorage2D : p_glTexStorage2D;
+    native_glTexStorage2DMultisample = p_glTexStorage2DMultisample;
+    gd_glTexStorage2DMultisample = watch ? watch_glTexStorage2DMultisample : p_glTexStorage2DMultisample;
+    native_glTexStorage3D = p_glTexStorage3D;
+    gd_glTexStorage3D = watch ? watch_glTexStorage3D : p_glTexStorage3D;
+    native_glTexStorage3DMultisample = p_glTexStorage3DMultisample;
+    gd_glTexStorage3DMultisample = watch ? watch_glTexStorage3DMultisample : p_glTexStorage3DMultisample;
+    native_glTexSubImage2D = p_glTexSubImage2D;
+    gd_glTexSubImage2D = watch ? watch_glTexSubImage2D : p_glTexSubImage2D;
+    native_glTexSubImage3D = p_glTexSubImage3D;
+    gd_glTexSubImage3D = watch ? watch_glTexSubImage3D : p_glTexSubImage3D;
+    native_glTransformFeedbackVaryings = p_glTransformFeedbackVaryings;
+    gd_glTransformFeedbackVaryings = watch ? watch_glTransformFeedbackVaryings : p_glTransformFeedbackVaryings;
+    native_glUniform1f = p_glUniform1f;
+    gd_glUniform1f = watch ? watch_glUniform1f : p_glUniform1f;
+    native_glUniform1fv = p_glUniform1fv;
+    gd_glUniform1fv = watch ? watch_glUniform1fv : p_glUniform1fv;
+    native_glUniform1i = p_glUniform1i;
+    gd_glUniform1i = watch ? watch_glUniform1i : p_glUniform1i;
+    native_glUniform1iv = p_glUniform1iv;
+    gd_glUniform1iv = watch ? watch_glUniform1iv : p_glUniform1iv;
+    native_glUniform1ui = p_glUniform1ui;
+    gd_glUniform1ui = watch ? watch_glUniform1ui : p_glUniform1ui;
+    native_glUniform1uiv = p_glUniform1uiv;
+    gd_glUniform1uiv = watch ? watch_glUniform1uiv : p_glUniform1uiv;
+    native_glUniform2f = p_glUniform2f;
+    gd_glUniform2f = watch ? watch_glUniform2f : p_glUniform2f;
+    native_glUniform2fv = p_glUniform2fv;
+    gd_glUniform2fv = watch ? watch_glUniform2fv : p_glUniform2fv;
+    native_glUniform2i = p_glUniform2i;
+    gd_glUniform2i = watch ? watch_glUniform2i : p_glUniform2i;
+    native_glUniform2iv = p_glUniform2iv;
+    gd_glUniform2iv = watch ? watch_glUniform2iv : p_glUniform2iv;
+    native_glUniform2ui = p_glUniform2ui;
+    gd_glUniform2ui = watch ? watch_glUniform2ui : p_glUniform2ui;
+    native_glUniform2uiv = p_glUniform2uiv;
+    gd_glUniform2uiv = watch ? watch_glUniform2uiv : p_glUniform2uiv;
+    native_glUniform3f = p_glUniform3f;
+    gd_glUniform3f = watch ? watch_glUniform3f : p_glUniform3f;
+    native_glUniform3fv = p_glUniform3fv;
+    gd_glUniform3fv = watch ? watch_glUniform3fv : p_glUniform3fv;
+    native_glUniform3i = p_glUniform3i;
+    gd_glUniform3i = watch ? watch_glUniform3i : p_glUniform3i;
+    native_glUniform3iv = p_glUniform3iv;
+    gd_glUniform3iv = watch ? watch_glUniform3iv : p_glUniform3iv;
+    native_glUniform3ui = p_glUniform3ui;
+    gd_glUniform3ui = watch ? watch_glUniform3ui : p_glUniform3ui;
+    native_glUniform3uiv = p_glUniform3uiv;
+    gd_glUniform3uiv = watch ? watch_glUniform3uiv : p_glUniform3uiv;
+    native_glUniform4f = p_glUniform4f;
+    gd_glUniform4f = watch ? watch_glUniform4f : p_glUniform4f;
+    native_glUniform4fv = p_glUniform4fv;
+    gd_glUniform4fv = watch ? watch_glUniform4fv : p_glUniform4fv;
+    native_glUniform4i = p_glUniform4i;
+    gd_glUniform4i = watch ? watch_glUniform4i : p_glUniform4i;
+    native_glUniform4iv = p_glUniform4iv;
+    gd_glUniform4iv = watch ? watch_glUniform4iv : p_glUniform4iv;
+    native_glUniform4ui = p_glUniform4ui;
+    gd_glUniform4ui = watch ? watch_glUniform4ui : p_glUniform4ui;
+    native_glUniform4uiv = p_glUniform4uiv;
+    gd_glUniform4uiv = watch ? watch_glUniform4uiv : p_glUniform4uiv;
+    native_glUniformBlockBinding = p_glUniformBlockBinding;
+    gd_glUniformBlockBinding = watch ? watch_glUniformBlockBinding : p_glUniformBlockBinding;
+    native_glUniformMatrix2fv = p_glUniformMatrix2fv;
+    gd_glUniformMatrix2fv = watch ? watch_glUniformMatrix2fv : p_glUniformMatrix2fv;
+    native_glUniformMatrix2x3fv = p_glUniformMatrix2x3fv;
+    gd_glUniformMatrix2x3fv = watch ? watch_glUniformMatrix2x3fv : p_glUniformMatrix2x3fv;
+    native_glUniformMatrix2x4fv = p_glUniformMatrix2x4fv;
+    gd_glUniformMatrix2x4fv = watch ? watch_glUniformMatrix2x4fv : p_glUniformMatrix2x4fv;
+    native_glUniformMatrix3fv = p_glUniformMatrix3fv;
+    gd_glUniformMatrix3fv = watch ? watch_glUniformMatrix3fv : p_glUniformMatrix3fv;
+    native_glUniformMatrix3x2fv = p_glUniformMatrix3x2fv;
+    gd_glUniformMatrix3x2fv = watch ? watch_glUniformMatrix3x2fv : p_glUniformMatrix3x2fv;
+    native_glUniformMatrix3x4fv = p_glUniformMatrix3x4fv;
+    gd_glUniformMatrix3x4fv = watch ? watch_glUniformMatrix3x4fv : p_glUniformMatrix3x4fv;
+    native_glUniformMatrix4fv = p_glUniformMatrix4fv;
+    gd_glUniformMatrix4fv = watch ? watch_glUniformMatrix4fv : p_glUniformMatrix4fv;
+    native_glUniformMatrix4x2fv = p_glUniformMatrix4x2fv;
+    gd_glUniformMatrix4x2fv = watch ? watch_glUniformMatrix4x2fv : p_glUniformMatrix4x2fv;
+    native_glUniformMatrix4x3fv = p_glUniformMatrix4x3fv;
+    gd_glUniformMatrix4x3fv = watch ? watch_glUniformMatrix4x3fv : p_glUniformMatrix4x3fv;
+    native_glUnmapBuffer = p_glUnmapBuffer;
+    gd_glUnmapBuffer = watch ? watch_glUnmapBuffer : p_glUnmapBuffer;
+    native_glUseProgram = p_glUseProgram;
+    gd_glUseProgram = watch ? watch_glUseProgram : p_glUseProgram;
+    native_glValidateProgram = p_glValidateProgram;
+    gd_glValidateProgram = watch ? watch_glValidateProgram : p_glValidateProgram;
+    native_glVertexAttrib3fv = p_glVertexAttrib3fv;
+    gd_glVertexAttrib3fv = watch ? watch_glVertexAttrib3fv : p_glVertexAttrib3fv;
+    native_glVertexAttrib4f = p_glVertexAttrib4f;
+    gd_glVertexAttrib4f = watch ? watch_glVertexAttrib4f : p_glVertexAttrib4f;
+    native_glVertexAttrib4fv = p_glVertexAttrib4fv;
+    gd_glVertexAttrib4fv = watch ? watch_glVertexAttrib4fv : p_glVertexAttrib4fv;
+    native_glVertexAttribDivisor = p_glVertexAttribDivisor;
+    gd_glVertexAttribDivisor = watch ? watch_glVertexAttribDivisor : p_glVertexAttribDivisor;
+    native_glVertexAttribI4iv = p_glVertexAttribI4iv;
+    gd_glVertexAttribI4iv = watch ? watch_glVertexAttribI4iv : p_glVertexAttribI4iv;
+    native_glVertexAttribI4uiv = p_glVertexAttribI4uiv;
+    gd_glVertexAttribI4uiv = watch ? watch_glVertexAttribI4uiv : p_glVertexAttribI4uiv;
+    native_glVertexAttribIPointer = p_glVertexAttribIPointer;
+    gd_glVertexAttribIPointer = watch ? watch_glVertexAttribIPointer : p_glVertexAttribIPointer;
+    native_glVertexAttribPointer = p_glVertexAttribPointer;
+    gd_glVertexAttribPointer = watch ? watch_glVertexAttribPointer : p_glVertexAttribPointer;
+    native_glViewport = p_glViewport;
+    gd_glViewport = watch ? watch_glViewport : p_glViewport;
+    native_glWaitSync = p_glWaitSync;
+    gd_glWaitSync = watch ? watch_glWaitSync : p_glWaitSync;
     loaded = 1;
     pthread_mutex_unlock(&dispatch_mutex);
     return 1;
