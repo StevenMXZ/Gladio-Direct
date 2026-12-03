@@ -6,5 +6,6 @@
 #define API(ret,name,args) GD_PUBLIC ret api_##name args __asm__(#name); GD_PUBLIC ret api_##name args
 int gd_api_ready(void);
 int gd_api_state_change(void);
-void gd_api_error(GLenum error);
+void gd_api_error_at(GLenum error, const char* operation);
+#define gd_api_error(error) gd_api_error_at(error, __func__)
 #endif

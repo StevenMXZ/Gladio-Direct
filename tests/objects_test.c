@@ -22,6 +22,41 @@ int main(int argc,char** argv){
     void (*get_buffer)(GLenum,GLintptr,GLsizeiptr,void*)=dlsym(gl,"glGetBufferSubData");
     void (*get_tex)(GLenum,GLint,GLenum,GLenum,void*)=dlsym(gl,"glGetTexImage");
     GDContext* ctx=gd_context_create(32,32,NULL);assert(ctx&&gd_context_make_current(ctx));viewport(0,0,32,32);
+    /* Desktop texture enable queries must not escape to GLES. */
+    LOAD(PFNGLGETINTEGERVPROC,get_integer,"glGetIntegerv");
+    LOAD(PFNGLGETBOOLEANVPROC,get_boolean,"glGetBooleanv");
+    LOAD(PFNGLGETFLOATVPROC,get_float,"glGetFloatv");
+    for (int enabled=0; enabled<2; ++enabled) {
+        if(enabled)enable(GL_TEXTURE_2D);else disable(GL_TEXTURE_2D);
+        GLint iv=-1;GLboolean bv=99;GLfloat fv=-1;
+        get_integer(GL_TEXTURE_2D,&iv);get_boolean(GL_TEXTURE_2D,&bv);get_float(GL_TEXTURE_2D,&fv);
+        assert(iv==enabled&&bv==enabled&&fv==enabled&&!error());
+    }
+    disable(GL_TEXTURE_2D);
+    GLuint cubeProbe;gen_texture(1,&cubeProbe);bind_texture(GL_TEXTURE_CUBE_MAP,cubeProbe);
+    /* Numeric RGB is legal desktop GL and triggers the alpha swizzle. */
+    const unsigned char cubePixel[4]={255,0,0,255};
+    for(int face=0;face<6;face++) {
+        image(GL_TEXTURE_CUBE_MAP_POSITIVE_X+face,0,3,1,1,0,GL_RGB,GL_UNSIGNED_BYTE,cubePixel);
+        assert(!error());
+    }
+    delete_textures(1,&cubeProbe);
+    void (*gen_arb)(GLsizei,GLuint*)=dlsym(gl,"glGenProgramsARB");
+    void (*bind_arb)(GLenum,GLuint)=dlsym(gl,"glBindProgramARB");
+    void (*source_arb)(GLenum,GLenum,GLsizei,const void*)=dlsym(gl,"glProgramStringARB");
+    void (*delete_arb)(GLsizei,const GLuint*)=dlsym(gl,"glDeleteProgramsARB");
+    assert(gen_arb&&bind_arb&&source_arb&&delete_arb);
+    GLuint assembly[2];gen_arb(2,assembly);
+    const char vp[]="!!ARBvp1.0\nMOV result.position, vertex.position;\nEND\n";
+    const char fp[]="!!ARBfp1.0\nMOV result.color, {1.0, 0.0, 0.0, 1.0};\nEND\n";
+    bind_arb(0x8620,assembly[0]);source_arb(0x8620,0x8875,sizeof(vp)-1,vp);
+    bind_arb(0x8804,assembly[1]);source_arb(0x8804,0x8875,sizeof(fp)-1,fp);
+    enable(0x8620);enable(0x8804);
+    const GLfloat arbVertices[]={-1,-1,1,-1,0,1};
+    enable_client(0x8074);vertex_pointer(2,GL_FLOAT,0,arbVertices);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);assert(!error());
+    disable(0x8620);disable(0x8804);disable_client(0x8074);
+    bind_arb(0x8620,0);bind_arb(0x8804,0);delete_arb(2,assembly);
     /* WineD3D's PBO check uses BGRA packed 8888 reversed for both upload
        and readback. Compare every component, including non-opaque alpha. */
     GLuint probeTexture, probePbo;

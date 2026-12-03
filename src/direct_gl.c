@@ -251,6 +251,9 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
     if (!state_change()) return;
     if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q){*params=!!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));return;}
     switch (pname) {
+        case GL_TEXTURE_1D: case GL_TEXTURE_2D: case GL_TEXTURE_3D:
+        case GL_TEXTURE_CUBE_MAP: case GL_TEXTURE_RECTANGLE:
+            *params = !!(currentRenderer->state.enabledTextures[currentRenderer->clientState.activeTexture] & getTexTargetFlag(pname)); return;
         case 0x0b32:*params=64;return; /* MAX_LIST_NESTING */
         case 0x0b33:*params=currentRenderer->listBase;return;
         case GL_SHADER_COMPILER:*params=GL_TRUE;return;
@@ -307,6 +310,9 @@ API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
     if(!state_change())return;
     if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q){*params=!!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));return;}
     switch(pname){
+    case GL_TEXTURE_1D: case GL_TEXTURE_2D: case GL_TEXTURE_3D:
+    case GL_TEXTURE_CUBE_MAP: case GL_TEXTURE_RECTANGLE:
+        *params = !!(currentRenderer->state.enabledTextures[currentRenderer->clientState.activeTexture] & getTexTargetFlag(pname)); return;
     case 0x0b32:*params=64;return; /* MAX_LIST_NESTING */
         case 0x0b33:*params=currentRenderer->listBase;return;
         case GL_SHADER_COMPILER:*params=GL_TRUE;return;
@@ -331,6 +337,9 @@ API(void, glGetFloatv, (GLenum pname, GLfloat* params)) {
     if (!state_change()) return;
     if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q){*params=!!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));return;}
     switch (pname) {
+        case GL_TEXTURE_1D: case GL_TEXTURE_2D: case GL_TEXTURE_3D:
+        case GL_TEXTURE_CUBE_MAP: case GL_TEXTURE_RECTANGLE:
+            *params = !!(currentRenderer->state.enabledTextures[currentRenderer->clientState.activeTexture] & getTexTargetFlag(pname)); return;
         case GL_CLAMP_READ_COLOR:*params=(GLfloat)currentRenderer->state.clampReadColor;return;
         case GL_FOG_COORDINATE_SOURCE:*params=(GLfloat)currentRenderer->state.fogCoordSource;return;
         case 0x0b32:*params=64;return; /* MAX_LIST_NESTING */
@@ -351,7 +360,14 @@ API(void, glGetFloatv, (GLenum pname, GLfloat* params)) {
 }
 int gd_api_ready(void){return ready();}
 int gd_api_state_change(void){return state_change();}
-void gd_api_error(GLenum error){set_error(error);}
+void gd_api_error_at(GLenum error, const char* operation) {
+    if (currentRenderer && !currentRenderer->apiError && currentRenderer->profile.enabled &&
+        currentRenderer->errorOriginMessages < 16) {
+        currentRenderer->errorOriginMessages++;
+        println("GladioSavedError operation=%s code=0x%04x", operation, error);
+    }
+    set_error(error);
+}
 
 API(const GLubyte*,glGetStringi,(GLenum name,GLuint index)){
     if(!state_change())return NULL;

@@ -213,3 +213,11 @@ API(void, glClampColor, (GLenum target, GLenum clamp)) {
     }
     currentRenderer->state.clampReadColor = clamp;
 }
+
+/* Some desktop loaders request ARB-suffixed timer-query entry points. */
+API(void, glGetQueryObjecti64vARB, (GLuint id, GLenum pname, GLint64* params)) {
+    api_glGetQueryObjecti64v(id, pname, params);
+}
+API(void, glGetQueryObjectui64vARB, (GLuint id, GLenum pname, GLuint64* params)) {
+    api_glGetQueryObjectui64v(id, pname, params);
+}

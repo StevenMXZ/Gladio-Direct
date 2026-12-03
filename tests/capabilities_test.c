@@ -212,6 +212,7 @@ int main(int argc, char** argv) {
         fprintf(stderr, "Testing native timer query\n");
         LOAD(QueryCounter, counter, "glQueryCounter");
         LOAD(GetQueryObject64, query64, "glGetQueryObjectui64vEXT");
+        LOAD(GetQueryObject64, query64_arb, "glGetQueryObjectui64vARB");
         query_info(GL_TIMESTAMP_DESKTOP, GL_QUERY_COUNTER_BITS_DESKTOP, &value);
         if (value > 0) {
             GLuint queries[2];
@@ -221,6 +222,9 @@ int main(int argc, char** argv) {
             GLuint64 start, finish;
             query64(queries[0], GL_QUERY_RESULT, &start);
             query64(queries[1], GL_QUERY_RESULT, &finish);
+            GLuint64 alias_result;
+            query64_arb(queries[1], GL_QUERY_RESULT, &alias_result);
+            assert(alias_result == finish);
             assert(finish >= start);
             delete_queries(2, queries);
         }

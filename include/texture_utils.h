@@ -192,6 +192,9 @@ static inline bool isCompressedFormat(GLenum format) {
 }
 
 static inline void convertTexImageFormat(uint32_t target, int* internalformat, uint32_t* format, uint32_t* type, void** imageData, int imageSize) {
+    /* Image uploads accept a cube face; texture parameters address the object. */
+    if (target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X && target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)
+        target = GL_TEXTURE_CUBE_MAP;
     int none = GL_NONE;
     if (!internalformat) internalformat = &none;
 

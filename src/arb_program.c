@@ -665,6 +665,7 @@ static void convertASMSource(GLenum type, ASMSource* asmSource, ArrayBuffer* sha
     ArrayBuffer_putString(shaderCode, "void main() {\n");
 
     iterateASMCodeLines(&instructionMap, asmSource, shaderCode);
+    ArrayMap_free(&instructionMap, false, false);
 
     if (type == GL_FRAGMENT_PROGRAM_ARB) {
         ArrayBuffer_putString(shaderCode, "applyAlphaTest(gd_FragColor.a);\n");

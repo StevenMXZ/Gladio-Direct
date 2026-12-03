@@ -42,6 +42,10 @@ int main(int argc,char** argv){
     void* gl=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);assert(gl);
     FN(PFNGLCLEARCOLORPROC,color,"glClearColor");FN(PFNGLCLEARPROC,clear,"glClear");
     FN(PFNGLREADPIXELSPROC,read,"glReadPixels");FN(PFNGLGETERRORPROC,error,"glGetError");FN(PFNGLGETINTEGERVPROC,get,"glGetIntegerv");FN(PFNGLFLUSHPROC,flush,"glFlush");
+    void (*draw_buffer)(GLenum)=dlsym(gl,"glDrawBuffer");assert(draw_buffer);
+    draw_buffer(0x0405);assert(!error()); /* BACK on translated default FBO */
+    draw_buffer(0x0404);assert(!error()); /* FRONT may migrate the target */
+    draw_buffer(0x0405);assert(!error());
     color(0,0,0,.25f);clear(GL_COLOR_BUFFER_BIT);
     unsigned char rgba_alpha[4];read(16,16,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba_alpha);
     assert(rgba_alpha[3]>=63&&rgba_alpha[3]<=65);assert(!error());

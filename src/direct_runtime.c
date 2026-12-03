@@ -434,6 +434,11 @@ static void GL_APIENTRY driver_error(GLenum source, GLenum type, GLuint id, GLen
     GLRenderer* renderer = (GLRenderer*)user;
     if (type != GL_DEBUG_TYPE_ERROR || renderer->driverErrorMessages >= 16)
         return;
+    unsigned size = message ? (unsigned)MIN(MAX(length, 0), 768) : 0;
+    uint32_t hash = fnv1aHash32(message ? message : "", size);
+    for (unsigned i=0; i<renderer->driverErrorMessages; i++)
+        if (renderer->driverErrorHashes[i] == hash) return;
+    renderer->driverErrorHashes[renderer->driverErrorMessages] = hash;
     renderer->driverErrorMessages++;
     println("GladioDriverError source=0x%04x type=0x%04x id=%u severity=0x%04x message=%.*s",
             source, type, id, severity, (int)MIN(MAX(length, 0), 768), message ? message : "");
