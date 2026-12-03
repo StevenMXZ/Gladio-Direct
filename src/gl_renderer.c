@@ -525,7 +525,11 @@ static ShaderMaterial *setCurrentMaterial(GLRenderer *renderer, MaterialOptions 
             (!options->vertexProgram && !options->fragmentProgram && options->transformVertex)
                 ? texture_variant(renderer, i)
                 : 1;
-    ShaderMaterial *material = renderer->lastMaterial;
+    /* ARB objects can be deleted and their addresses reused with new IDs.
+       Keep their original ID-based map lookup; only fixed-function materials
+       have the context lifetime required by this last-key shortcut. */
+    bool fixed = !options->vertexProgram && !options->fragmentProgram;
+    ShaderMaterial *material = fixed ? renderer->lastMaterial : NULL;
     if (!material || !ShaderMaterial_matches(material, options)) {
         uint32_t hash = generateMaterialHash(options);
         material = SparseArray_get(&renderer->materialMap, hash);
@@ -540,7 +544,7 @@ static ShaderMaterial *setCurrentMaterial(GLRenderer *renderer, MaterialOptions 
             }
             SparseArray_put(&renderer->materialMap, hash, material);
         }
-        renderer->lastMaterial = material;
+        if (fixed) renderer->lastMaterial = material;
     }
 
     GLRenderer_bindProgram(renderer, material->program);
