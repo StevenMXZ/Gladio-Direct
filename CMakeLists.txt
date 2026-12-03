@@ -48,7 +48,7 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
     if(GLADIO_GPU_TESTS)
         # The host wire fixture carries AHB descriptions, never Android handles.
         target_compile_definitions(GL PRIVATE GLADIO_HOST_X11_TEST=1)
-        foreach(pair "provoking;desktop_provoking_vertex" "lists;desktop_display_lists" "legacy;legacy_lightmaps" "shader;direct_shaders" "runtime;direct_runtime" "objects;direct_objects" "shared;shared_lifetime" "capabilities;direct_capabilities")
+        foreach(pair "godot;godot_storage_bootstrap" "provoking;desktop_provoking_vertex" "lists;desktop_display_lists" "legacy;legacy_lightmaps" "shader;direct_shaders" "runtime;direct_runtime" "objects;direct_objects" "shared;shared_lifetime" "capabilities;direct_capabilities")
             list(GET pair 0 source)
             list(GET pair 1 name)
             add_executable(${source}_test tests/${source}_test.c)
@@ -58,6 +58,9 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
             add_test(NAME ${name} COMMAND ${source}_test $<TARGET_FILE:GL>)
             set_tests_properties(${name} PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
         endforeach()
+        add_test(NAME godot_storage_diagnostics COMMAND godot_test $<TARGET_FILE:GL>)
+        set_tests_properties(godot_storage_diagnostics PROPERTIES ENVIRONMENT
+            "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_PROFILE=1")
         add_test(NAME legacy_stream_batched COMMAND legacy_test $<TARGET_FILE:GL>)
         set_tests_properties(legacy_stream_batched PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_BATCH_SMALL=1")

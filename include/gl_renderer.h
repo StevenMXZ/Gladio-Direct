@@ -212,6 +212,7 @@ typedef struct GLRenderer {
     GLuint conditionalQuery;
 
     GDRenderProfile profile;
+    unsigned driverErrorMessages, apiErrorMessages;
     size_t streamCapacity[VERTEX_ATTRIB_COUNT+1], streamOffset[VERTEX_ATTRIB_COUNT+1];
     bool streamDisabled, batchSmallUploads, programApplied;
     bool persistentStreams;

@@ -182,6 +182,9 @@ Set `GLADIO_PROFILE=1` to log producer FPS and average CPU swap, export-slot
 reuse wait and image preparation times every two seconds. These metrics describe
 the producing application and exclude physical display latency. The Gladio
 window publishes runtime engine/GPU properties consumed by X++'s existing HUD.
+Profiling also enables bounded native error messages on hosts with `GL_KHR_debug`.
+These preserve the application's GL errors and do not poll after each draw;
+see [Cruelty Squad startup diagnostics](docs/cruelty-squad-startup.md).
 The translator supplies ES precision for integer volume and cube samplers and
 casts textureLod's LOD argument for desktop GLSL compatibility. A typed numeric
 pass adds ES casts to modern GLSL arithmetic, comparisons, assignments and

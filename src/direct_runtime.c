@@ -427,9 +427,21 @@ cleanup:
     glDeleteBuffers(1,&pbo);
     return ok&&error==GL_NO_ERROR;
 }
+/* Synchronous delivery keeps the context-owned counter valid through teardown.
+   Never call GL here: the application's pending error must remain observable. */
+static void GL_APIENTRY driver_error(GLenum source, GLenum type, GLuint id, GLenum severity,
+                                    GLsizei length, const GLchar* message, const void* user) {
+    GLRenderer* renderer = (GLRenderer*)user;
+    if (type != GL_DEBUG_TYPE_ERROR || renderer->driverErrorMessages >= 16)
+        return;
+    renderer->driverErrorMessages++;
+    println("GladioDriverError source=0x%04x type=0x%04x id=%u severity=0x%04x message=%.*s",
+            source, type, id, severity, (int)MIN(MAX(length, 0), 768), message ? message : "");
+}
 static void detect_host_capabilities(GLRenderer* renderer) {
     GLint count = 0;
     bool disjointTimerQuery = false;
+    bool debugOutput = false;
     GDHostExtensions* host = &renderer->host;
     glGetIntegerv(GL_NUM_EXTENSIONS, &count);
     for (GLint i = 0; i < count; i++) {
@@ -459,6 +471,8 @@ static void detect_host_capabilities(GLRenderer* renderer) {
             host->textureBorderClamp = true;
         else if (strcmp(name, "GL_EXT_disjoint_timer_query") == 0)
             disjointTimerQuery = true;
+        else if (strcmp(name, "GL_KHR_debug") == 0)
+            debugOutput = true;
     }
     if (disjointTimerQuery) {
 #define LOAD_TIMER(member, type, name) host->member = (type)resolve_gles(name, NULL)
@@ -483,6 +497,21 @@ static void detect_host_capabilities(GLRenderer* renderer) {
         rgbaBgraUploadVerified=probe_rgba_bgra_upload(renderer);
     renderer->nativeBGRAUpload=renderer->hostBGRA&&rgbaBgraUploadVerified;
     if(renderer->profile.enabled)println("GladioBGRA rgba_storage_native_upload=%d",renderer->nativeBGRAUpload);
+    /* Profiling only: no new error polling or validation cost in normal play.
+       Do not advertise a desktop debug extension merely for this private hook. */
+    bool diagnosticsEnabled = false;
+    if (renderer->profile.enabled && debugOutput) {
+        PFNGLDEBUGMESSAGECALLBACKKHRPROC callback =
+            (PFNGLDEBUGMESSAGECALLBACKKHRPROC)resolve_gles("glDebugMessageCallbackKHR", NULL);
+        if (callback) {
+            callback(driver_error, renderer);
+            glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+            glEnable(GL_DEBUG_OUTPUT);
+            diagnosticsEnabled = true;
+        }
+    }
+    if (renderer->profile.enabled)
+        println("GladioDriverDiagnostics enabled=%d limit=16", diagnosticsEnabled);
     const char* software = getenv("GLADIO_EMULATE_BCN");
     if (software && strcmp(software, "1") == 0)
         return;

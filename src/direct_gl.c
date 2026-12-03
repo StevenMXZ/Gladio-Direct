@@ -19,7 +19,12 @@ static int state_change(void) {
 API(GLenum, glGetError, (void)) {
     GLenum e = currentRenderer ? currentRenderer->apiError : GL_NO_ERROR;
     if (currentRenderer) currentRenderer->apiError = GL_NO_ERROR;
-    return e ? e : ready() ? glGetError() : GL_NO_ERROR;
+    GLenum result = e ? e : ready() ? glGetError() : GL_NO_ERROR;
+    if (result && currentRenderer && currentRenderer->apiErrorMessages < 16) {
+        currentRenderer->apiErrorMessages++;
+        println("GladioApiError code=0x%04x source=%s", result, e ? "saved" : "driver");
+    }
+    return result;
 }
 API(const GLubyte*, glGetString, (GLenum name)) {
     if (!ready()) return NULL;
