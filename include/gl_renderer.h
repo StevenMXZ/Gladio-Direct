@@ -229,6 +229,8 @@ typedef struct GLRenderer {
 
     GLLight lights[MAX_LIGHTS];
     SparseArray materialMap;
+    ShaderMaterial* lastMaterial;
+    uint32_t capabilitiesKnown, capabilitiesEnabled;
     ArrayDeque meshes;
     Mesh* activeMesh;
 

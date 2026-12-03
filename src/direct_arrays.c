@@ -487,7 +487,7 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
     if(uses_legacy_vertex()){
         if(instances==1&&!basevertex&&GLRenderer_drawLegacyFast(currentRenderer,mode,first,count,type,indices,rangeStart,rangeEnd)){
             gd_profile_end(&currentRenderer->profile,GD_FAST,profile,0);
-            GLRenderer_profileError(currentRenderer,"legacy-fast");return;
+            return;
         }
         if(currentRenderer->profile.enabled&&(instances!=1||basevertex))++currentRenderer->profile.reject[GD_INSTANCE];
         for(int i=0;i<instances;i++){
@@ -497,7 +497,7 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
             }
         }
         gd_profile_end(&currentRenderer->profile,GD_FALLBACK,profile,0);
-        GLRenderer_profileError(currentRenderer,"legacy-fallback");return;
+        return;
     }
     if(!currentRenderer->clientState.program&&!ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB))return;
     /* Share packed interleaved uploads and native attribute-state caching with
@@ -506,7 +506,7 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
        currentRenderer->clientState.program->genericFast&&
        GLRenderer_drawLegacyFast(currentRenderer,mode,first,count,type,indices,rangeStart,rangeEnd)) {
         gd_profile_end(&currentRenderer->profile,GD_MODERN,profile,0);
-        GLRenderer_profileError(currentRenderer,"generic-packed");return;
+        return;
     }
     bool client_generic=false;
     for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++){GLVertexAttrib* a=attribute(GENERIC_VERTEX_ARRAY_INDEX+i);if(a->state&&!a->boundArrayBuffer)client_generic=true;}
@@ -535,7 +535,6 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
     else glDrawArraysInstanced(mode,first,count,instances);
     if(temporary)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
     gd_profile_end(&currentRenderer->profile,GD_MODERN,profile,0);
-    GLRenderer_profileError(currentRenderer,"modern-draw");
 }
 static void draw(GLenum mode,int first,int count,GLenum type,const void* indices,int instances,int basevertex){
     draw_internal(mode,first,count,type,indices,instances,basevertex,true,0,UINT32_MAX);

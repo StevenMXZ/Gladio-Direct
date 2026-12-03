@@ -56,10 +56,10 @@ API(void, glPixelStorei, (GLenum pname, GLint param)) { if (state_change()) glPi
 API(void, glFinish, (void)) {
     if(!state_change())return;
     uint64_t start=gd_profile_start(&currentRenderer->profile);
-    if(!gd_glx_flush_front(true))glFinish();
+    if(!gd_glx_flush_front(true)){glFinish();GLRenderer_profileError(currentRenderer,"finish");}
     gd_profile_end(&currentRenderer->profile,GD_FINISH,start,0);
 }
-API(void, glFlush, (void)) { if(state_change()&&!gd_glx_flush_front(false))glFlush(); }
+API(void, glFlush, (void)) { if(state_change()&&!gd_glx_flush_front(false)){glFlush();GLRenderer_profileError(currentRenderer,"flush");} }
 API(void, glEnable, (GLenum cap)) {
     if(gd_list_record(GD_LIST_glEnable,(double[]){cap},1))return;
 

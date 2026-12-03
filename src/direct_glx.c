@@ -413,6 +413,7 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
     uint64_t stages[SWAP_STAGES]={0};
     uint64_t stage_start=swap_start;
     GLRenderer_drawImmediate(currentRenderer);
+    GLRenderer_profileError(currentRenderer, "before-present");
     if (p->pbuffer) {
         if (!finish)
             glFlush();

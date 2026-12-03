@@ -138,7 +138,7 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
         const char* upload = "append";
         if (renderer->streamDisabled)
             upload = renderer->batchSmallUploads ? "batched-small+payload-orphan" : "payload-orphan";
-        println("GladioContext path=stream-v7 upload=%s gles=%s gpu=%s", upload,
+        println("GladioContext path=stream-v8 upload=%s gles=%s gpu=%s", upload,
                 glGetString(GL_VERSION), glGetString(GL_RENDERER));
     }
 
@@ -313,7 +313,9 @@ void GLRenderer_bindProgram(GLRenderer *r, GLuint program) {
 void GLRenderer_profileError(GLRenderer *r, const char *stage) {
     if (!r->profile.enabled || r->apiError)
         return;
+    uint64_t start = gd_profile_start(&r->profile);
     GLenum error = glGetError();
+    gd_profile_end(&r->profile, GD_DIAGNOSTIC, start, 0);
     if (error) {
         if (!r->apiError)
             r->apiError = error;
@@ -325,7 +327,7 @@ void GLRenderer_profileReport(GLRenderer *r) {
     GDRenderProfile *p = &r->profile;
     if (!p->enabled)
         return;
-    const char *names[] = {"fast", "fallback", "modern", "stream", "upload", "compile", "link", "finish", "framebuffer_bind", "framebuffer_blit", "readback", "index_scan"};
+    const char *names[] = {"fast", "fallback", "modern", "stream", "upload", "compile", "link", "finish", "framebuffer_bind", "framebuffer_blit", "readback", "index_scan", "diagnostic"};
     for (unsigned i = 0; i < GD_METRICS; i++) {
         GDMetric *m = &p->metric[i];
         if (!m->calls)
@@ -523,18 +525,22 @@ static ShaderMaterial *setCurrentMaterial(GLRenderer *renderer, MaterialOptions 
             (!options->vertexProgram && !options->fragmentProgram && options->transformVertex)
                 ? texture_variant(renderer, i)
                 : 1;
-    uint32_t hash = generateMaterialHash(options);
-    ShaderMaterial *material = SparseArray_get(&renderer->materialMap, hash);
-    while (material && !ShaderMaterial_matches(material, options))
-        material = SparseArray_get(&renderer->materialMap, ++hash);
-    if (!material) {
-        material = ShaderMaterial_create(options);
+    ShaderMaterial *material = renderer->lastMaterial;
+    if (!material || !ShaderMaterial_matches(material, options)) {
+        uint32_t hash = generateMaterialHash(options);
+        material = SparseArray_get(&renderer->materialMap, hash);
+        while (material && !ShaderMaterial_matches(material, options))
+            material = SparseArray_get(&renderer->materialMap, ++hash);
         if (!material) {
-            if (!renderer->apiError)
-                renderer->apiError = GL_INVALID_OPERATION;
-            return NULL;
+            material = ShaderMaterial_create(options);
+            if (!material) {
+                if (!renderer->apiError)
+                    renderer->apiError = GL_INVALID_OPERATION;
+                return NULL;
+            }
+            SparseArray_put(&renderer->materialMap, hash, material);
         }
-        SparseArray_put(&renderer->materialMap, hash, material);
+        renderer->lastMaterial = material;
     }
 
     GLRenderer_bindProgram(renderer, material->program);
@@ -922,7 +928,9 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             if(groups[g].mask&(1u<<j))pointers[j]=(const void*)(uintptr_t)(base+groups[g].offset+
                 (uintptr_t)arrays[j].pointer-groups[g].low);
     }
-    GLuint arrayBinding = UINT32_MAX;
+    /* Every upload route above leaves this stream bound. Avoid rebinding it
+       immediately for the first attribute; VBO groups still select their own. */
+    GLuint arrayBinding = total ? vertexBuffer : UINT32_MAX;
     for (unsigned i = 0; i < numArrays; i++) {
         GLint loc = locations[i];
         if (loc < 0 || loc >= 32)
@@ -1344,6 +1352,30 @@ void GLRenderer_addArrayElement(GLRenderer* renderer, int index) {
 }
 
 void GLRenderer_setCapabilityState(GLRenderer* renderer, GLenum cap, bool state, int index) {
+    /* These core GLES capabilities are changed only through this function.
+       Indexed state (including blend) and temporary presentation scissoring
+       deliberately stay outside this cache. An unknown cap must still reach
+       normal validation and produce its error on every invocation. */
+    uint32_t bit = 0;
+    if (index < 0) switch (cap) {
+        case GL_DEPTH_TEST: bit = 1u << 0; break;
+        case GL_CULL_FACE: bit = 1u << 1; break;
+        case GL_STENCIL_TEST: bit = 1u << 2; break;
+        case GL_DITHER: bit = 1u << 3; break;
+        case GL_POLYGON_OFFSET_FILL: bit = 1u << 4; break;
+        case GL_SAMPLE_ALPHA_TO_COVERAGE: bit = 1u << 5; break;
+        case GL_SAMPLE_COVERAGE: bit = 1u << 6; break;
+    }
+    if (bit) {
+        if ((renderer->capabilitiesKnown & bit) &&
+            !!(renderer->capabilitiesEnabled & bit) == state)
+            return;
+        if (state) glEnable(cap); else glDisable(cap);
+        renderer->capabilitiesKnown |= bit;
+        if (state) renderer->capabilitiesEnabled |= bit;
+        else renderer->capabilitiesEnabled &= ~bit;
+        return;
+    }
     switch (cap) {
         case GL_LIGHTING:
             renderer->state.lighting = state;
@@ -1644,6 +1676,7 @@ void GLRenderer_setPointParams(GLRenderer* renderer, GLenum pname, void* params)
 
 void GLRenderer_destroy(GLRenderer* renderer) {
     if (!renderer) return;
+    GLRenderer_profileError(renderer, "context-destroy");
     GLRenderer_profileReport(renderer);
     free(renderer->extensions);
     free(renderer->indexScratch);
