@@ -138,6 +138,7 @@ API(void,glDrawPixels,(GLsizei width,GLsizei height,GLenum format,GLenum type,co
 }
 API(void,glGetDoublev,(GLenum pname,GLdouble* params)){
     if(!gd_api_state_change())return;float values[16]={0};
+    if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q){*params=!!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));return;}
     switch(pname){case GL_MODELVIEW_MATRIX:case GL_PROJECTION_MATRIX:case GL_TEXTURE_MATRIX:
         GLRenderer_getParamsv(currentRenderer,pname,GL_FLOAT,values);for(int i=0;i<16;i++)params[i]=values[i];break;
         case GL_VIEWPORT:case GL_SCISSOR_BOX:{
@@ -146,7 +147,9 @@ API(void,glGetDoublev,(GLenum pname,GLdouble* params)){
         default:glGetFloatv(pname,values);params[0]=values[0];break;}
 }
 API(GLboolean,glIsEnabled,(GLenum cap)){
-    if(!gd_api_state_change())return 0;switch(cap){
+    if(!gd_api_state_change())return 0;
+    if(cap>=GL_TEXTURE_GEN_S&&cap<=GL_TEXTURE_GEN_Q)return !!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(cap-GL_TEXTURE_GEN_S)));
+    switch(cap){
     case GL_ALPHA_TEST:return currentRenderer->state.alphaTest.enabled;case GL_LIGHTING:return currentRenderer->state.lighting;
     case GL_PRIMITIVE_RESTART:return currentRenderer->state.primitiveRestart;
     case GL_PRIMITIVE_RESTART_FIXED_INDEX:return currentRenderer->state.primitiveRestartFixed;

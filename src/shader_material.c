@@ -63,6 +63,15 @@ static void setupMaterial(ShaderMaterial* material, MaterialOptions* options) {
     if (options->fog) ShaderMaterial_getFogUniformLocations(material->program, material->location.fog);
     ShaderMaterial_getPointUniformLocations(material->program, material->location.point);
 
+    if(options->texgen) {
+        char name[64];
+        material->location.texgenNormal=glGetUniformLocation(material->program,"gd_GenNormal");
+        for(unsigned i=0;i<MAX_TEXTURES;i++) {
+            snprintf(name,sizeof(name),"gd_GenMode[%u]",i);material->location.texgenMode[i]=glGetUniformLocation(material->program,name);
+            snprintf(name,sizeof(name),"gd_GenObject[%u]",i);material->location.texgenObject[i]=glGetUniformLocation(material->program,name);
+            snprintf(name,sizeof(name),"gd_GenEye[%u]",i);material->location.texgenEye[i]=glGetUniformLocation(material->program,name);
+        }
+    }
     if (options->lighting) {
         char uniformName[32] = {0};
         const char* lightStructNames[] = {"ambient", "diffuse", "specular", "position", "attenuation", "spotCutoffExponent", "spotDirection"};
@@ -97,6 +106,7 @@ static const char* getVertexShaderHead() {
         "#define GD_FOG_COORD 0\n"
         "#define GD_COLOR_SUM 0\n"
         "#define GD_TRANSFORM_VERTEX 0\n"
+        "#define GD_TEXGEN 0\n"
 
     "#if GD_TRANSFORM_VERTEX\n"
         "uniform mat4 gd_ProjectionMatrix;\n"
@@ -163,6 +173,17 @@ static const char* getVertexShaderHead() {
         "in vec3 gd_Normal;\n"
         "in vec4 gd_MultiTexCoord;\n"
 
+    "#if GD_TEXGEN\n"
+        "uniform ivec4 gd_GenMode[8];uniform mat4 gd_GenObject[8];uniform mat4 gd_GenEye[8];uniform mat3 gd_GenNormal;\n"
+        "vec4 gd_generate(vec4 tc,vec4 vertex,int unit){\n"
+        "vec4 eye=gd_ModelViewMatrix*vertex;vec3 n=normalize(gd_GenNormal*gd_Normal);\n"
+        "vec3 r=reflect(normalize(eye.xyz),n);float m=2.0*length(r+vec3(0,0,1));\n"
+        "for(int c=0;c<4;c++){int mode=gd_GenMode[unit][c];\n"
+        "if(mode==9217)tc[c]=dot(vertex,gd_GenObject[unit][c]);\n"
+        "else if(mode==9216)tc[c]=dot(eye,gd_GenEye[unit][c]);\n"
+        "else if(mode==9218)tc[c]=m>0.0?r[c]/m+0.5:0.5;\n"
+        "else if(mode==34065)tc[c]=n[c];else if(mode==34066)tc[c]=r[c];}return tc;}\n"
+    "#endif\n"
         "out vec4 gd_FrontColor;\n"
     "#if GD_COLOR_SUM\n"
         "in vec4 gd_SecondaryColor;\n"
@@ -468,7 +489,9 @@ static char* defineShaderOptions(GLenum type, char* source, MaterialOptions* opt
             for (int i = 0; i < options->numTextures; i++) {
                 ArrayBuffer_putString(&replaces[0], "in vec4 gd_MultiTexCoord%d;\n", i);
                 ArrayBuffer_putString(&replaces[1], "out vec4 gd_TexCoord%d;\n", i);
-                ArrayBuffer_putString(&replaces[2], "gd_TexCoord%d = gd_TextureMatrix * gd_MultiTexCoord%d;\n", i, i);
+                if(options->texgen)
+                    ArrayBuffer_putString(&replaces[2], "gd_TexCoord%d = gd_TextureMatrix * gd_generate(gd_MultiTexCoord%d,gd_Vertex,%d);\n", i, i,i);
+                else ArrayBuffer_putString(&replaces[2], "gd_TexCoord%d = gd_TextureMatrix * gd_MultiTexCoord%d;\n", i, i);
             }
 
             char* searches[] = {
@@ -547,6 +570,7 @@ static char* defineShaderOptions(GLenum type, char* source, MaterialOptions* opt
          else if (cstartswith("#define GD_POINT_SPRITE", line)) {
              line[lineLen-1] = INT2CHR(options->pointSprite);
          }
+         else if (cstartswith("#define GD_TEXGEN", line)) {line[lineLen-1]=INT2CHR(options->texgen);}
          else if (cstartswith("#define GD_TRANSFORM_VERTEX", line)) {
              line[lineLen-1] = INT2CHR(options->transformVertex);
          }
@@ -804,6 +828,24 @@ void ShaderMaterial_updateUniforms(ShaderMaterial* material, GLRenderer* rendere
         }
     }
 
+    if(options->texgen) {
+        const GLfloat* mv=GLRenderer_getMatrixFromStack(renderer,MODEL_VIEW_MATRIX_INDEX);
+        if(fixed_uniform_changed(material,3+MAX_TEXTURES+2,mv,16*sizeof(float),true)) {
+            float inverse[16],normal[9];mat4_inverse(inverse,(float*)mv);
+            for(int col=0;col<3;col++)for(int row=0;row<3;row++)normal[col*3+row]=inverse[row*4+col];
+            glUniformMatrix3fv(material->location.texgenNormal,1,GL_FALSE,normal);
+        }
+        _Static_assert(sizeof(GLTexGen)<=160,"TexGen snapshot capacity");
+        for(unsigned i=0;i<options->numTextures;i++) {
+            GLTexGen* gen=&renderer->state.texGen[i];
+            if((material->texgenValid&(1u<<i))&&!memcmp(material->texgenState[i],gen,sizeof(*gen)))continue;
+            GLint mode[4];for(unsigned c=0;c<4;c++)mode[c]=(gen->enabled&(1u<<c))?gen->mode[c]:0;
+            glUniform4iv(material->location.texgenMode[i],1,mode);
+            glUniformMatrix4fv(material->location.texgenObject[i],1,GL_FALSE,gen->objectPlane);
+            glUniformMatrix4fv(material->location.texgenEye[i],1,GL_FALSE,gen->eyePlane);
+            memcpy(material->texgenState[i],gen,sizeof(*gen));material->texgenValid|=1u<<i;
+        }
+    }
     if (options->lighting) {
         setLightUniforms(renderer, material);
         setMaterialUniforms(renderer, material);

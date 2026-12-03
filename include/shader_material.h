@@ -47,18 +47,22 @@ typedef struct MaterialOptions {
     ARBProgram* fragmentProgram;
     bool colorSum, explicitFogCoord;
     uint8_t texEnvVariant[MAX_TEXTURES];
+    bool texgen;
 } MaterialOptions;
 
 typedef struct ShaderMaterial {
     GLuint program;
+    unsigned texgenValid;
+    unsigned char texgenState[MAX_TEXTURES][160];
     MaterialOptions key;
-    struct {uint8_t size;unsigned char bytes[80];} fixedUniforms[3+MAX_TEXTURES+2];
+    struct {uint8_t size;unsigned char bytes[80];} fixedUniforms[3+MAX_TEXTURES+3];
 
     struct {
         int attributes[VERTEX_ATTRIB_COUNT];
         int projectionMatrix;
         int modelViewMatrix;
         int textureMatrix;
+        int texgenMode[MAX_TEXTURES], texgenObject[MAX_TEXTURES], texgenEye[MAX_TEXTURES], texgenNormal;
         int alphaTest;
         int useTexture;
         int texture[MAX_TEXTURES];
@@ -86,11 +90,11 @@ static inline bool ShaderMaterial_matches(const ShaderMaterial* m,const Material
     return k->lighting==o->lighting&&k->alphaTest==o->alphaTest&&k->fog==o->fog&&
         k->pointSprite==o->pointSprite&&k->transformVertex==o->transformVertex&&k->numTextures==o->numTextures&&
         k->vertexProgram==o->vertexProgram&&k->fragmentProgram==o->fragmentProgram&&
-        k->colorSum==o->colorSum&&k->explicitFogCoord==o->explicitFogCoord&&
+        k->texgen==o->texgen&&k->colorSum==o->colorSum&&k->explicitFogCoord==o->explicitFogCoord&&
         !memcmp(k->texEnvVariant,o->texEnvVariant,MAX_TEXTURES);
 }
 static inline uint32_t generateMaterialHash(MaterialOptions* options) {
-    char key[] = {0, 0, 0, 0, '-', 0, 0, 0, 0, '-', INT2CHR(options->lighting), '-', INT2CHR(options->alphaTest), '-', INT2CHR(options->fog), '-', INT2CHR(options->pointSprite), '-', INT2CHR(options->transformVertex), '-', INT2CHR(options->numTextures), '-', INT2CHR(options->colorSum), '-', INT2CHR(options->explicitFogCoord)};
+    char key[] = {0, 0, 0, 0, '-', 0, 0, 0, 0, '-', INT2CHR(options->lighting), '-', INT2CHR(options->alphaTest), '-', INT2CHR(options->fog), '-', INT2CHR(options->pointSprite), '-', INT2CHR(options->transformVertex), '-', INT2CHR(options->numTextures), '-', INT2CHR(options->colorSum), '-', INT2CHR(options->explicitFogCoord), INT2CHR(options->texgen)};
     int vertex = options->vertexProgram ? options->vertexProgram->id : 0;
     int fragment = options->fragmentProgram ? options->fragmentProgram->id : 0;
     memcpy(key, &vertex, sizeof(vertex));

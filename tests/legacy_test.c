@@ -232,6 +232,56 @@ int main(int argc, char **argv) {
     end();pixel(read,128,64,32,255);assert(!error());
     for(int i=0;i<3;i++) lit[i].normal[2]=-1;
     draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,0,0,255);assert(!error());
+    /* Generated coordinates and projective Q must affect actual texel lookup. */
+    void (*geni)(GLenum,GLenum,GLint)=dlsym(lib,"glTexGeni");
+    void (*genfv)(GLenum,GLenum,const GLfloat*)=dlsym(lib,"glTexGenfv");
+    void (*getgen)(GLenum,GLenum,GLfloat*)=dlsym(lib,"glGetTexGenfv");
+    void (*coord4)(GLfloat,GLfloat,GLfloat,GLfloat)=dlsym(lib,"glTexCoord4f");
+    void (*matrix_mode)(GLenum)=dlsym(lib,"glMatrixMode");
+    void (*load_matrix)(const GLfloat*)=dlsym(lib,"glLoadMatrixf");
+    void (*push_attrib)(GLbitfield)=dlsym(lib,"glPushAttrib");
+    void (*pop_attrib)(void)=dlsym(lib,"glPopAttrib");
+    assert(geni&&genfv&&getgen&&coord4&&matrix_mode&&load_matrix&&push_attrib&&pop_attrib);
+    disable(0x0b50);disable_client(0x8075);
+    active(GL_TEXTURE0);client(GL_TEXTURE0);bind(GL_TEXTURE_2D,textures[0]);
+    const unsigned char texgen_pixels[]={255,0,0,255,0,255,0,255};
+    image(GL_TEXTURE_2D,0,GL_RGBA8,2,1,0,GL_RGBA,GL_UNSIGNED_BYTE,texgen_pixels);
+    param(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);enable(GL_TEXTURE_2D);
+    env(0x2300,0x2200,0x1e01); /* REPLACE */
+    coord4(.25f,.5f,0,1);disable_client(0x8078);
+    geni(0x2000,0x2500,0x2401); /* S, MODE, OBJECT_LINEAR */
+    GLfloat plane[]={0,0,0,.75f};genfv(0x2000,0x2501,plane);enable(0x0c60);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0,255);assert(!error());
+    geni(0x2003,0x2500,0x2401);plane[3]=2;genfv(0x2003,0x2501,plane);enable(0x0c63);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0,255);assert(!error());
+    disable(0x0c63);
+    /* Eye plane is captured using inverse modelview at setter time. */
+    const GLfloat translated[]={1,0,0,0,0,1,0,0,0,0,1,0,1,0,0,1};
+    const GLfloat identity[]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    matrix_mode(0x1700);load_matrix(translated);
+    plane[0]=.5f;plane[3]=.75f;genfv(0x2000,0x2502,plane);
+    GLfloat captured[4];getgen(0x2000,0x2502,captured);assert(captured[0]==.5f&&captured[3]==.25f);
+    geni(0x2000,0x2500,0x2400);load_matrix(identity);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0,255);assert(!error());
+    push_attrib(0x40000); /* TEXTURE_BIT restores modes/planes/enables. */
+    geni(0x2000,0x2500,0x2401);plane[0]=0;plane[3]=.75f;genfv(0x2000,0x2501,plane);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0,255);
+    pop_attrib();draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0,255);assert(!error());
+    geni(0x2003,0x2500,0x2402);assert(error()==GL_INVALID_ENUM); /* Sphere Q is illegal. */
+    /* Normal-map generation uses inverse-transpose normals. */
+    normal3(1,0,1);geni(0x2000,0x2500,0x8511);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0,255);assert(!error());
+    const GLfloat nonuniform[]={2,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};load_matrix(nonuniform);
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0,255);assert(!error());load_matrix(identity);
+    GLuint (*gen_lists)(GLsizei)=dlsym(lib,"glGenLists");
+    void (*new_list)(GLuint,GLenum)=dlsym(lib,"glNewList");
+    void (*end_list)(void)=dlsym(lib,"glEndList");
+    void (*call_list)(GLuint)=dlsym(lib,"glCallList");assert(gen_lists&&new_list&&end_list&&call_list);
+    GLuint texgen_list=gen_lists(1);new_list(texgen_list,0x1300);
+    geni(0x2000,0x2500,0x2401);plane[0]=0;plane[3]=.25f;genfv(0x2000,0x2501,plane);end_list();
+    draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0,255); /* compile leaves normal-map state alone */
+    call_list(texgen_list);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0,255);assert(!error());
+    disable(0x0c60);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0,255);assert(!error());
     free(v);
     gd_context_destroy(ctx);
     assert(gd_context_release());

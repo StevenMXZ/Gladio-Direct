@@ -84,6 +84,12 @@ typedef struct PixelReadCache {
     GLuint frameIndex;
 } PixelReadCache;
 
+typedef struct GLTexGen {
+    GLint mode[4];
+    GLfloat objectPlane[16], eyePlane[16];
+    unsigned enabled;
+} GLTexGen;
+
 typedef struct GLState {
     bool lighting;
     GLenum polygonMode;
@@ -129,6 +135,7 @@ typedef struct GLState {
     bool lightModelTwoSide;
     float texCoords[MAX_TEXTURES][4];
     TexEnv texEnv[MAX_TEXTURES];
+    GLTexGen texGen[MAX_TEXTURES];
     uint8_t enabledTextures[MAX_TEXTURES];
     bool enabledARBPrograms[2];
 

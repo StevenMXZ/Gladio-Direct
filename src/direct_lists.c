@@ -220,6 +220,7 @@ extern void replay_glScalef(GLfloat x, GLfloat y,
                             GLfloat z) __asm__("glScalef");
 extern void replay_glRotatef(GLfloat angle, GLfloat x, GLfloat y,
                              GLfloat z) __asm__("glRotatef");
+extern void replay_glTexGendv(GLenum,GLenum,const GLdouble*) __asm__("glTexGendv");
 extern void replay_glEnable(GLenum cap) __asm__("glEnable");
 extern void replay_glDisable(GLenum cap) __asm__("glDisable");
 API(void, glCallList, (GLuint name)) {
@@ -309,6 +310,8 @@ API(void, glCallList, (GLuint name)) {
     case GD_LIST_glDisable:
       replay_glDisable(v[0]);
       break;
+    case GD_LIST_glTexGendv:
+      replay_glTexGendv(v[0],v[1],v+2);break;
     case GD_LIST_BASE:
       r->listBase = (GLuint)v[0];
       break;

@@ -3,9 +3,11 @@
 
 #include "gladio.h"
 #include "gl_texture.h"
+#include "gl_renderer.h"
 
 typedef struct AttribStack {
     GLbitfield mask;
+    GLTexGen texGen[MAX_TEXTURES];
 
     GLboolean alphaTest;
     GLint alphaTestFunc;

@@ -244,6 +244,7 @@ API(void, glUniform4f, (GLint location, GLfloat x, GLfloat y, GLfloat z, GLfloat
 }
 API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
     if (!state_change()) return;
+    if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q){*params=!!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));return;}
     switch (pname) {
         case 0x0b32:*params=64;return; /* MAX_LIST_NESTING */
         case 0x0b33:*params=currentRenderer->listBase;return;
@@ -299,6 +300,7 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
 }
 API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
     if(!state_change())return;
+    if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q){*params=!!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));return;}
     switch(pname){
     case 0x0b32:*params=64;return; /* MAX_LIST_NESTING */
         case 0x0b33:*params=currentRenderer->listBase;return;
@@ -322,6 +324,7 @@ API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
 }
 API(void, glGetFloatv, (GLenum pname, GLfloat* params)) {
     if (!state_change()) return;
+    if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q){*params=!!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));return;}
     switch (pname) {
         case GL_CLAMP_READ_COLOR:*params=(GLfloat)currentRenderer->state.clampReadColor;return;
         case GL_FOG_COORDINATE_SOURCE:*params=(GLfloat)currentRenderer->state.fogCoordSource;return;

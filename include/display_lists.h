@@ -24,6 +24,7 @@ enum {
   GD_LIST_glDisable,
   GD_LIST_CALL,
   GD_LIST_BASE,
+  GD_LIST_glTexGendv,
   GD_LIST_RELATIVE_CALL
 };
 GDListStore *gd_lists_create(void);

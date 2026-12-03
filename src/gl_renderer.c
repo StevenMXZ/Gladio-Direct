@@ -121,6 +121,11 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
     renderer->state.clampReadColor = GL_FIXED_ONLY;
 
     for (int i = 0; i < MAX_LIGHTS; i++) initLight(&renderer->lights[i], i);
+    for(unsigned unit=0;unit<MAX_TEXTURES;unit++)for(unsigned c=0;c<4;c++) {
+        renderer->state.texGen[unit].mode[c]=GL_EYE_LINEAR;
+        renderer->state.texGen[unit].objectPlane[c*4+c]=c<2;
+        renderer->state.texGen[unit].eyePlane[c*4+c]=c<2;
+    }
     // the default material applies even if the program never calls glMaterial
     initMaterials(renderer);
 
@@ -138,7 +143,7 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
         const char* upload = "append";
         if (renderer->streamDisabled)
             upload = renderer->batchSmallUploads ? "batched-small+payload-orphan" : "payload-orphan";
-        println("GladioContext path=stream-v8 upload=%s gles=%s gpu=%s", upload,
+        println("GladioContext path=stream-v9 upload=%s gles=%s gpu=%s", upload,
                 glGetString(GL_VERSION), glGetString(GL_RENDERER));
     }
 
@@ -529,6 +534,10 @@ static ShaderMaterial *setCurrentMaterial(GLRenderer *renderer, MaterialOptions 
        Keep their original ID-based map lookup; only fixed-function materials
        have the context lifetime required by this last-key shortcut. */
     bool fixed = !options->vertexProgram && !options->fragmentProgram;
+    options->texgen=false;
+    if(fixed && options->transformVertex)
+        for(unsigned i=0;i<options->numTextures;i++)
+            options->texgen |= renderer->state.enabledTextures[i] && renderer->state.texGen[i].enabled;
     ShaderMaterial *material = fixed ? renderer->lastMaterial : NULL;
     if (!material || !ShaderMaterial_matches(material, options)) {
         uint32_t hash = generateMaterialHash(options);
@@ -1356,6 +1365,12 @@ void GLRenderer_addArrayElement(GLRenderer* renderer, int index) {
 }
 
 void GLRenderer_setCapabilityState(GLRenderer* renderer, GLenum cap, bool state, int index) {
+    if(cap>=GL_TEXTURE_GEN_S && cap<=GL_TEXTURE_GEN_Q) {
+        unsigned bit=1u<<(cap-GL_TEXTURE_GEN_S);
+        GLTexGen* gen=&renderer->state.texGen[renderer->clientState.activeTexture];
+        if(state)gen->enabled|=bit;else gen->enabled&=~bit;
+        return;
+    }
     /* These core GLES capabilities are changed only through this function.
        Indexed state (including blend) and temporary presentation scissoring
        deliberately stay outside this cache. An unknown cap must still reach
@@ -1729,6 +1744,11 @@ void GLRenderer_destroy(GLRenderer* renderer) {
 
 int GLRenderer_getParamsv(GLRenderer* renderer, GLenum pname, GLenum type, void* params) {
     int paramSize = type == GL_BOOL ? sizeof(GLboolean) : sizeof(GLint);
+    if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q) {
+        unsigned enabled=!!(renderer->state.texGen[renderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));
+        if(params){if(type==GL_BOOL)*(GLboolean*)params=enabled;else if(type==GL_FLOAT)*(GLfloat*)params=enabled;else *(GLint*)params=enabled;}
+        return paramSize;
+    }
 
     switch (pname) {
         case GL_PROJECTION_MATRIX:

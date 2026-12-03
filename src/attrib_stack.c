@@ -4,6 +4,7 @@
 void AttribStack_push(GLbitfield mask) {
     AttribStack* stack = calloc(1, sizeof(AttribStack));
     stack->mask = mask;
+    if(mask&(GL_ENABLE_BIT|GL_TEXTURE_BIT))memcpy(stack->texGen,currentRenderer->state.texGen,sizeof(stack->texGen));
 
     if (mask & GL_COLOR_BUFFER_BIT) {
         GLRenderer_getParamsv(currentRenderer, GL_ALPHA_TEST, GL_BOOL, &stack->alphaTest);
@@ -93,6 +94,9 @@ void AttribStack_push(GLbitfield mask) {
 void AttribStack_pop() {
     if (currentRenderer->attribStacks.size == 0) return;
     AttribStack* stack = ArrayList_removeAt(&currentRenderer->attribStacks, currentRenderer->attribStacks.size-1);
+
+    if(stack->mask&GL_TEXTURE_BIT)memcpy(currentRenderer->state.texGen,stack->texGen,sizeof(stack->texGen));
+    else if(stack->mask&GL_ENABLE_BIT)for(unsigned i=0;i<MAX_TEXTURES;i++)currentRenderer->state.texGen[i].enabled=stack->texGen[i].enabled;
 
     if (stack->mask & GL_COLOR_BUFFER_BIT) {
         GLRenderer_setCapabilityState(currentRenderer, GL_ALPHA_TEST, stack->alphaTest, -1);
