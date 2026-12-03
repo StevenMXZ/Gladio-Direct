@@ -36,6 +36,12 @@ int main(int argc,char** argv){
     bind_buffer(GL_PIXEL_UNPACK_BUFFER,0);
     GLuint check[4]={0};get_tex(GL_TEXTURE_2D,0,0x80e1,0x8367,check);
     assert(!error()&&!memcmp(check,pattern,sizeof(check)));
+    /* Changing the source channel order must leave the storage and readback valid. */
+    const unsigned char rgbaPixel[4]={23,51,197,255};
+    sub_image(GL_TEXTURE_2D,0,1,1,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgbaPixel);
+    get_tex(GL_TEXTURE_2D,0,GL_RGBA,GL_UNSIGNED_BYTE,check);
+    assert(!error()&&!memcmp((unsigned char*)check+12,rgbaPixel,4));
+
     delete_textures(1,&probeTexture);delete_buffers(1,&probePbo);
     GLfloat vertices[]={-1,-1,1,-1,0,1};
     enable_client(0x8074);vertex_pointer(2,GL_FLOAT,0,vertices);color3(1,0,0);draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);

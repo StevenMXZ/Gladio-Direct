@@ -384,6 +384,46 @@ static void update_clip(GDContext* c) {
 void gd_context_update_clip(void) {
     GDContext* c=gd_context_current();if(c)update_clip(c);
 }
+/* Verify BGRA subimages in RGBA storage. This keeps framebuffer storage in
+   the display channel order and avoids CPU channel conversion on capable hosts. */
+static bool probe_rgba_bgra_upload(GLRenderer* renderer) {
+    if(!renderer->hostBGRA)return false;
+    GLenum prior=glGetError();if(prior&&!renderer->apiError)renderer->apiError=prior;
+    GLint texture,read,unpack,pack;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&texture);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&unpack);
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&pack);
+    GLuint image=0,fbo=0,pbo=0;
+    bool ok=false;
+    GLenum error=GL_NO_ERROR;
+    glGenTextures(1,&image);glGenFramebuffers(1,&fbo);glGenBuffers(1,&pbo);
+    if(!image||!fbo||!pbo)goto cleanup;
+    glBindTexture(GL_TEXTURE_2D,image);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+    const unsigned char bgra[]={3,7,251,255};unsigned char rgba[4]={0};
+    glTexSubImage2D(GL_TEXTURE_2D,0,0,0,1,1,GL_BGRA,GL_UNSIGNED_BYTE,bgra);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,fbo);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,image,0);
+    ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    if(ok)glReadPixels(0,0,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+    ok=ok&&rgba[0]==251&&rgba[1]==7&&rgba[2]==3&&rgba[3]==255;
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER,pbo);
+    const unsigned char second[]={199,13,17,101};
+    glBufferData(GL_PIXEL_UNPACK_BUFFER,sizeof(second),second,GL_STATIC_DRAW);
+    glTexSubImage2D(GL_TEXTURE_2D,0,0,0,1,1,GL_BGRA,GL_UNSIGNED_BYTE,NULL);
+    if(ok)glReadPixels(0,0,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+    ok=ok&&rgba[0]==17&&rgba[1]==13&&rgba[2]==199&&rgba[3]==101;
+cleanup:
+    error=glGetError();
+    while(glGetError()!=GL_NO_ERROR) {}
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,read);glDeleteFramebuffers(1,&fbo);
+    glBindTexture(GL_TEXTURE_2D,texture);glDeleteTextures(1,&image);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER,unpack);glBindBuffer(GL_PIXEL_PACK_BUFFER,pack);
+    glDeleteBuffers(1,&pbo);
+    return ok&&error==GL_NO_ERROR;
+}
 static void detect_host_capabilities(GLRenderer* renderer) {
     GLint count = 0;
     bool disjointTimerQuery = false;
@@ -436,6 +476,8 @@ static void detect_host_capabilities(GLRenderer* renderer) {
                            host->getQueryObject64 && host->getQueryObjectUnsigned64 &&
                            host->getTimestamp && host->queryCounter;
     }
+    renderer->nativeBGRAUpload=probe_rgba_bgra_upload(renderer);
+    if(renderer->profile.enabled)println("GladioBGRA rgba_storage_native_upload=%d",renderer->nativeBGRAUpload);
     const char* software = getenv("GLADIO_EMULATE_BCN");
     if (software && strcmp(software, "1") == 0)
         return;

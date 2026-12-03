@@ -289,6 +289,14 @@ fail:
     return false;
 }
 
+static bool native_bgra_type(GLenum format, GLenum type) {
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    return currentRenderer->nativeBGRAUpload && format==GL_BGRA &&
+        (type==GL_UNSIGNED_BYTE || type==GL_UNSIGNED_INT_8_8_8_8_REV);
+#else
+    return currentRenderer->nativeBGRAUpload && format==GL_BGRA && type==GL_UNSIGNED_BYTE;
+#endif
+}
 static bool prepare_upload(GLsizei w, GLsizei h, GLint* internal, GLenum* format, GLenum* type,
                            const void* pixels, GLint saved[5], void** staging) {
     if (*format != GL_BGR && *format != GL_BGRA)
@@ -312,6 +320,17 @@ API(void, glTexImage2D,
     GLint original = internal, saved[5];
     GLenum native = parseTexTarget(target);
     void* staging = NULL;
+    if ((internal==GL_RGBA8 || internal==GL_RGBA) && native_bgra_type(format,type)) {
+        GLBuffer* pbo=GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+        glTexImage2D(native,level,GL_RGBA8,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER,pbo?pbo->id:0);
+        if(pixels||pbo)glTexSubImage2D(native,level,0,0,width,height,GL_BGRA,GL_UNSIGNED_BYTE,pixels);
+        gd_bc_forget(GLTexture_getBound(target),native,level);
+        texture_size(target,level,original,width,height);
+        gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,upload_size(width,height,format,type));
+        return;
+    }
     if (!prepare_upload(width, height, &internal, &format, &type, pixels, saved, &staging))
         return;
     convertTexImageFormat(native, &internal, &format, &type, NULL, 0);
@@ -336,6 +355,13 @@ API(void, glTexSubImage2D,
     uint64_t profile=gd_profile_start(&currentRenderer->profile);
     GLint saved[5];
     void* staging = NULL;
+    GLTexture* texture=GLTexture_getBound(target);
+    if(level==0 && texture && (texture->originFormat==GL_RGBA8||texture->originFormat==GL_RGBA) &&
+       native_bgra_type(format,type)) {
+        glTexSubImage2D(parseTexTarget(target),level,x,y,w,h,GL_BGRA,GL_UNSIGNED_BYTE,data);
+        gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,upload_size(w,h,format,type));
+        return;
+    }
     /* The image's storage may be RGBA, BGRA or sRGB. RGBA staging keeps
        subimage uploads valid independently of the original upload path. */
     if ((format == GL_BGR || format == GL_BGRA) && !convert_bgr(w, h, &format, &type, data, saved, &staging))
