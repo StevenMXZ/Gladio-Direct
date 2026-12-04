@@ -497,7 +497,14 @@ static void profile_atlas_bindings(GLRenderer* r) {
     for(unsigned i=0;i<3;i++) {
         GLint location=glGetUniformLocation(p->id,names[i]),unit=0;
         if(location<0)continue;
-        if(!captured){r->atlasProgramDumps++;captured=true;}
+        if(!captured){
+            r->atlasProgramDumps++;captured=true;
+            GLint nativeProgram=0;glGetIntegerv(GL_CURRENT_PROGRAM,&nativeProgram);
+            println("GladioAtlasDraw program=%u native_program=%d gradient=%d bitmap=%d metadata=%d",
+                    p->id,nativeProgram,glGetUniformLocation(p->id,"gradient_atlas"),
+                    glGetUniformLocation(p->id,"bitmap_atlas"),
+                    glGetUniformLocation(p->id,"bitmap_atlas_info"));
+        }
         glGetUniformiv(p->id,location,&unit);
         if(unit<0 || unit>=MAX_TEXTURE_BINDINGS) {
             println("GladioAtlas program=%u sampler=%s unit=%d outside_tracking=1",p->id,names[i],unit);
@@ -536,6 +543,25 @@ static void profile_atlas_bindings(GLRenderer* r) {
         glGetTexLevelParameteriv(targets[i],last,GL_TEXTURE_WIDTH,&lastWidth);
         println("GladioAtlasImage program=%u sampler=%s size=%dx%dx%d format=0x%x base=%d max=%d min=0x%x sampler_object=%d last_level=%d last_width=%d",
                 p->id,names[i],w,h,d,format,base,max,min,sampler,last,lastWidth);
+        if(targets[i]==GL_TEXTURE_2D_ARRAY){
+            GLfloat minLod=0,maxLod=0;
+            if(sampler){
+                glGetSamplerParameterfv(sampler,GL_TEXTURE_MIN_LOD,&minLod);
+                glGetSamplerParameterfv(sampler,GL_TEXTURE_MAX_LOD,&maxLod);
+            }else{
+                glGetTexParameterfv(targets[i],GL_TEXTURE_MIN_LOD,&minLod);
+                glGetTexParameterfv(targets[i],GL_TEXTURE_MAX_LOD,&maxLod);
+            }
+            println("GladioAtlasLOD program=%u min_lod=%g max_lod=%g",p->id,minLod,maxLod);
+            for(GLint l=base;l<=last&&l-base<16;l++){
+                GLint lw=0,lh=0,ld=0,lf=0;
+                glGetTexLevelParameteriv(targets[i],l,GL_TEXTURE_WIDTH,&lw);
+                glGetTexLevelParameteriv(targets[i],l,GL_TEXTURE_HEIGHT,&lh);
+                glGetTexLevelParameteriv(targets[i],l,GL_TEXTURE_DEPTH,&ld);
+                glGetTexLevelParameteriv(targets[i],l,GL_TEXTURE_INTERNAL_FORMAT,&lf);
+                println("GladioAtlasMip program=%u level=%d size=%dx%dx%d format=0x%x",p->id,l,lw,lh,ld,lf);
+            }
+        }
     }
     glActiveTexture(active);
 }

@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #define GL_TEXTURE_COMPRESSED_IMAGE_SIZE 0x86A0
 #define LOAD(type,var,name) type var=(type)dlsym(lib,name);assert(var)
 int main(int argc,char** argv) {
@@ -44,7 +45,7 @@ int main(int argc,char** argv) {
     level_parameter(GL_TEXTURE_2D_ARRAY,0,GL_TEXTURE_COMPRESSED,&value);assert(value==GL_TRUE);
     level_parameter(GL_TEXTURE_2D_ARRAY,1,GL_TEXTURE_COMPRESSED_IMAGE_SIZE,&value);assert(value==32&&!error());
     const char* texts[]={"#version 150\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}",
-        "#version 150\nuniform sampler2DArray atlas;uniform float layer;uniform float mip;out vec4 color;\nvoid main(){color=textureLod(atlas,vec3(.75,.75,layer),mip);}"};
+        "#version 150\nuniform sampler2DArray bitmap_atlas;uniform float layer;uniform float mip;out vec4 color;\nvoid main(){color=textureLod(bitmap_atlas,vec3(.75,.75,layer),mip);}"};
     GLuint program=create_program();
     for(unsigned i=0;i<2;i++) {
         GLuint shader=create_shader(i?GL_FRAGMENT_SHADER:GL_VERTEX_SHADER);
@@ -53,6 +54,7 @@ int main(int argc,char** argv) {
         assert(value);attach(program,shader);
     }
     link(program);program_iv(program,GL_LINK_STATUS,&value);assert(value);use(program);
+    assert(location(program,"bitmap_atlas")>=0);
     GLint layer_location=location(program,"layer"),mip_location=location(program,"mip");
     for(int mip=0;mip<2;mip++)for(int layer=0;layer<2;layer++){
         uniform(layer_location,layer);uniform(mip_location,mip);draw(GL_TRIANGLES,0,3);
@@ -92,7 +94,37 @@ int main(int argc,char** argv) {
     uniform(layer_location,0);draw(GL_TRIANGLES,0,3);
     read(4,4,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
     assert(pixel[0]==255&&pixel[1]==0&&pixel[2]==0&&pixel[3]==255&&!error());
-    delete_textures(1,&larger);bind(GL_TEXTURE_2D_ARRAY,texture);
+    delete_textures(1,&larger);
+    /* Model the game's truncated four-level chain and nonzero offsets.
+       Sample every actual mip and all layers on the native GPU, rather
+       than relying on the frontend compressed-block shadow. */
+    GLuint chain;gen(1,&chain);bind(GL_TEXTURE_2D_ARRAY,chain);
+    param(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_NEAREST_MIPMAP_NEAREST);
+    param(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAX_LEVEL,3);
+    for(int mip=0;mip<4;mip++){
+        int side=64>>mip;
+        image(GL_TEXTURE_2D_ARRAY,mip,0x83f3,side,side,3,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+    }
+    assert(!error());
+    for(int mip=0;mip<4;mip++){
+        int side=64>>mip,half=side/2;
+        size_t bytes=(size_t)side*side*3,part=(size_t)half*half;
+        unsigned char* red=malloc(bytes),*patch=malloc(part);
+        assert(red&&patch);
+        for(size_t i=0;i<bytes;i+=16)memcpy(red+i,blocks,16);
+        for(size_t i=0;i<part;i+=16)memcpy(patch+i,green,16);
+        sub(GL_TEXTURE_2D_ARRAY,mip,0,0,0,side,side,3,0x83f3,bytes,red);
+        assert(!error());
+        sub(GL_TEXTURE_2D_ARRAY,mip,half,half,2,half,half,1,0x83f3,part,patch);
+        assert(!error());
+        free(red);free(patch);
+    }
+    for(int mip=0;mip<4;mip++)for(int layer=0;layer<3;layer++){
+        uniform(mip_location,mip);uniform(layer_location,layer);draw(GL_TRIANGLES,0,3);
+        read(4,4,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+        assert(pixel[layer==2?1:0]==255&&pixel[layer==2?0:1]==0&&pixel[2]==0&&pixel[3]==255&&!error());
+    }
+    delete_textures(1,&chain);bind(GL_TEXTURE_2D_ARRAY,texture);
     /* Reject incompatible formats and misaligned updates without erasing data. */
     sub(GL_TEXTURE_2D_ARRAY,0,0,0,0,4,4,1,0x83f1,8,blocks);assert(error()==GL_INVALID_OPERATION);
     sub(GL_TEXTURE_2D_ARRAY,0,1,0,0,3,4,1,0x83f3,16,green);assert(error()==GL_INVALID_VALUE);
