@@ -640,6 +640,13 @@ API(void,glTexImage1D,(GLenum target,GLint level,GLint internal,GLsizei width,GL
 API(void,glTexSubImage1D,(GLenum target,GLint level,GLint x,GLsizei width,GLenum format,GLenum type,const void* pixels)){
     api_glTexSubImage2D(target,level,x,0,width,1,format,type,pixels);
 }
+static void profile_array_image(const char* call,GLenum target,GLint level,GLenum format,GLsizei w,GLsizei h,GLsizei d) {
+    GLRenderer* r=currentRenderer;
+    if(!r->profile.enabled || r->atlasImageDumps>=24 || target!=GL_TEXTURE_2D_ARRAY)return;
+    r->atlasImageDumps++;
+    println("GladioAtlasUpload call=%s texture=%u unit=%u level=%d size=%dx%dx%d format=0x%x",
+            call,GLTexture_getBindingId(target),r->clientState.activeTexture,level,w,h,d,format);
+}
 API(void,glTexImage3D,(GLenum target,GLint level,GLint internal,GLsizei w,GLsizei h,GLsizei d,GLint border,GLenum format,GLenum type,const void* pixels)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;GLint original=internal,saved[7];void* staging=NULL;
     if(w<0||h<0||d<0||level<0||level>30||border){gd_api_error(GL_INVALID_VALUE);return;}
@@ -653,6 +660,7 @@ API(void,glTexImage3D,(GLenum target,GLint level,GLint internal,GLsizei w,GLsize
     if(staging){unpack_dense(saved,true);free(staging);}
     gd_snorm_define(GLTexture_getBound(target),parseTexTarget(target),level,promoted);
     texture_size(target,level,original,w,h);
+    profile_array_image("TexImage3D",target,level,internal,w,h,d);
 }
 API(void,glTexSubImage3D,(GLenum target,GLint level,GLint x,GLint y,GLint z,GLsizei w,GLsizei h,GLsizei d,GLenum format,GLenum type,const void* pixels)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;GLint saved[7];void* staging=NULL;
@@ -660,6 +668,7 @@ API(void,glTexSubImage3D,(GLenum target,GLint level,GLint x,GLint y,GLint z,GLsi
         if(!snorm_upload(w,h,d,true,&format,&type,pixels,saved,&staging))return;
     } else if(!swap_unpack(w,h,d,true,format,type,pixels,saved,&staging))return;
     glTexSubImage3D(parseTexTarget(target),level,x,y,z,w,h,d,subimage_format(format),type,staging?staging:pixels);
+    profile_array_image("TexSubImage3D",target,level,format,w,h,d);
     if(staging){unpack_dense(saved,true);free(staging);}
 }
 static bool native_s3tc(GLenum format) {
@@ -1090,6 +1099,7 @@ void gd_texture_storage_3d(GLenum target,GLsizei levels,GLenum format,GLsizei w,
     if(immutable){gd_api_error(GL_INVALID_OPERATION);return;}
     bool bc=format>=0x83f0&&format<=0x83f3,decoded=bc&&!native_s3tc(format);
     glTexStorage3D(target,levels,decoded?GL_RGBA8:gd_snorm_storage(format),w,h,d);
+    profile_array_image("TexStorage3D",target,0,decoded?GL_RGBA8:gd_snorm_storage(format),w,h,d);
     if(!upload_ok())return;
     texture->width=w;texture->height=h;texture->originFormat=format;
     if(gd_snorm_storage(format)!=format)for(int i=0;i<levels;i++)gd_snorm_define(texture,target,i,true);

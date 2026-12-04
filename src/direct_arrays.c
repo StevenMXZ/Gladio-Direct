@@ -482,6 +482,51 @@ static void draw_first_vertex(GLenum mode,int first,int count,GLenum type,const 
     GLBuffer_bind(GL_ELEMENT_ARRAY_BUFFER,saved);
     free(output);
 }
+/* Bounded, opt-in metadata capture for atlas rendering. No pixel or buffer
+   readback and no changes to application texture bindings or sampler state. */
+static void profile_atlas_bindings(GLRenderer* r) {
+    ShaderProgram* p=r->clientState.program;
+    if(!r->profile.enabled || !p || p->profileAtlasExamined)return;
+    p->profileAtlasExamined=true;
+    if(r->atlasProgramDumps>=16)return;
+    bool captured=false;
+    const char* names[]={"gradient_atlas","bitmap_atlas","bitmap_atlas_info"};
+    const GLenum targets[]={GL_TEXTURE_2D,GL_TEXTURE_2D_ARRAY,GL_TEXTURE_BUFFER};
+    const GLenum bindings[]={GL_TEXTURE_BINDING_2D,GL_TEXTURE_BINDING_2D_ARRAY,GL_TEXTURE_BINDING_BUFFER};
+    GLint active;glGetIntegerv(GL_ACTIVE_TEXTURE,&active);
+    for(unsigned i=0;i<3;i++) {
+        GLint location=glGetUniformLocation(p->id,names[i]),unit=0;
+        if(location<0)continue;
+        if(!captured){r->atlasProgramDumps++;captured=true;}
+        glGetUniformiv(p->id,location,&unit);
+        if(unit<0 || unit>=MAX_TEXTURE_BINDINGS) {
+            println("GladioAtlas program=%u sampler=%s unit=%d outside_tracking=1",p->id,names[i],unit);
+            continue;
+        }
+        glActiveTexture(GL_TEXTURE0+unit);
+        GLint texture=0;glGetIntegerv(bindings[i],&texture);
+        GLTexture* logical=r->clientState.texture[unit][indexOfGLTarget(targets[i])];
+        println("GladioAtlas program=%u sampler=%s unit=%d logical=%u native=%d tracked_native=%u direct_unsafe=%d",
+                p->id,names[i],unit,logical?logical->name:0,texture,logical?logical->id:0,p->directUnsafe);
+        if(!texture || targets[i]==GL_TEXTURE_BUFFER)continue;
+        GLint base=0,max=0,min=0,w=0,h=0,d=1,format=0,sampler=0,lastWidth=0;
+        glGetTexParameteriv(targets[i],GL_TEXTURE_BASE_LEVEL,&base);
+        glGetTexParameteriv(targets[i],GL_TEXTURE_MAX_LEVEL,&max);
+        glGetTexParameteriv(targets[i],GL_TEXTURE_MIN_FILTER,&min);
+        glGetIntegerv(GL_SAMPLER_BINDING,&sampler);
+        if(sampler)glGetSamplerParameteriv(sampler,GL_TEXTURE_MIN_FILTER,&min);
+        glGetTexLevelParameteriv(targets[i],base,GL_TEXTURE_WIDTH,&w);
+        glGetTexLevelParameteriv(targets[i],base,GL_TEXTURE_HEIGHT,&h);
+        glGetTexLevelParameteriv(targets[i],base,GL_TEXTURE_INTERNAL_FORMAT,&format);
+        if(i==1)glGetTexLevelParameteriv(targets[i],base,GL_TEXTURE_DEPTH,&d);
+        GLint last=base,extent=w>h?w:h;
+        while(extent>1 && last<max){extent>>=1;last++;}
+        glGetTexLevelParameteriv(targets[i],last,GL_TEXTURE_WIDTH,&lastWidth);
+        println("GladioAtlasImage program=%u sampler=%s size=%dx%dx%d format=0x%x base=%d max=%d min=0x%x sampler_object=%d last_level=%d last_width=%d",
+                p->id,names[i],w,h,d,format,base,max,min,sampler,last,lastWidth);
+    }
+    glActiveTexture(active);
+}
 static void draw_internal(GLenum mode,int first,int count,GLenum type,const void* indices,int instances,int basevertex,bool processRestart,GLuint rangeStart,GLuint rangeEnd){
     if(!gd_api_state_change())return;
     if(first<0||count<0||instances<0||mode>GL_POLYGON){gd_api_error(GL_INVALID_VALUE);return;}
@@ -491,6 +536,7 @@ static void draw_internal(GLenum mode,int first,int count,GLenum type,const void
        ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB)||ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB))&&!gd_glx_require_unflipped("shader-coordinates"))return;
     if(type&&type!=GL_UNSIGNED_BYTE&&type!=GL_UNSIGNED_SHORT&&type!=GL_UNSIGNED_INT){gd_api_error(GL_INVALID_ENUM);return;}
     if(!GLRenderer_shouldDraw(currentRenderer))return;
+    profile_atlas_bindings(currentRenderer);
     if(processRestart&&type&&(currentRenderer->state.primitiveRestart||currentRenderer->state.primitiveRestartFixed)){
         draw_restart(mode,count,type,indices,instances,basevertex);return;
     }

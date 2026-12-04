@@ -449,6 +449,11 @@ API(void,glStencilOpSeparate,(GLenum face,GLenum sfail,GLenum dpfail,GLenum dppa
 API(void,glTexBuffer,(GLenum target,GLenum internalformat,GLuint buffer)){
     if(!gd_api_state_change()){return;}
     glTexBuffer(target,internalformat,buffer);
+    if(currentRenderer->profile.enabled && currentRenderer->atlasBufferDumps<16) {
+        currentRenderer->atlasBufferDumps++;
+        GLBuffer* b=SparseArray_get(currentRenderer->clientState.buffers,buffer);
+        println("GladioAtlasBuffer texture=%u format=0x%x buffer=%u bytes=%d",GLTexture_getBindingId(target),internalformat,buffer,b?b->size:-1);
+    }
 }
 API(void,glTexBufferRange,(GLenum target,GLenum internalformat,GLuint buffer,GLintptr offset,GLsizeiptr size)){
     if(!gd_api_state_change()){return;}

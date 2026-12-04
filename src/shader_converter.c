@@ -13,6 +13,7 @@
 #define GL_INTERFACE_BLOCK 0XFF02
 #define GL_NUMERIC_STRUCT 0XFF03
 
+#define TYPE_QUALIFIER_BUFFER 7
 #define TYPE_QUALIFIER_NONE 0
 #define TYPE_QUALIFIER_CONST 1
 #define TYPE_QUALIFIER_IN 2
@@ -157,6 +158,7 @@ static int getTypeQualifierAsEnum(char* name) {
     else if (strcmp(name, "uniform") == 0) return TYPE_QUALIFIER_UNIFORM;
     else if (strcmp(name, "attribute") == 0) return TYPE_QUALIFIER_ATTRIBUTE;
     else if (strcmp(name, "varying") == 0) return TYPE_QUALIFIER_VARYING;
+    else if (strcmp(name, "buffer") == 0) return TYPE_QUALIFIER_BUFFER;
     return 0;
 }
 
@@ -168,6 +170,7 @@ static const char* getTypeQualifierAsString(uint8_t qualifier) {
         case TYPE_QUALIFIER_UNIFORM: return "uniform";
         case TYPE_QUALIFIER_ATTRIBUTE: return "attribute";
         case TYPE_QUALIFIER_VARYING: return "varying";
+        case TYPE_QUALIFIER_BUFFER: return "buffer";
         default:
             return "";
     }
@@ -652,7 +655,8 @@ static void extractShaderDataTypes(ShaderCode* shaderCode, char* line) {
                     else if (componentType == GL_NONE && (
                              typeQualifier == TYPE_QUALIFIER_IN ||
                              typeQualifier == TYPE_QUALIFIER_OUT ||
-                             typeQualifier == TYPE_QUALIFIER_UNIFORM)) {
+                             typeQualifier == TYPE_QUALIFIER_UNIFORM ||
+                             typeQualifier == TYPE_QUALIFIER_BUFFER)) {
                         ShaderVariable* variable = calloc(1, sizeof(ShaderVariable));
                         variable->blockName = strdup(name);
                         variable->type = GL_INTERFACE_BLOCK;
@@ -1867,8 +1871,21 @@ static NumericValue numeric_operand(NumericParser *p, unsigned depth) {
                     numeric_cast(p, arguments[i], shape);
                 }
             }
-            else if (!strcmp(name, "dot") || !strcmp(name, "length") || !strcmp(name, "distance"))
+            else if (!strcmp(name, "dot") || !strcmp(name, "length") || !strcmp(name, "distance")) {
                 value.type = GL_FLOAT;
+                for(unsigned i=0;i<count;i++)
+                    if(numeric_int(arguments[i].type))
+                        numeric_cast(p,arguments[i],numeric_float_shape(arguments[i].type));
+            }
+            else if (!strcmp(name,"atomicCompSwap") && count==3 &&
+                     (arguments[0].type==GL_INT || arguments[0].type==GL_UNSIGNED_INT)) {
+                /* The atomic memory argument must remain an lvalue. Desktop
+                   overload resolution converts only compare/data to its type. */
+                value.type=arguments[0].type;
+                for(unsigned i=1;i<3;i++)
+                    if(numeric_int(arguments[i].type) && getGLTypeComponentCount(arguments[i].type)==1)
+                        numeric_cast(p,arguments[i],value.type);
+            }
             else if (count && !strcmp(name,"textureSize")) {
                 switch(arguments[0].type) {
                 case GL_SAMPLER_2D:case GL_SAMPLER_2D_SHADOW:case GL_SAMPLER_CUBE:case GL_SAMPLER_CUBE_SHADOW:
@@ -2031,6 +2048,10 @@ static NumericValue numeric_expression(NumericParser *p, int minimum, unsigned d
         }
         if (precedence == 1)
             numeric_cast(p, rhs, lhs.type);
+        else if ((precedence>=5 && precedence<=7) && numeric_int(lhs.type) && numeric_int(rhs.type)) {
+            GLenum result=numeric_promote(lhs,rhs);
+            numeric_cast(p,lhs,result);numeric_cast(p,rhs,result);lhs.type=result;
+        }
         else if (precedence == 8 || precedence == 9 || precedence == 11 || precedence == 12) {
             GLenum result = numeric_promote(lhs, rhs);
             numeric_cast(p, lhs, result);
@@ -3153,7 +3174,7 @@ static void linkShaderProgram(ShaderProgram* program) {
         return;
     }
     program->hasBuiltinUniforms=false;program->hasBuiltinColor=false;
-    program->directUnsafe=false;
+    program->directUnsafe=false;program->profileAtlasExamined=false;
     /* Coordinate-dependent fragment inputs and derivatives need additional
        shader translation. Keep the conventional path for these programs. */
     for(int i=0;i<program->attachedShaders.size;i++){

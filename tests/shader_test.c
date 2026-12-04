@@ -302,6 +302,16 @@ int main(int argc, char** argv) {
     source(volume,1,&volume_source,NULL);compile(volume);check_shader(volume,get_shader,shader_log);
     compile(volume);check_shader(volume,get_shader,shader_log);
     delete_shader(volume);
+    /* A desktop unsigned compare literal in atomicCompSwap must not wrap
+       its writable storage argument in a cast. Let the native ES compiler
+       validate both uint and signed overloads. */
+    const char* atomic_source="#version 430 core\n"
+        "layout(std430,binding=0) buffer Counters {uint latch;int signedLatch;};\n"
+        "out vec4 color;\nvoid main(){uint next=2u;uint prior=atomicCompSwap(latch,16384,next);"
+        "int old=atomicCompSwap(signedLatch,16384,2);color=vec4(float(prior+uint(old)));}\n";
+    GLuint atomic_shader=create_shader(GL_FRAGMENT_SHADER);
+    source(atomic_shader,1,&atomic_source,NULL);compile(atomic_shader);
+    check_shader(atomic_shader,get_shader,shader_log);delete_shader(atomic_shader);
     /* Desktop GLSL implicit conversions must not turn masks/indices into floats. */
     const char* numeric_source = "#version 150\n"
         "uniform float uTile;\n"
@@ -313,7 +323,7 @@ int main(int argc, char** argv) {
         "float values[2]; values[0]=0; values[i]=1;\n"
         "ivec2 iv=ivec2(2,4); float elem=iv[1]; float inc=i++; float comma=(1,3);\n"
         "if(uTile != 0 || choose(f) != 0 || curve(f) != 2.5 || g != 3.0 ||\n"
-        "bits != 8u || values[i-1] != 1.0 || elem != 4.0 || inc != 1.0 || comma != 3.0) color=vec4(1,0,0,1);\n"
+        "(mask & (16384 - 1)) != 255u || (mask ^ 255) != 0u || (mask | 256) != 511u || (5/2) != 2 || dot(ivec2(3,4),ivec2(3,4)) != 25.0 || length(ivec2(3,4)) != 5.0 || distance(ivec2(0),ivec2(3,4)) != 5.0 || bits != 8u || values[i-1] != 1.0 || elem != 4.0 || inc != 1.0 || comma != 3.0) color=vec4(1,0,0,1);\n"
         "else color=vec4(0,1,0,1); }\n";
     /* Mixed min overloads with integer vectors and member expressions. */
     const char* min_source="#version 150\n"
