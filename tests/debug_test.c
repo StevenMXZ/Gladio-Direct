@@ -17,6 +17,13 @@ int main(int argc,char** argv) {
     LOAD(PFNGLGETERRORPROC,error,"glGetError");
     LOAD(PFNGLGENTEXTURESPROC,gen,"glGenTextures");LOAD(PFNGLBINDTEXTUREPROC,bind,"glBindTexture");
     LOAD(PFNGLOBJECTLABELPROC,label,"glObjectLabel");LOAD(PFNGLGETOBJECTLABELPROC,get_label,"glGetObjectLabelKHR");
+    /* Reserve real driver names without allocating desktop names. This catches
+       accidental labeling of another object when the namespaces diverge. */
+    void* host=dlopen("libEGL.so.1",RTLD_NOW|RTLD_LOCAL);assert(host);
+    void (*(*host_proc)(const char*))(void)=dlsym(host,"eglGetProcAddress");assert(host_proc);
+    PFNGLGENTEXTURESPROC native_gen=(PFNGLGENTEXTURESPROC)host_proc("glGenTextures");assert(native_gen);
+    PFNGLDELETETEXTURESPROC native_delete=(PFNGLDELETETEXTURESPROC)host_proc("glDeleteTextures");assert(native_delete);
+    GLuint reserved[16];native_gen(16,reserved);
     GLuint tex;gen(1,&tex);bind(GL_TEXTURE_2D,tex);
     /* Exact failing call's argument class from the dump; must return an error. */
     assert(!error());label(0x82e6,tex,-1,"texture");
@@ -51,5 +58,6 @@ int main(int argc,char** argv) {
     GLsync sync=fence(GL_SYNC_GPU_COMMANDS_COMPLETE,0);assert(sync);
     ptr_label(sync,-1,"sync");get_ptr_label(sync,sizeof(text),&length,text);assert(length==4&&!strcmp(text,"sync"));delete_sync(sync);
     LOAD(PFNGLDELETETEXTURESPROC,delete_tex,"glDeleteTextures");delete_tex(1,&tex);assert(!error());
+    native_delete(16,reserved);dlclose(host);
     gd_context_destroy(ctx);assert(gd_context_release());assert(gd_runtime_shutdown());return 0;
 }
