@@ -21,15 +21,23 @@
 typedef struct GLVertexAttrib {
 #ifdef GL_SERVER
     bool normalized, integer;
+    GLuint bindingIndex, relativeOffset;
+    bool separateBinding;
     int type;
     GLuint boundArrayBuffer;
     int size;
 #endif
     void* pointer;
-    GLsizei stride;
+    GLsizei stride, declaredStride;
     GLuint divisor;
     uint8_t state;
 } GLVertexAttrib;
+
+typedef struct GDVertexBinding {
+    GLuint buffer, divisor;
+    GLintptr offset;
+    GLsizei stride;
+} GDVertexBinding;
 
 typedef struct GLVertexArrayObject {
     GLuint name;
@@ -37,8 +45,10 @@ typedef struct GLVertexArrayObject {
     GLVertexAttrib attribs[VERTEX_ATTRIB_COUNT];
     GLBuffer* buffer[MAX_BUFFER_TARGETS];
     GLuint bgraBuffer;
+    GDVertexBinding bindings[MAX_GENERIC_VERTEX_ATTRIBS];
 } GLVertexArrayObject;
 
+extern void gd_vertex_refresh_binding(GLVertexArrayObject* vao, GLuint binding);
 extern void GLVertexArrayObject_setAttribState(GLClientState* clientState, GLuint index, uint8_t state, bool clear);
 extern void GLVertexArrayObject_setBound(GLClientState* clientState, GLuint id);
 extern void GLVertexArrayObject_delete(GLClientState* clientState, GLuint id);

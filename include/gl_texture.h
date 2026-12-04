@@ -8,8 +8,8 @@
  * Client uploads keep a small CPU shadow; PBO uploads keep a GPU shadow. */
 typedef struct GDBCLevel {
     GLenum target,format;
-    GLint level,width,height;
-    bool native;
+    GLint level,width,height,depth;
+    bool native,decoded;
     unsigned char* blocks;
     GLuint buffer;
     struct GDBCLevel* next;
@@ -18,6 +18,7 @@ typedef struct GLTexture {
     GLuint id,name;
     bool bound;
     GLenum type;
+    GLenum logicalTarget;
     GLint originFormat;
     int width;
     int height;
@@ -30,6 +31,7 @@ GDBCLevel* gd_bc_level(GLTexture*, GLenum target, GLint level);
 GDBCLevel* gd_bc_define(GLTexture*, GLenum target, GLint level, GLenum format, GLint width, GLint height, bool native);
 void gd_bc_forget(GLTexture*, GLenum target, GLint level);
 void gd_bc_clear(GLTexture*);
+bool gd_bc_update_layers(GDBCLevel*, GLint x, GLint y, GLint z, GLsizei w, GLsizei h, GLsizei d, const void* data, bool pbo);
 bool gd_bc_update(GDBCLevel*, GLint x, GLint y, GLsizei w, GLsizei h, const void* data, bool pbo);
 void* gd_bc_read(GDBCLevel*);
 bool gd_bc_read_pbo(GDBCLevel*, GLuint buffer, GLintptr offset);

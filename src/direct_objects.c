@@ -32,7 +32,7 @@ static bool buffer_target(GLenum target){
         return false;
     }
 }
-static bool tex_target(GLenum target){return target==GL_TEXTURE_1D||target==GL_TEXTURE_2D||target==GL_TEXTURE_RECTANGLE||target==GL_TEXTURE_3D||target==GL_TEXTURE_CUBE_MAP||target==GL_TEXTURE_2D_ARRAY||target==GL_TEXTURE_1D_ARRAY||(target>=GL_TEXTURE_CUBE_MAP_POSITIVE_X&&target<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z);}
+static bool tex_target(GLenum target){return target==GL_TEXTURE_2D_MULTISAMPLE||target==GL_TEXTURE_2D_MULTISAMPLE_ARRAY||target==GL_TEXTURE_CUBE_MAP_ARRAY||target==GL_TEXTURE_BUFFER||target==GL_TEXTURE_1D||target==GL_TEXTURE_2D||target==GL_TEXTURE_RECTANGLE||target==GL_TEXTURE_3D||target==GL_TEXTURE_CUBE_MAP||target==GL_TEXTURE_2D_ARRAY||target==GL_TEXTURE_1D_ARRAY||(target>=GL_TEXTURE_CUBE_MAP_POSITIVE_X&&target<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z);}
 API(void,glGenBuffers,(GLsizei n,GLuint* ids)){if(gd_api_state_change())glGenBuffers(n,ids);}
 API(void,glBindBuffer,(GLenum target,GLuint id)){
     if(!gd_api_state_change())return;if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}GLBuffer* existing=SparseArray_get(currentRenderer->clientState.buffers,id);
@@ -796,7 +796,10 @@ API(void,glFramebufferTexture2D,(GLenum target,GLenum attachment,GLenum textarge
 }
 API(void,glFramebufferTextureLayer,(GLenum target,GLenum attachment,GLuint id,GLint level,GLint layer)){
     if(!gd_api_state_change())return;GLTexture* t=id?GLTexture_get(id):NULL;
-    glFramebufferTextureLayer(target,attachment,t?t->id:0,level,layer);
+    if(t&&t->type==GL_TEXTURE_CUBE_MAP) {
+        if(layer<0||layer>=6){gd_api_error(GL_INVALID_VALUE);return;}
+        glFramebufferTexture2D(target,attachment,GL_TEXTURE_CUBE_MAP_POSITIVE_X+layer,t->id,level);
+    } else glFramebufferTextureLayer(target,attachment,t?t->id:0,level,layer);
 }
 API(void,glGetFramebufferAttachmentParameteriv,(GLenum target,GLenum attachment,GLenum pname,GLint* params)){
     if(!gd_api_state_change())return;
@@ -819,6 +822,13 @@ API(void,glGetFramebufferAttachmentParameteriv,(GLenum target,GLenum attachment,
         }
     }
     glGetFramebufferAttachmentParameteriv(target,attachment,pname,params);
+    if(pname==GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME && *params) {
+        GLint type=0;glGetFramebufferAttachmentParameteriv(target,attachment,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,&type);
+        if(type==GL_TEXTURE)for(int i=0;i<currentRenderer->clientState.textures->size;i++) {
+            GLTexture* t=currentRenderer->clientState.textures->entries[i].value;
+            if(t->id==(GLuint)*params){*params=t->name;break;}
+        }
+    }
 }
 API(void,glBindRenderbuffer,(GLenum target,GLuint id)){
     if(!gd_api_state_change())return;currentRenderer->clientState.renderbuffer=id;glBindRenderbuffer(target,id);
@@ -901,4 +911,82 @@ API(void,glBlitNamedFramebuffer,(GLuint readFramebuffer,GLuint drawFramebuffer,
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,saved[1]);
     memcpy(currentRenderer->clientState.framebuffer,saved,sizeof(saved));
     gd_context_update_clip();
+}
+
+/* Volume/array compressed storage keeps compressed blocks for desktop reads.
+ * Native BCn drivers receive the original upload; the software route decodes
+ * one layer at a time, without retaining an RGBA mirror. */
+static bool bc_volume_target(GLenum target) {
+    if(target==GL_TEXTURE_3D||target==GL_TEXTURE_2D_ARRAY||target==GL_TEXTURE_CUBE_MAP_ARRAY)return true;
+    gd_api_error(GL_INVALID_ENUM);return false;
+}
+void gd_texture_storage_3d(GLenum target,GLsizei levels,GLenum format,GLsizei w,GLsizei h,GLsizei d) {
+    if(!bc_volume_target(target))return;
+    GLint limit,layers;
+    glGetIntegerv(target==GL_TEXTURE_3D?GL_MAX_3D_TEXTURE_SIZE:GL_MAX_TEXTURE_SIZE,&limit);
+    glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS,&layers);
+    unsigned maxLevels=0;for(unsigned n=MAX(w,MAX(h,target==GL_TEXTURE_3D?d:1));n;n>>=1)maxLevels++;
+    if(w<=0||h<=0||d<=0||w>limit||h>limit||d>(target==GL_TEXTURE_3D?limit:layers)||levels<=0||(unsigned)levels>maxLevels||
+       (target==GL_TEXTURE_CUBE_MAP_ARRAY && (d%6||w!=h))){gd_api_error(GL_INVALID_VALUE);return;}
+    GLTexture* texture=GLTexture_getBound(target);if(!texture){gd_api_error(GL_INVALID_OPERATION);return;}
+    GLint immutable=0;glGetTexParameteriv(target,GL_TEXTURE_IMMUTABLE_FORMAT,&immutable);
+    if(immutable){gd_api_error(GL_INVALID_OPERATION);return;}
+    bool bc=format>=0x83f0&&format<=0x83f3,decoded=bc&&!native_s3tc(format);
+    glTexStorage3D(target,levels,decoded?GL_RGBA8:format,w,h,d);
+    if(!upload_ok())return;
+    texture->width=w;texture->height=h;texture->originFormat=format;
+    if(bc)for(GLint i=0;i<levels;i++) {
+        GDBCLevel* entry=gd_bc_define(texture,target,i,format,MAX(1,w>>i),MAX(1,h>>i),true);
+        if(entry){entry->depth=target==GL_TEXTURE_3D?MAX(1,d>>i):d;entry->decoded=decoded;}
+    }
+}
+static bool bc_volume_size(GLenum format,GLsizei w,GLsizei h,GLsizei d,GLsizei size,const void* data) {
+    if(w<=0||h<=0||d<=0||w>16384||h>16384||size<0 || (uint64_t)getCompressedImageSize(format,w,h,0)*(uint64_t)d!=(uint64_t)size){gd_api_error(GL_INVALID_VALUE);return false;}
+    GLBuffer* pbo=GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER);
+    if(pbo&&((uintptr_t)data>(uint64_t)pbo->size||(uint64_t)size>(uint64_t)pbo->size-(uintptr_t)data)){gd_api_error(GL_INVALID_OPERATION);return false;}
+    return true;
+}
+static bool upload_decoded_volume(GLenum target,GLint level,GLint x,GLint y,GLint z,GLsizei w,GLsizei h,GLsizei d,GLenum format,const void* data) {
+    GLsizei slice=getCompressedImageSize(format,w,h,0);
+    for(GLsizei i=0;i<d;i++) {
+        const void* blocks=(const void*)((uintptr_t)data+(size_t)i*slice);
+        void* rgba=decode_blocks(format,w,h,slice,blocks);
+        if(!rgba)return false;
+        GLint saved[7];unpack_dense(saved,false);
+        glTexSubImage3D(target,level,x,y,z+i,w,h,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+        unpack_dense(saved,true);free(rgba);
+    }
+    return true;
+}
+void gd_compressed_image_3d(GLenum target,GLint level,GLenum format,GLsizei w,GLsizei h,GLsizei d,GLint border,GLsizei size,const void* data) {
+    if(format<0x83f0||format>0x83f3){glCompressedTexImage3D(target,level,format,w,h,d,border,size,data);return;}
+    if(!bc_volume_target(target)||!bc_volume_size(format,w,h,d,size,data))return;
+    if(level<0||level>30||border){gd_api_error(GL_INVALID_VALUE);return;}
+    GLTexture* texture=GLTexture_getBound(target);if(!texture){gd_api_error(GL_INVALID_OPERATION);return;}
+    GLint immutable=0;glGetTexParameteriv(target,GL_TEXTURE_IMMUTABLE_FORMAT,&immutable);
+    if(immutable){gd_api_error(GL_INVALID_OPERATION);return;}
+    bool decoded=!native_s3tc(format),hasData=data||GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER);
+    if(decoded) {
+        GLint saved[7];unpack_dense(saved,false);
+        glTexImage3D(target,level,GL_RGBA8,w,h,d,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+        unpack_dense(saved,true);
+        if(hasData&&!upload_decoded_volume(target,level,0,0,0,w,h,d,format,data))return;
+    } else glCompressedTexImage3D(target,level,format,w,h,d,0,size,data);
+    if(!upload_ok())return;
+    GDBCLevel* entry=gd_bc_define(texture,target,level,format,w,h,true);
+    if(!entry){gd_api_error(GL_OUT_OF_MEMORY);return;}
+    entry->depth=d;entry->decoded=decoded;
+    if(hasData&&!gd_bc_update_layers(entry,0,0,0,w,h,d,data,GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER)!=NULL))gd_api_error(GL_OUT_OF_MEMORY);
+    if(!level){texture->originFormat=format;texture->width=w;texture->height=h;}
+}
+void gd_compressed_subimage_3d(GLenum target,GLint level,GLint x,GLint y,GLint z,GLsizei w,GLsizei h,GLsizei d,GLenum format,GLsizei size,const void* data) {
+    if(format<0x83f0||format>0x83f3){glCompressedTexSubImage3D(target,level,x,y,z,w,h,d,format,size,data);return;}
+    if(!bc_volume_target(target)||!bc_volume_size(format,w,h,d,size,data))return;
+    GDBCLevel* entry=gd_bc_level(GLTexture_getBound(target),target,level);
+    if(!entry||entry->format!=format){gd_api_error(GL_INVALID_OPERATION);return;}
+    if(x<0||y<0||z<0||x>entry->width||y>entry->height||z>entry->depth||w>entry->width-x||h>entry->height-y||d>entry->depth-z||x%4||y%4||(w%4&&x+w!=entry->width)||(h%4&&y+h!=entry->height)){gd_api_error(GL_INVALID_VALUE);return;}
+    if(!data&&!GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER)){gd_api_error(GL_INVALID_OPERATION);return;}
+    if(entry->decoded) {if(!upload_decoded_volume(target,level,x,y,z,w,h,d,format,data))return;}
+    else glCompressedTexSubImage3D(target,level,x,y,z,w,h,d,format,size,data);
+    if(!gd_bc_update_layers(entry,x,y,z,w,h,d,data,GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER)!=NULL))gd_api_error(GL_OUT_OF_MEMORY);
 }

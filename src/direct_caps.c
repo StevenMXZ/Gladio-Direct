@@ -66,9 +66,34 @@ static GDHostExtensions* timer(void) {
     return host;
 }
 
+bool gd_query_readable(GLuint id, GLenum pname) {
+    if(pname!=GL_QUERY_RESULT && pname!=GL_QUERY_RESULT_AVAILABLE && pname!=GL_QUERY_RESULT_NO_WAIT && pname!=GL_QUERY_TARGET){gd_api_error(GL_INVALID_ENUM);return false;}
+    GDNamedQuery* named=SparseArray_get(&currentRenderer->namedQueries,id);
+    if((named&&!named->target)||(!named&&!glIsQuery(id))){gd_api_error(GL_INVALID_OPERATION);return false;}
+    if(named && named->issued && named->target!=GL_TIMESTAMP) {
+        GLint active=0;GLenum target=named->target==GL_SAMPLES_PASSED?GL_ANY_SAMPLES_PASSED:named->target;
+        if(target==GL_TIME_ELAPSED && currentRenderer->host.timerQuery)currentRenderer->host.getQuery(target,GL_CURRENT_QUERY,&active);
+        else glGetQueryiv(target,GL_CURRENT_QUERY,&active);
+        if((GLuint)active==id){gd_api_error(GL_INVALID_OPERATION);return false;}
+    }
+    return true;
+}
+
 API(void, glBeginQuery, (GLenum target, GLuint id)) {
     if (!gd_api_state_change())
         return;
+    if(target!=GL_TIME_ELAPSED && target!=GL_SAMPLES_PASSED && target!=GL_ANY_SAMPLES_PASSED && target!=GL_ANY_SAMPLES_PASSED_CONSERVATIVE && target!=GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN && target!=GL_PRIMITIVES_GENERATED){gd_api_error(GL_INVALID_ENUM);return;}
+    if(target==GL_TIME_ELAPSED&&!currentRenderer->host.timerQuery){gd_api_error(GL_INVALID_OPERATION);return;}
+    GDNamedQuery* named=SparseArray_get(&currentRenderer->namedQueries,id);
+    if(named) {
+        if(named->target && named->target!=target){gd_api_error(GL_INVALID_OPERATION);return;}
+        GLenum nativeTarget=target==GL_SAMPLES_PASSED?GL_ANY_SAMPLES_PASSED:target;
+        GLint active=0;
+        if(target==GL_TIME_ELAPSED)currentRenderer->host.getQuery(nativeTarget,GL_CURRENT_QUERY,&active);
+        else glGetQueryiv(nativeTarget,GL_CURRENT_QUERY,&active);
+        if(active){gd_api_error(GL_INVALID_OPERATION);return;}
+        named->target=target;named->issued=true;
+    }
     if (target == GL_TIME_ELAPSED) {
         GDHostExtensions* host = timer();
         if (host)
@@ -114,6 +139,22 @@ API(void, glGetQueryiv, (GLenum target, GLenum pname, GLint* params)) {
 API(void, glGetQueryObjectiv, (GLuint id, GLenum pname, GLint* params)) {
     if (!gd_api_state_change())
         return;
+    if(!gd_query_readable(id,pname))return;
+    GDNamedQuery* named=SparseArray_get(&currentRenderer->namedQueries,id);
+    if(named&&!named->target){gd_api_error(GL_INVALID_OPERATION);return;}
+    if(pname==GL_QUERY_TARGET){if(named)*params=named->target;else gd_api_error(GL_INVALID_OPERATION);return;}
+    if(pname==GL_QUERY_RESULT_NO_WAIT) {
+        GLuint available=GL_FALSE;
+        if(named&&!named->issued)available=GL_TRUE;
+        else if(currentRenderer->host.timerQuery)currentRenderer->host.getQueryObjectUnsigned(id,GL_QUERY_RESULT_AVAILABLE,&available);
+        else glGetQueryObjectuiv(id,GL_QUERY_RESULT_AVAILABLE,&available);
+        if(!available)return;
+        pname=GL_QUERY_RESULT;
+    }
+    if(named&&!named->issued) {
+        if(pname!=GL_QUERY_RESULT && pname!=GL_QUERY_RESULT_AVAILABLE){gd_api_error(GL_INVALID_ENUM);return;}
+        *params=pname==GL_QUERY_RESULT_AVAILABLE?GL_TRUE:0;return;
+    }
     GDHostExtensions* host = &currentRenderer->host;
     if (host->timerQuery) {
         host->getQueryObject(id, pname, params);
@@ -127,6 +168,22 @@ API(void, glGetQueryObjectiv, (GLuint id, GLenum pname, GLint* params)) {
 API(void, glGetQueryObjectuiv, (GLuint id, GLenum pname, GLuint* params)) {
     if (!gd_api_state_change())
         return;
+    if(!gd_query_readable(id,pname))return;
+    GDNamedQuery* named=SparseArray_get(&currentRenderer->namedQueries,id);
+    if(named&&!named->target){gd_api_error(GL_INVALID_OPERATION);return;}
+    if(pname==GL_QUERY_TARGET){if(named)*params=named->target;else gd_api_error(GL_INVALID_OPERATION);return;}
+    if(pname==GL_QUERY_RESULT_NO_WAIT) {
+        GLuint available=GL_FALSE;
+        if(named&&!named->issued)available=GL_TRUE;
+        else if(currentRenderer->host.timerQuery)currentRenderer->host.getQueryObjectUnsigned(id,GL_QUERY_RESULT_AVAILABLE,&available);
+        else glGetQueryObjectuiv(id,GL_QUERY_RESULT_AVAILABLE,&available);
+        if(!available)return;
+        pname=GL_QUERY_RESULT;
+    }
+    if(named&&!named->issued) {
+        if(pname!=GL_QUERY_RESULT && pname!=GL_QUERY_RESULT_AVAILABLE){gd_api_error(GL_INVALID_ENUM);return;}
+        *params=pname==GL_QUERY_RESULT_AVAILABLE?GL_TRUE:0;return;
+    }
     GDHostExtensions* host = &currentRenderer->host;
     if (host->timerQuery)
         host->getQueryObjectUnsigned(id, pname, params);
@@ -137,6 +194,12 @@ API(void, glGetQueryObjectuiv, (GLuint id, GLenum pname, GLuint* params)) {
 API(void, glQueryCounter, (GLuint id, GLenum target)) {
     if (!gd_api_state_change())
         return;
+    if(target!=GL_TIMESTAMP){gd_api_error(GL_INVALID_ENUM);return;}
+    GDNamedQuery* named=SparseArray_get(&currentRenderer->namedQueries,id);
+    if(named) {
+        if((named->target && named->target!=GL_TIMESTAMP) || target!=GL_TIMESTAMP){gd_api_error(GL_INVALID_OPERATION);return;}
+        named->target=target;named->issued=true;
+    }
     GDHostExtensions* host = timer();
     if (host)
         host->queryCounter(id, target);
@@ -145,17 +208,49 @@ API(void, glQueryCounter, (GLuint id, GLenum target)) {
 API(void, glGetQueryObjecti64v, (GLuint id, GLenum pname, GLint64* params)) {
     if (!gd_api_state_change())
         return;
-    GDHostExtensions* host = timer();
-    if (host)
-        host->getQueryObject64(id, pname, params);
+    if(!gd_query_readable(id,pname))return;
+    GDNamedQuery* named=SparseArray_get(&currentRenderer->namedQueries,id);
+    if(named&&!named->target){gd_api_error(GL_INVALID_OPERATION);return;}
+    if(pname==GL_QUERY_TARGET){if(named)*params=named->target;else gd_api_error(GL_INVALID_OPERATION);return;}
+    if(pname==GL_QUERY_RESULT_NO_WAIT) {
+        GLuint available=GL_FALSE;
+        if(named&&!named->issued)available=GL_TRUE;
+        else if(currentRenderer->host.timerQuery)currentRenderer->host.getQueryObjectUnsigned(id,GL_QUERY_RESULT_AVAILABLE,&available);
+        else glGetQueryObjectuiv(id,GL_QUERY_RESULT_AVAILABLE,&available);
+        if(!available)return;
+        pname=GL_QUERY_RESULT;
+    }
+    if(named&&!named->issued) {
+        if(pname!=GL_QUERY_RESULT && pname!=GL_QUERY_RESULT_AVAILABLE){gd_api_error(GL_INVALID_ENUM);return;}
+        *params=pname==GL_QUERY_RESULT_AVAILABLE?GL_TRUE:0;return;
+    }
+    GDHostExtensions* host=&currentRenderer->host;
+    if(host->timerQuery)host->getQueryObject64(id,pname,params);
+    else {GLuint result=0;glGetQueryObjectuiv(id,pname,&result);*params=result;}
 }
 
 API(void, glGetQueryObjectui64v, (GLuint id, GLenum pname, GLuint64* params)) {
     if (!gd_api_state_change())
         return;
-    GDHostExtensions* host = timer();
-    if (host)
-        host->getQueryObjectUnsigned64(id, pname, params);
+    if(!gd_query_readable(id,pname))return;
+    GDNamedQuery* named=SparseArray_get(&currentRenderer->namedQueries,id);
+    if(named&&!named->target){gd_api_error(GL_INVALID_OPERATION);return;}
+    if(pname==GL_QUERY_TARGET){if(named)*params=named->target;else gd_api_error(GL_INVALID_OPERATION);return;}
+    if(pname==GL_QUERY_RESULT_NO_WAIT) {
+        GLuint available=GL_FALSE;
+        if(named&&!named->issued)available=GL_TRUE;
+        else if(currentRenderer->host.timerQuery)currentRenderer->host.getQueryObjectUnsigned(id,GL_QUERY_RESULT_AVAILABLE,&available);
+        else glGetQueryObjectuiv(id,GL_QUERY_RESULT_AVAILABLE,&available);
+        if(!available)return;
+        pname=GL_QUERY_RESULT;
+    }
+    if(named&&!named->issued) {
+        if(pname!=GL_QUERY_RESULT && pname!=GL_QUERY_RESULT_AVAILABLE){gd_api_error(GL_INVALID_ENUM);return;}
+        *params=pname==GL_QUERY_RESULT_AVAILABLE?GL_TRUE:0;return;
+    }
+    GDHostExtensions* host=&currentRenderer->host;
+    if(host->timerQuery)host->getQueryObjectUnsigned64(id,pname,params);
+    else {GLuint result=0;glGetQueryObjectuiv(id,pname,&result);*params=result;}
 }
 
 API(void, glGetQueryObjecti64vEXT, (GLuint id, GLenum pname, GLint64* params)) {

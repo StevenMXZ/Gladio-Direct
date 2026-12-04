@@ -57,6 +57,12 @@ API(void, glFrontFace, (GLenum mode)) { if (state_change()) glFrontFace(mode); }
 API(void, glLineWidth, (GLfloat width)) { if (state_change()) glLineWidth(width); }
 API(void, glPixelStorei, (GLenum pname, GLint param)) {
     if (!state_change()) return;
+    if (pname==0x806c || pname==0x806b) {
+        if(param<0){gd_api_error(GL_INVALID_VALUE);return;}
+        if(pname==0x806c)currentRenderer->packImageHeight=param;
+        else currentRenderer->packSkipImages=param;
+        return;
+    }
     if (pname==GL_UNPACK_SWAP_BYTES) {currentRenderer->unpackSwapBytes=param!=0;return;}
     glPixelStorei(pname,param);
 }
@@ -254,6 +260,8 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
     if(currentRenderer && pname==GL_UNPACK_SWAP_BYTES){*params=currentRenderer->unpackSwapBytes;return;}
     if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q){*params=!!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));return;}
     switch (pname) {
+        case 0x806c:*params=currentRenderer->packImageHeight;return;
+        case 0x806b:*params=currentRenderer->packSkipImages;return;
         case GL_TEXTURE_1D: case GL_TEXTURE_2D: case GL_TEXTURE_3D:
         case GL_TEXTURE_CUBE_MAP: case GL_TEXTURE_RECTANGLE:
             *params = !!(currentRenderer->state.enabledTextures[currentRenderer->clientState.activeTexture] & getTexTargetFlag(pname)); return;

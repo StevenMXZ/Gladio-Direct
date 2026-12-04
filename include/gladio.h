@@ -26,7 +26,7 @@
 #define MAX_TEXTURES 8
 /* Programmable sampler bindings are independent of fixed-function coordinates. */
 #define MAX_TEXTURE_BINDINGS 192
-#define MAX_TEXTURE_TARGETS 4
+#define MAX_TEXTURE_TARGETS 8
 #define MAX_FRAMEBUFFER_TARGETS 3
 #define MAX_BUFFER_TARGETS 13
 #define MAX_ARB_PROGRAM_TARGETS 2
@@ -133,7 +133,10 @@ static inline uint8_t indexOfGLTarget(GLenum target) {
             return 3;
         case GL_UNIFORM_BUFFER:
             return 4;
+        case GL_TEXTURE_2D_MULTISAMPLE: return 4;
         case GL_TEXTURE_BUFFER: return 5;
+        case GL_TEXTURE_2D_MULTISAMPLE_ARRAY: return 6;
+        case GL_TEXTURE_CUBE_MAP_ARRAY: return 7;
         case GL_COPY_READ_BUFFER: return 6;
         case GL_COPY_WRITE_BUFFER: return 7;
         case GL_TRANSFORM_FEEDBACK_BUFFER: return 8;

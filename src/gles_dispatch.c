@@ -17,11 +17,13 @@ PFNGLBINDBUFFERPROC gd_glBindBuffer;
 PFNGLBINDBUFFERBASEPROC gd_glBindBufferBase;
 PFNGLBINDBUFFERRANGEPROC gd_glBindBufferRange;
 PFNGLBINDFRAMEBUFFERPROC gd_glBindFramebuffer;
+PFNGLBINDPROGRAMPIPELINEPROC gd_glBindProgramPipeline;
 PFNGLBINDRENDERBUFFERPROC gd_glBindRenderbuffer;
 PFNGLBINDSAMPLERPROC gd_glBindSampler;
 PFNGLBINDTEXTUREPROC gd_glBindTexture;
 PFNGLBINDTRANSFORMFEEDBACKPROC gd_glBindTransformFeedback;
 PFNGLBINDVERTEXARRAYPROC gd_glBindVertexArray;
+PFNGLBINDVERTEXBUFFERPROC gd_glBindVertexBuffer;
 PFNGLBLENDCOLORPROC gd_glBlendColor;
 PFNGLBLENDEQUATIONPROC gd_glBlendEquation;
 PFNGLBLENDEQUATIONSEPARATEPROC gd_glBlendEquationSeparate;
@@ -94,6 +96,7 @@ PFNGLFENCESYNCPROC gd_glFenceSync;
 PFNGLFINISHPROC gd_glFinish;
 PFNGLFLUSHPROC gd_glFlush;
 PFNGLFLUSHMAPPEDBUFFERRANGEPROC gd_glFlushMappedBufferRange;
+PFNGLFRAMEBUFFERPARAMETERIPROC gd_glFramebufferParameteri;
 PFNGLFRAMEBUFFERRENDERBUFFERPROC gd_glFramebufferRenderbuffer;
 PFNGLFRAMEBUFFERTEXTUREPROC gd_glFramebufferTexture;
 PFNGLFRAMEBUFFERTEXTURE2DPROC gd_glFramebufferTexture2D;
@@ -101,6 +104,7 @@ PFNGLFRAMEBUFFERTEXTURELAYERPROC gd_glFramebufferTextureLayer;
 PFNGLFRONTFACEPROC gd_glFrontFace;
 PFNGLGENBUFFERSPROC gd_glGenBuffers;
 PFNGLGENFRAMEBUFFERSPROC gd_glGenFramebuffers;
+PFNGLGENPROGRAMPIPELINESPROC gd_glGenProgramPipelines;
 PFNGLGENQUERIESPROC gd_glGenQueries;
 PFNGLGENRENDERBUFFERSPROC gd_glGenRenderbuffers;
 PFNGLGENSAMPLERSPROC gd_glGenSamplers;
@@ -125,6 +129,7 @@ PFNGLGETERRORPROC gd_glGetError;
 PFNGLGETFLOATVPROC gd_glGetFloatv;
 PFNGLGETFRAGDATALOCATIONPROC gd_glGetFragDataLocation;
 PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC gd_glGetFramebufferAttachmentParameteriv;
+PFNGLGETFRAMEBUFFERPARAMETERIVPROC gd_glGetFramebufferParameteriv;
 PFNGLGETINTEGER64I_VPROC gd_glGetInteger64i_v;
 PFNGLGETINTEGER64VPROC gd_glGetInteger64v;
 PFNGLGETINTEGERI_VPROC gd_glGetIntegeri_v;
@@ -165,6 +170,8 @@ PFNGLGETVERTEXATTRIBPOINTERVPROC gd_glGetVertexAttribPointerv;
 PFNGLGETVERTEXATTRIBFVPROC gd_glGetVertexAttribfv;
 PFNGLGETVERTEXATTRIBIVPROC gd_glGetVertexAttribiv;
 PFNGLHINTPROC gd_glHint;
+PFNGLINVALIDATEFRAMEBUFFERPROC gd_glInvalidateFramebuffer;
+PFNGLINVALIDATESUBFRAMEBUFFERPROC gd_glInvalidateSubFramebuffer;
 PFNGLISBUFFERPROC gd_glIsBuffer;
 PFNGLISENABLEDPROC gd_glIsEnabled;
 PFNGLISENABLEDIPROC gd_glIsEnabledi;
@@ -267,11 +274,15 @@ PFNGLVALIDATEPROGRAMPROC gd_glValidateProgram;
 PFNGLVERTEXATTRIB3FVPROC gd_glVertexAttrib3fv;
 PFNGLVERTEXATTRIB4FPROC gd_glVertexAttrib4f;
 PFNGLVERTEXATTRIB4FVPROC gd_glVertexAttrib4fv;
+PFNGLVERTEXATTRIBBINDINGPROC gd_glVertexAttribBinding;
 PFNGLVERTEXATTRIBDIVISORPROC gd_glVertexAttribDivisor;
+PFNGLVERTEXATTRIBFORMATPROC gd_glVertexAttribFormat;
 PFNGLVERTEXATTRIBI4IVPROC gd_glVertexAttribI4iv;
 PFNGLVERTEXATTRIBI4UIVPROC gd_glVertexAttribI4uiv;
+PFNGLVERTEXATTRIBIFORMATPROC gd_glVertexAttribIFormat;
 PFNGLVERTEXATTRIBIPOINTERPROC gd_glVertexAttribIPointer;
 PFNGLVERTEXATTRIBPOINTERPROC gd_glVertexAttribPointer;
+PFNGLVERTEXBINDINGDIVISORPROC gd_glVertexBindingDivisor;
 PFNGLVIEWPORTPROC gd_glViewport;
 PFNGLWAITSYNCPROC gd_glWaitSync;
 static PFNGLACTIVETEXTUREPROC native_glActiveTexture;
@@ -319,6 +330,11 @@ static void GL_APIENTRY watch_glBindFramebuffer(GLenum arg0,  GLuint arg1) {
     GD_CALL_WATCH("gles:glBindFramebuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glBindFramebuffer(arg0, arg1);
 }
+static PFNGLBINDPROGRAMPIPELINEPROC native_glBindProgramPipeline;
+static void GL_APIENTRY watch_glBindProgramPipeline(GLuint arg0) {
+    GD_CALL_WATCH("gles:glBindProgramPipeline", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBindProgramPipeline(arg0);
+}
 static PFNGLBINDRENDERBUFFERPROC native_glBindRenderbuffer;
 static void GL_APIENTRY watch_glBindRenderbuffer(GLenum arg0,  GLuint arg1) {
     GD_CALL_WATCH("gles:glBindRenderbuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
@@ -343,6 +359,11 @@ static PFNGLBINDVERTEXARRAYPROC native_glBindVertexArray;
 static void GL_APIENTRY watch_glBindVertexArray(GLuint arg0) {
     GD_CALL_WATCH("gles:glBindVertexArray", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glBindVertexArray(arg0);
+}
+static PFNGLBINDVERTEXBUFFERPROC native_glBindVertexBuffer;
+static void GL_APIENTRY watch_glBindVertexBuffer(GLuint arg0,  GLuint arg1,  GLintptr arg2,  GLsizei arg3) {
+    GD_CALL_WATCH("gles:glBindVertexBuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glBindVertexBuffer(arg0, arg1, arg2, arg3);
 }
 static PFNGLBLENDCOLORPROC native_glBlendColor;
 static void GL_APIENTRY watch_glBlendColor(GLfloat arg0,  GLfloat arg1,  GLfloat arg2,  GLfloat arg3) {
@@ -704,6 +725,11 @@ static void GL_APIENTRY watch_glFlushMappedBufferRange(GLenum arg0,  GLintptr ar
     GD_CALL_WATCH("gles:glFlushMappedBufferRange", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glFlushMappedBufferRange(arg0, arg1, arg2);
 }
+static PFNGLFRAMEBUFFERPARAMETERIPROC native_glFramebufferParameteri;
+static void GL_APIENTRY watch_glFramebufferParameteri(GLenum arg0,  GLenum arg1,  GLint arg2) {
+    GD_CALL_WATCH("gles:glFramebufferParameteri", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glFramebufferParameteri(arg0, arg1, arg2);
+}
 static PFNGLFRAMEBUFFERRENDERBUFFERPROC native_glFramebufferRenderbuffer;
 static void GL_APIENTRY watch_glFramebufferRenderbuffer(GLenum arg0,  GLenum arg1,  GLenum arg2,  GLuint arg3) {
     GD_CALL_WATCH("gles:glFramebufferRenderbuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
@@ -738,6 +764,11 @@ static PFNGLGENFRAMEBUFFERSPROC native_glGenFramebuffers;
 static void GL_APIENTRY watch_glGenFramebuffers(GLsizei arg0,  GLuint *arg1) {
     GD_CALL_WATCH("gles:glGenFramebuffers", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glGenFramebuffers(arg0, arg1);
+}
+static PFNGLGENPROGRAMPIPELINESPROC native_glGenProgramPipelines;
+static void GL_APIENTRY watch_glGenProgramPipelines(GLsizei arg0,  GLuint *arg1) {
+    GD_CALL_WATCH("gles:glGenProgramPipelines", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGenProgramPipelines(arg0, arg1);
 }
 static PFNGLGENQUERIESPROC native_glGenQueries;
 static void GL_APIENTRY watch_glGenQueries(GLsizei arg0,  GLuint *arg1) {
@@ -858,6 +889,11 @@ static PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC native_glGetFramebufferAttac
 static void GL_APIENTRY watch_glGetFramebufferAttachmentParameteriv(GLenum arg0,  GLenum arg1,  GLenum arg2,  GLint *arg3) {
     GD_CALL_WATCH("gles:glGetFramebufferAttachmentParameteriv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glGetFramebufferAttachmentParameteriv(arg0, arg1, arg2, arg3);
+}
+static PFNGLGETFRAMEBUFFERPARAMETERIVPROC native_glGetFramebufferParameteriv;
+static void GL_APIENTRY watch_glGetFramebufferParameteriv(GLenum arg0,  GLenum arg1,  GLint *arg2) {
+    GD_CALL_WATCH("gles:glGetFramebufferParameteriv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glGetFramebufferParameteriv(arg0, arg1, arg2);
 }
 static PFNGLGETINTEGER64I_VPROC native_glGetInteger64i_v;
 static void GL_APIENTRY watch_glGetInteger64i_v(GLenum arg0,  GLuint arg1,  GLint64 *arg2) {
@@ -1058,6 +1094,16 @@ static PFNGLHINTPROC native_glHint;
 static void GL_APIENTRY watch_glHint(GLenum arg0,  GLenum arg1) {
     GD_CALL_WATCH("gles:glHint", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glHint(arg0, arg1);
+}
+static PFNGLINVALIDATEFRAMEBUFFERPROC native_glInvalidateFramebuffer;
+static void GL_APIENTRY watch_glInvalidateFramebuffer(GLenum arg0,  GLsizei arg1,  const GLenum *arg2) {
+    GD_CALL_WATCH("gles:glInvalidateFramebuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glInvalidateFramebuffer(arg0, arg1, arg2);
+}
+static PFNGLINVALIDATESUBFRAMEBUFFERPROC native_glInvalidateSubFramebuffer;
+static void GL_APIENTRY watch_glInvalidateSubFramebuffer(GLenum arg0,  GLsizei arg1,  const GLenum *arg2,  GLint arg3,  GLint arg4,  GLsizei arg5,  GLsizei arg6) {
+    GD_CALL_WATCH("gles:glInvalidateSubFramebuffer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glInvalidateSubFramebuffer(arg0, arg1, arg2, arg3, arg4, arg5, arg6);
 }
 static PFNGLISBUFFERPROC native_glIsBuffer;
 static GLboolean GL_APIENTRY watch_glIsBuffer(GLuint arg0) {
@@ -1569,10 +1615,20 @@ static void GL_APIENTRY watch_glVertexAttrib4fv(GLuint arg0,  const GLfloat *arg
     GD_CALL_WATCH("gles:glVertexAttrib4fv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glVertexAttrib4fv(arg0, arg1);
 }
+static PFNGLVERTEXATTRIBBINDINGPROC native_glVertexAttribBinding;
+static void GL_APIENTRY watch_glVertexAttribBinding(GLuint arg0,  GLuint arg1) {
+    GD_CALL_WATCH("gles:glVertexAttribBinding", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glVertexAttribBinding(arg0, arg1);
+}
 static PFNGLVERTEXATTRIBDIVISORPROC native_glVertexAttribDivisor;
 static void GL_APIENTRY watch_glVertexAttribDivisor(GLuint arg0,  GLuint arg1) {
     GD_CALL_WATCH("gles:glVertexAttribDivisor", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glVertexAttribDivisor(arg0, arg1);
+}
+static PFNGLVERTEXATTRIBFORMATPROC native_glVertexAttribFormat;
+static void GL_APIENTRY watch_glVertexAttribFormat(GLuint arg0,  GLint arg1,  GLenum arg2,  GLboolean arg3,  GLuint arg4) {
+    GD_CALL_WATCH("gles:glVertexAttribFormat", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glVertexAttribFormat(arg0, arg1, arg2, arg3, arg4);
 }
 static PFNGLVERTEXATTRIBI4IVPROC native_glVertexAttribI4iv;
 static void GL_APIENTRY watch_glVertexAttribI4iv(GLuint arg0,  const GLint *arg1) {
@@ -1584,6 +1640,11 @@ static void GL_APIENTRY watch_glVertexAttribI4uiv(GLuint arg0,  const GLuint *ar
     GD_CALL_WATCH("gles:glVertexAttribI4uiv", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glVertexAttribI4uiv(arg0, arg1);
 }
+static PFNGLVERTEXATTRIBIFORMATPROC native_glVertexAttribIFormat;
+static void GL_APIENTRY watch_glVertexAttribIFormat(GLuint arg0,  GLint arg1,  GLenum arg2,  GLuint arg3) {
+    GD_CALL_WATCH("gles:glVertexAttribIFormat", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glVertexAttribIFormat(arg0, arg1, arg2, arg3);
+}
 static PFNGLVERTEXATTRIBIPOINTERPROC native_glVertexAttribIPointer;
 static void GL_APIENTRY watch_glVertexAttribIPointer(GLuint arg0,  GLint arg1,  GLenum arg2,  GLsizei arg3,  const void *arg4) {
     GD_CALL_WATCH("gles:glVertexAttribIPointer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
@@ -1593,6 +1654,11 @@ static PFNGLVERTEXATTRIBPOINTERPROC native_glVertexAttribPointer;
 static void GL_APIENTRY watch_glVertexAttribPointer(GLuint arg0,  GLint arg1,  GLenum arg2,  GLboolean arg3,  GLsizei arg4,  const void *arg5) {
     GD_CALL_WATCH("gles:glVertexAttribPointer", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
     native_glVertexAttribPointer(arg0, arg1, arg2, arg3, arg4, arg5);
+}
+static PFNGLVERTEXBINDINGDIVISORPROC native_glVertexBindingDivisor;
+static void GL_APIENTRY watch_glVertexBindingDivisor(GLuint arg0,  GLuint arg1) {
+    GD_CALL_WATCH("gles:glVertexBindingDivisor", currentRenderer && currentRenderer->profile.enabled && !currentRenderer->startupPresented);
+    native_glVertexBindingDivisor(arg0, arg1);
 }
 static PFNGLVIEWPORTPROC native_glViewport;
 static void GL_APIENTRY watch_glViewport(GLint arg0,  GLint arg1,  GLsizei arg2,  GLsizei arg3) {
@@ -1627,6 +1693,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glBindBufferRange) { if (missing) *missing = "glBindBufferRange"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLBINDFRAMEBUFFERPROC p_glBindFramebuffer = (PFNGLBINDFRAMEBUFFERPROC)resolver("glBindFramebuffer", user);
     if (!p_glBindFramebuffer) { if (missing) *missing = "glBindFramebuffer"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLBINDPROGRAMPIPELINEPROC p_glBindProgramPipeline = (PFNGLBINDPROGRAMPIPELINEPROC)resolver("glBindProgramPipeline", user);
+    if (!p_glBindProgramPipeline) { if (missing) *missing = "glBindProgramPipeline"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLBINDRENDERBUFFERPROC p_glBindRenderbuffer = (PFNGLBINDRENDERBUFFERPROC)resolver("glBindRenderbuffer", user);
     if (!p_glBindRenderbuffer) { if (missing) *missing = "glBindRenderbuffer"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLBINDSAMPLERPROC p_glBindSampler = (PFNGLBINDSAMPLERPROC)resolver("glBindSampler", user);
@@ -1637,6 +1705,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glBindTransformFeedback) { if (missing) *missing = "glBindTransformFeedback"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLBINDVERTEXARRAYPROC p_glBindVertexArray = (PFNGLBINDVERTEXARRAYPROC)resolver("glBindVertexArray", user);
     if (!p_glBindVertexArray) { if (missing) *missing = "glBindVertexArray"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLBINDVERTEXBUFFERPROC p_glBindVertexBuffer = (PFNGLBINDVERTEXBUFFERPROC)resolver("glBindVertexBuffer", user);
+    if (!p_glBindVertexBuffer) { if (missing) *missing = "glBindVertexBuffer"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLBLENDCOLORPROC p_glBlendColor = (PFNGLBLENDCOLORPROC)resolver("glBlendColor", user);
     if (!p_glBlendColor) { if (missing) *missing = "glBlendColor"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLBLENDEQUATIONPROC p_glBlendEquation = (PFNGLBLENDEQUATIONPROC)resolver("glBlendEquation", user);
@@ -1781,6 +1851,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glFlush) { if (missing) *missing = "glFlush"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLFLUSHMAPPEDBUFFERRANGEPROC p_glFlushMappedBufferRange = (PFNGLFLUSHMAPPEDBUFFERRANGEPROC)resolver("glFlushMappedBufferRange", user);
     if (!p_glFlushMappedBufferRange) { if (missing) *missing = "glFlushMappedBufferRange"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLFRAMEBUFFERPARAMETERIPROC p_glFramebufferParameteri = (PFNGLFRAMEBUFFERPARAMETERIPROC)resolver("glFramebufferParameteri", user);
+    if (!p_glFramebufferParameteri) { if (missing) *missing = "glFramebufferParameteri"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLFRAMEBUFFERRENDERBUFFERPROC p_glFramebufferRenderbuffer = (PFNGLFRAMEBUFFERRENDERBUFFERPROC)resolver("glFramebufferRenderbuffer", user);
     if (!p_glFramebufferRenderbuffer) { if (missing) *missing = "glFramebufferRenderbuffer"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLFRAMEBUFFERTEXTUREPROC p_glFramebufferTexture = (PFNGLFRAMEBUFFERTEXTUREPROC)resolver("glFramebufferTexture", user);
@@ -1795,6 +1867,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glGenBuffers) { if (missing) *missing = "glGenBuffers"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGENFRAMEBUFFERSPROC p_glGenFramebuffers = (PFNGLGENFRAMEBUFFERSPROC)resolver("glGenFramebuffers", user);
     if (!p_glGenFramebuffers) { if (missing) *missing = "glGenFramebuffers"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLGENPROGRAMPIPELINESPROC p_glGenProgramPipelines = (PFNGLGENPROGRAMPIPELINESPROC)resolver("glGenProgramPipelines", user);
+    if (!p_glGenProgramPipelines) { if (missing) *missing = "glGenProgramPipelines"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGENQUERIESPROC p_glGenQueries = (PFNGLGENQUERIESPROC)resolver("glGenQueries", user);
     if (!p_glGenQueries) { if (missing) *missing = "glGenQueries"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGENRENDERBUFFERSPROC p_glGenRenderbuffers = (PFNGLGENRENDERBUFFERSPROC)resolver("glGenRenderbuffers", user);
@@ -1843,6 +1917,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glGetFragDataLocation) { if (missing) *missing = "glGetFragDataLocation"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC p_glGetFramebufferAttachmentParameteriv = (PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC)resolver("glGetFramebufferAttachmentParameteriv", user);
     if (!p_glGetFramebufferAttachmentParameteriv) { if (missing) *missing = "glGetFramebufferAttachmentParameteriv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLGETFRAMEBUFFERPARAMETERIVPROC p_glGetFramebufferParameteriv = (PFNGLGETFRAMEBUFFERPARAMETERIVPROC)resolver("glGetFramebufferParameteriv", user);
+    if (!p_glGetFramebufferParameteriv) { if (missing) *missing = "glGetFramebufferParameteriv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETINTEGER64I_VPROC p_glGetInteger64i_v = (PFNGLGETINTEGER64I_VPROC)resolver("glGetInteger64i_v", user);
     if (!p_glGetInteger64i_v) { if (missing) *missing = "glGetInteger64i_v"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLGETINTEGER64VPROC p_glGetInteger64v = (PFNGLGETINTEGER64VPROC)resolver("glGetInteger64v", user);
@@ -1923,6 +1999,10 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glGetVertexAttribiv) { if (missing) *missing = "glGetVertexAttribiv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLHINTPROC p_glHint = (PFNGLHINTPROC)resolver("glHint", user);
     if (!p_glHint) { if (missing) *missing = "glHint"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLINVALIDATEFRAMEBUFFERPROC p_glInvalidateFramebuffer = (PFNGLINVALIDATEFRAMEBUFFERPROC)resolver("glInvalidateFramebuffer", user);
+    if (!p_glInvalidateFramebuffer) { if (missing) *missing = "glInvalidateFramebuffer"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLINVALIDATESUBFRAMEBUFFERPROC p_glInvalidateSubFramebuffer = (PFNGLINVALIDATESUBFRAMEBUFFERPROC)resolver("glInvalidateSubFramebuffer", user);
+    if (!p_glInvalidateSubFramebuffer) { if (missing) *missing = "glInvalidateSubFramebuffer"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLISBUFFERPROC p_glIsBuffer = (PFNGLISBUFFERPROC)resolver("glIsBuffer", user);
     if (!p_glIsBuffer) { if (missing) *missing = "glIsBuffer"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLISENABLEDPROC p_glIsEnabled = (PFNGLISENABLEDPROC)resolver("glIsEnabled", user);
@@ -2127,16 +2207,24 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     if (!p_glVertexAttrib4f) { if (missing) *missing = "glVertexAttrib4f"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLVERTEXATTRIB4FVPROC p_glVertexAttrib4fv = (PFNGLVERTEXATTRIB4FVPROC)resolver("glVertexAttrib4fv", user);
     if (!p_glVertexAttrib4fv) { if (missing) *missing = "glVertexAttrib4fv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLVERTEXATTRIBBINDINGPROC p_glVertexAttribBinding = (PFNGLVERTEXATTRIBBINDINGPROC)resolver("glVertexAttribBinding", user);
+    if (!p_glVertexAttribBinding) { if (missing) *missing = "glVertexAttribBinding"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLVERTEXATTRIBDIVISORPROC p_glVertexAttribDivisor = (PFNGLVERTEXATTRIBDIVISORPROC)resolver("glVertexAttribDivisor", user);
     if (!p_glVertexAttribDivisor) { if (missing) *missing = "glVertexAttribDivisor"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLVERTEXATTRIBFORMATPROC p_glVertexAttribFormat = (PFNGLVERTEXATTRIBFORMATPROC)resolver("glVertexAttribFormat", user);
+    if (!p_glVertexAttribFormat) { if (missing) *missing = "glVertexAttribFormat"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLVERTEXATTRIBI4IVPROC p_glVertexAttribI4iv = (PFNGLVERTEXATTRIBI4IVPROC)resolver("glVertexAttribI4iv", user);
     if (!p_glVertexAttribI4iv) { if (missing) *missing = "glVertexAttribI4iv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLVERTEXATTRIBI4UIVPROC p_glVertexAttribI4uiv = (PFNGLVERTEXATTRIBI4UIVPROC)resolver("glVertexAttribI4uiv", user);
     if (!p_glVertexAttribI4uiv) { if (missing) *missing = "glVertexAttribI4uiv"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLVERTEXATTRIBIFORMATPROC p_glVertexAttribIFormat = (PFNGLVERTEXATTRIBIFORMATPROC)resolver("glVertexAttribIFormat", user);
+    if (!p_glVertexAttribIFormat) { if (missing) *missing = "glVertexAttribIFormat"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLVERTEXATTRIBIPOINTERPROC p_glVertexAttribIPointer = (PFNGLVERTEXATTRIBIPOINTERPROC)resolver("glVertexAttribIPointer", user);
     if (!p_glVertexAttribIPointer) { if (missing) *missing = "glVertexAttribIPointer"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLVERTEXATTRIBPOINTERPROC p_glVertexAttribPointer = (PFNGLVERTEXATTRIBPOINTERPROC)resolver("glVertexAttribPointer", user);
     if (!p_glVertexAttribPointer) { if (missing) *missing = "glVertexAttribPointer"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
+    PFNGLVERTEXBINDINGDIVISORPROC p_glVertexBindingDivisor = (PFNGLVERTEXBINDINGDIVISORPROC)resolver("glVertexBindingDivisor", user);
+    if (!p_glVertexBindingDivisor) { if (missing) *missing = "glVertexBindingDivisor"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLVIEWPORTPROC p_glViewport = (PFNGLVIEWPORTPROC)resolver("glViewport", user);
     if (!p_glViewport) { if (missing) *missing = "glViewport"; pthread_mutex_unlock(&dispatch_mutex); return 0; }
     PFNGLWAITSYNCPROC p_glWaitSync = (PFNGLWAITSYNCPROC)resolver("glWaitSync", user);
@@ -2161,6 +2249,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glBindBufferRange = watch ? watch_glBindBufferRange : p_glBindBufferRange;
     native_glBindFramebuffer = p_glBindFramebuffer;
     gd_glBindFramebuffer = watch ? watch_glBindFramebuffer : p_glBindFramebuffer;
+    native_glBindProgramPipeline = p_glBindProgramPipeline;
+    gd_glBindProgramPipeline = watch ? watch_glBindProgramPipeline : p_glBindProgramPipeline;
     native_glBindRenderbuffer = p_glBindRenderbuffer;
     gd_glBindRenderbuffer = watch ? watch_glBindRenderbuffer : p_glBindRenderbuffer;
     native_glBindSampler = p_glBindSampler;
@@ -2171,6 +2261,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glBindTransformFeedback = watch ? watch_glBindTransformFeedback : p_glBindTransformFeedback;
     native_glBindVertexArray = p_glBindVertexArray;
     gd_glBindVertexArray = watch ? watch_glBindVertexArray : p_glBindVertexArray;
+    native_glBindVertexBuffer = p_glBindVertexBuffer;
+    gd_glBindVertexBuffer = watch ? watch_glBindVertexBuffer : p_glBindVertexBuffer;
     native_glBlendColor = p_glBlendColor;
     gd_glBlendColor = watch ? watch_glBlendColor : p_glBlendColor;
     native_glBlendEquation = p_glBlendEquation;
@@ -2315,6 +2407,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glFlush = watch ? watch_glFlush : p_glFlush;
     native_glFlushMappedBufferRange = p_glFlushMappedBufferRange;
     gd_glFlushMappedBufferRange = watch ? watch_glFlushMappedBufferRange : p_glFlushMappedBufferRange;
+    native_glFramebufferParameteri = p_glFramebufferParameteri;
+    gd_glFramebufferParameteri = watch ? watch_glFramebufferParameteri : p_glFramebufferParameteri;
     native_glFramebufferRenderbuffer = p_glFramebufferRenderbuffer;
     gd_glFramebufferRenderbuffer = watch ? watch_glFramebufferRenderbuffer : p_glFramebufferRenderbuffer;
     native_glFramebufferTexture = p_glFramebufferTexture;
@@ -2329,6 +2423,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glGenBuffers = watch ? watch_glGenBuffers : p_glGenBuffers;
     native_glGenFramebuffers = p_glGenFramebuffers;
     gd_glGenFramebuffers = watch ? watch_glGenFramebuffers : p_glGenFramebuffers;
+    native_glGenProgramPipelines = p_glGenProgramPipelines;
+    gd_glGenProgramPipelines = watch ? watch_glGenProgramPipelines : p_glGenProgramPipelines;
     native_glGenQueries = p_glGenQueries;
     gd_glGenQueries = watch ? watch_glGenQueries : p_glGenQueries;
     native_glGenRenderbuffers = p_glGenRenderbuffers;
@@ -2377,6 +2473,8 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glGetFragDataLocation = watch ? watch_glGetFragDataLocation : p_glGetFragDataLocation;
     native_glGetFramebufferAttachmentParameteriv = p_glGetFramebufferAttachmentParameteriv;
     gd_glGetFramebufferAttachmentParameteriv = watch ? watch_glGetFramebufferAttachmentParameteriv : p_glGetFramebufferAttachmentParameteriv;
+    native_glGetFramebufferParameteriv = p_glGetFramebufferParameteriv;
+    gd_glGetFramebufferParameteriv = watch ? watch_glGetFramebufferParameteriv : p_glGetFramebufferParameteriv;
     native_glGetInteger64i_v = p_glGetInteger64i_v;
     gd_glGetInteger64i_v = watch ? watch_glGetInteger64i_v : p_glGetInteger64i_v;
     native_glGetInteger64v = p_glGetInteger64v;
@@ -2457,6 +2555,10 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glGetVertexAttribiv = watch ? watch_glGetVertexAttribiv : p_glGetVertexAttribiv;
     native_glHint = p_glHint;
     gd_glHint = watch ? watch_glHint : p_glHint;
+    native_glInvalidateFramebuffer = p_glInvalidateFramebuffer;
+    gd_glInvalidateFramebuffer = watch ? watch_glInvalidateFramebuffer : p_glInvalidateFramebuffer;
+    native_glInvalidateSubFramebuffer = p_glInvalidateSubFramebuffer;
+    gd_glInvalidateSubFramebuffer = watch ? watch_glInvalidateSubFramebuffer : p_glInvalidateSubFramebuffer;
     native_glIsBuffer = p_glIsBuffer;
     gd_glIsBuffer = watch ? watch_glIsBuffer : p_glIsBuffer;
     native_glIsEnabled = p_glIsEnabled;
@@ -2661,16 +2763,24 @@ int gd_load_gles(GDResolver resolver, void* user, const char** missing) {
     gd_glVertexAttrib4f = watch ? watch_glVertexAttrib4f : p_glVertexAttrib4f;
     native_glVertexAttrib4fv = p_glVertexAttrib4fv;
     gd_glVertexAttrib4fv = watch ? watch_glVertexAttrib4fv : p_glVertexAttrib4fv;
+    native_glVertexAttribBinding = p_glVertexAttribBinding;
+    gd_glVertexAttribBinding = watch ? watch_glVertexAttribBinding : p_glVertexAttribBinding;
     native_glVertexAttribDivisor = p_glVertexAttribDivisor;
     gd_glVertexAttribDivisor = watch ? watch_glVertexAttribDivisor : p_glVertexAttribDivisor;
+    native_glVertexAttribFormat = p_glVertexAttribFormat;
+    gd_glVertexAttribFormat = watch ? watch_glVertexAttribFormat : p_glVertexAttribFormat;
     native_glVertexAttribI4iv = p_glVertexAttribI4iv;
     gd_glVertexAttribI4iv = watch ? watch_glVertexAttribI4iv : p_glVertexAttribI4iv;
     native_glVertexAttribI4uiv = p_glVertexAttribI4uiv;
     gd_glVertexAttribI4uiv = watch ? watch_glVertexAttribI4uiv : p_glVertexAttribI4uiv;
+    native_glVertexAttribIFormat = p_glVertexAttribIFormat;
+    gd_glVertexAttribIFormat = watch ? watch_glVertexAttribIFormat : p_glVertexAttribIFormat;
     native_glVertexAttribIPointer = p_glVertexAttribIPointer;
     gd_glVertexAttribIPointer = watch ? watch_glVertexAttribIPointer : p_glVertexAttribIPointer;
     native_glVertexAttribPointer = p_glVertexAttribPointer;
     gd_glVertexAttribPointer = watch ? watch_glVertexAttribPointer : p_glVertexAttribPointer;
+    native_glVertexBindingDivisor = p_glVertexBindingDivisor;
+    gd_glVertexBindingDivisor = watch ? watch_glVertexBindingDivisor : p_glVertexBindingDivisor;
     native_glViewport = p_glViewport;
     gd_glViewport = watch ? watch_glViewport : p_glViewport;
     native_glWaitSync = p_glWaitSync;

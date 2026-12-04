@@ -252,12 +252,12 @@ static void texture_level_parameter(GLenum target,GLint level,GLenum pname,GLint
     GLenum native=parseTexTarget(target);
     if(level<0||level>30){gd_api_error(GL_INVALID_VALUE);return;}
     GDBCLevel* bc=NULL;
-    if(native==GL_TEXTURE_2D||(native>=GL_TEXTURE_CUBE_MAP_POSITIVE_X&&native<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z))
+    if(native==GL_TEXTURE_2D||native==GL_TEXTURE_3D||native==GL_TEXTURE_2D_ARRAY||native==GL_TEXTURE_CUBE_MAP_ARRAY||(native>=GL_TEXTURE_CUBE_MAP_POSITIVE_X&&native<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z))
         bc=gd_bc_level(GLTexture_getBound(target),native,level);
     if(bc){
         if(pname==GL_TEXTURE_INTERNAL_FORMAT){*value=bc->format;return;}
         if(pname==GL_TEXTURE_COMPRESSED){*value=GL_TRUE;return;}
-        if(pname==GL_TEXTURE_COMPRESSED_IMAGE_SIZE){*value=getCompressedImageSize(bc->format,bc->width,bc->height,0);return;}
+        if(pname==GL_TEXTURE_COMPRESSED_IMAGE_SIZE){*value=getCompressedImageSize(bc->format,bc->width,bc->height,0)*MAX(1,bc->depth);return;}
     }
     if(pname==GL_TEXTURE_COMPRESSED_IMAGE_SIZE){gd_api_error(GL_INVALID_OPERATION);return;}
     glGetTexLevelParameteriv(native,level,pname,value);

@@ -10,4 +10,7 @@ int gd_api_ready(void);
 int gd_api_state_change(void);
 void gd_api_error_at(GLenum error, const char* operation);
 #define gd_api_error(error) gd_api_error_at(error, __func__)
+void gd_texture_storage_3d(GLenum,GLsizei,GLenum,GLsizei,GLsizei,GLsizei);
+void gd_compressed_image_3d(GLenum,GLint,GLenum,GLsizei,GLsizei,GLsizei,GLint,GLsizei,const void*);
+void gd_compressed_subimage_3d(GLenum,GLint,GLint,GLint,GLint,GLsizei,GLsizei,GLsizei,GLenum,GLsizei,const void*);
 #endif

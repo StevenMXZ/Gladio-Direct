@@ -405,6 +405,10 @@ static inline uint32_t getTexTargetAt(int index) {
         case 1: return GL_TEXTURE_3D;
         case 2: return GL_TEXTURE_CUBE_MAP;
         case 3: return GL_TEXTURE_2D_ARRAY;
+        case 4: return GL_TEXTURE_2D_MULTISAMPLE;
+        case 5: return GL_TEXTURE_BUFFER;
+        case 6: return GL_TEXTURE_2D_MULTISAMPLE_ARRAY;
+        case 7: return GL_TEXTURE_CUBE_MAP_ARRAY;
         default: return GL_NONE;
     }
 }

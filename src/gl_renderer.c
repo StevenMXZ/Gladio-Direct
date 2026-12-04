@@ -146,7 +146,7 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
         const char* upload = "append";
         if (renderer->streamDisabled)
             upload = renderer->batchSmallUploads ? "batched-small+payload-orphan" : "payload-orphan";
-        println("GladioContext path=stream-v31 upload=%s gles=%s gpu=%s", upload,
+        println("GladioContext path=stream-v32 upload=%s gles=%s gpu=%s", upload,
                 glGetString(GL_VERSION), glGetString(GL_RENDERER));
     }
 
@@ -970,12 +970,17 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             GLVertexAttrib *old = &r->fastAttributes[loc];
             if (r->fastGenerations[loc] != generation || old->boundArrayBuffer != buffer ||
                 old->pointer != ptr || old->size != a->size || old->type != a->type ||
-                old->normalized != a->normalized || old->integer != a->integer || old->stride != a->stride) {
+                old->normalized != a->normalized || old->integer != a->integer || old->stride != a->stride || old->separateBinding != a->separateBinding) {
                 if (arrayBinding != buffer) {
                     glBindBuffer(GL_ARRAY_BUFFER, buffer);
                     arrayBinding = buffer;
                 }
-                if(a->integer)
+                if(a->separateBinding) {
+                    glBindVertexBuffer(loc,buffer,(GLintptr)ptr,a->stride);
+                    if(a->integer)glVertexAttribIFormat(loc,a->size,a->type,0);
+                    else glVertexAttribFormat(loc,a->size,a->type,a->normalized && a->type!=GL_FLOAT,0);
+                    glVertexAttribBinding(loc,loc);glVertexBindingDivisor(loc,a->divisor);
+                } else if(a->integer)
                     glVertexAttribIPointer(loc,a->size,a->type,a->stride,ptr);
                 else
                     glVertexAttribPointer(loc, a->size, a->type, a->normalized && a->type != GL_FLOAT, a->stride,
@@ -1706,6 +1711,7 @@ void GLRenderer_destroy(GLRenderer* renderer) {
     GLRenderer_profileError(renderer, "context-destroy");
     GLRenderer_profileReport(renderer);
     free(renderer->extensions);
+    SparseArray_free(&renderer->namedQueries,true);
     free(renderer->indexScratch);
     free(renderer->vertexScratch);
     if(renderer->legacyFastVAO)glDeleteVertexArrays(1,&renderer->legacyFastVAO);

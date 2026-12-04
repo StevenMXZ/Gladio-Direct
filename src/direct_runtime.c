@@ -633,6 +633,7 @@ int gd_runtime_shutdown(void){
     pthread_mutex_unlock(&runtime_mutex);return ok;
 }
 static bool buffer_in_vao(GLVertexArrayObject* vao,GLBuffer* b){
+    for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++)if(vao->bindings[i].buffer==b->id)return true;
     for(unsigned i=0;i<MAX_BUFFER_TARGETS;i++)if(vao->buffer[i]==b)return true;
     for(unsigned i=0;i<VERTEX_ATTRIB_COUNT;i++)if(vao->attribs[i].boundArrayBuffer==b->id)return true;
     return false;
@@ -669,6 +670,7 @@ static void collect_shared_locked(GDContext* c){
 }
 void gd_collect_shared(void){pthread_mutex_lock(&runtime_mutex);GDContext* c=gd_context_current();if(c)collect_shared_locked(c);pthread_mutex_unlock(&runtime_mutex);}
 static void forget_buffer(GLVertexArrayObject* vao,GLBuffer* b){
+    for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++)if(vao->bindings[i].buffer==b->id)vao->bindings[i].buffer=0;
     for(unsigned i=0;i<MAX_BUFFER_TARGETS;i++)if(vao->buffer[i]==b)vao->buffer[i]=NULL;
     for(unsigned i=0;i<VERTEX_ATTRIB_COUNT;i++)if(vao->attribs[i].boundArrayBuffer==b->id){vao->attribs[i].boundArrayBuffer=0;vao->attribs[i].pointer=NULL;vao->attribs[i].state=0;}
 }

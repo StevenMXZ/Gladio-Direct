@@ -10,8 +10,15 @@ static int type_size(GLenum t){switch(t){case GL_BYTE:case GL_UNSIGNED_BYTE:retu
 static void pointer(unsigned index,int size,GLenum type,GLboolean normalized,GLsizei stride,const void* ptr){
     if(!gd_api_state_change())return;int bytes=type_size(type);
     if(!bytes||size<1||size>4||stride<0||index>=VERTEX_ATTRIB_COUNT){gd_api_error(GL_INVALID_VALUE);return;}
-    GLX_CONTEXT_LOCK();GLVertexAttrib* a=attribute(index);a->size=size;a->type=type;a->stride=stride?stride:bytes*size;a->pointer=(void*)ptr;a->normalized=normalized;a->integer=false;
-    GLBuffer* buffer=GLBuffer_getBound(GL_ARRAY_BUFFER);a->boundArrayBuffer=buffer?buffer->id:0;GLX_CONTEXT_UNLOCK();
+    GLX_CONTEXT_LOCK();GLVertexAttrib* a=attribute(index);a->size=size;a->type=type;a->stride=stride?stride:bytes*size;a->pointer=(void*)ptr;a->normalized=normalized;a->integer=false;a->separateBinding=false;a->relativeOffset=0;a->declaredStride=stride;
+    GLBuffer* buffer=GLBuffer_getBound(GL_ARRAY_BUFFER);a->boundArrayBuffer=buffer?buffer->id:0;
+    if(index>=GENERIC_VERTEX_ARRAY_INDEX) {
+        unsigned k=index-GENERIC_VERTEX_ARRAY_INDEX;a->bindingIndex=k;
+        GDVertexBinding* binding=&currentRenderer->clientState.vao->bindings[k];
+        binding->buffer=a->boundArrayBuffer;binding->offset=(GLintptr)ptr;binding->stride=a->stride;
+        gd_vertex_refresh_binding(currentRenderer->clientState.vao,k);
+    }
+    GLX_CONTEXT_UNLOCK();
 }
 API(void,glVertexPointer,(GLint size,GLenum type,GLsizei stride,const void* ptr)){pointer(POSITION_ARRAY_INDEX,size,type,0,stride,ptr);}
 API(void,glColorPointer,(GLint size,GLenum type,GLsizei stride,const void* ptr)){pointer(COLOR_ARRAY_INDEX,size,type,1,stride,ptr);}
@@ -57,7 +64,11 @@ API(void,glDisableVertexAttribArray,(GLuint index)){
     attribute(GENERIC_VERTEX_ARRAY_INDEX+index)->state=0;
 }
 API(void,glVertexAttribDivisor,(GLuint index,GLuint divisor)){
-    if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}attribute(GENERIC_VERTEX_ARRAY_INDEX+index)->divisor=divisor;
+    if(!gd_api_state_change())return;if(index>=MAX_GENERIC_VERTEX_ATTRIBS){gd_api_error(GL_INVALID_VALUE);return;}GLVertexArrayObject* vao=currentRenderer->clientState.vao;
+    GLVertexAttrib* a=attribute(GENERIC_VERTEX_ARRAY_INDEX+index);
+    a->bindingIndex=index;vao->bindings[index].divisor=divisor;
+    a->divisor=divisor;
+    if(a->separateBinding)gd_vertex_refresh_binding(vao,index);
 }
 API(void,glGetVertexAttribiv,(GLuint index,GLenum pname,GLint* params)){
     if(!gd_api_state_change())return;
@@ -327,7 +338,12 @@ static void native_attributes(unsigned vertices,unsigned instances){
                 GDStreamUpload upload=GLRenderer_stream(currentRenderer,GL_ARRAY_BUFFER,slot,bytes,ptr);
                 buffer=upload.buffer;ptr=(const void*)(uintptr_t)upload.offset;}
             else glBindBuffer(GL_ARRAY_BUFFER,buffer);
-            if(a->integer)glVertexAttribIPointer(i,a->size,a->type,a->stride,ptr);
+            if(a->separateBinding) {
+                glBindVertexBuffer(i,buffer,(GLintptr)ptr,a->stride);
+                if(a->integer)glVertexAttribIFormat(i,a->size,a->type,0);
+                else glVertexAttribFormat(i,a->size,a->type,a->normalized,0);
+                glVertexAttribBinding(i,i);glVertexBindingDivisor(i,a->divisor);
+            } else if(a->integer)glVertexAttribIPointer(i,a->size,a->type,a->stride,ptr);
             else glVertexAttribPointer(i,a->size,a->type,a->normalized,a->stride,ptr);
         }else{glDisableVertexAttribArray(i);
             if(currentRenderer->genericKind[i]==1)glVertexAttribI4iv(i,(GLint*)currentRenderer->genericIntegers[i]);

@@ -55,6 +55,11 @@ void GLVertexArrayObject_setBound(GLClientState* clientState, GLuint id) {
         if (!vao) {
             vao = calloc(1, sizeof(GLVertexArrayObject));
             vao->name = id;
+            for(unsigned k=0;k<MAX_GENERIC_VERTEX_ATTRIBS;k++) {
+                vao->bindings[k].stride=16;
+                GLVertexAttrib* a=&vao->attribs[GENERIC_VERTEX_ARRAY_INDEX+k];
+                a->size=4;a->type=GL_FLOAT;a->bindingIndex=k;
+            }
             SparseArray_put(&clientState->vertexArrays, id, vao);
         }
         clientState->vao = vao;
@@ -79,5 +84,15 @@ void GLVertexArrayObject_delete(GLClientState* clientState, GLuint id) {
     if (id > 0) {
         MEMFREE(vao);
         SparseArray_remove(&clientState->vertexArrays, id);
+    }
+}
+void gd_vertex_refresh_binding(GLVertexArrayObject* vao,GLuint binding) {
+    GDVertexBinding* b=&vao->bindings[binding];
+    for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++) {
+        GLVertexAttrib* a=&vao->attribs[GENERIC_VERTEX_ARRAY_INDEX+i];
+        if(!a->separateBinding || a->bindingIndex!=binding)continue;
+        a->boundArrayBuffer=b->buffer;
+        a->pointer=(void*)((uintptr_t)b->offset+a->relativeOffset);
+        a->stride=b->stride;a->divisor=b->divisor;
     }
 }

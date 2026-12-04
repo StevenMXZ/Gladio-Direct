@@ -27,6 +27,7 @@ GLTexture* GLTexture_getBound(GLenum target) {
 }
 
 void GLTexture_bind(GLenum target, GLuint id) {
+    GLenum logicalTarget=target;
     bool isTextureRect = target == GL_TEXTURE_RECTANGLE;
     target = parseTexTarget(target);
     uint8_t activeTexture = currentRenderer->clientState.activeTexture;
@@ -39,6 +40,7 @@ void GLTexture_bind(GLenum target, GLuint id) {
     GLTexture* texture = SparseArray_get(currentRenderer->clientState.textures, id);
     if (!texture) texture = createNamedTexture(id);
     texture->type = target;
+    texture->logicalTarget=logicalTarget;
     texture->normalizeCoords = isTextureRect;
     texture->bound = true;
     currentRenderer->clientState.texture[activeTexture][indexOfGLTarget(target)] = texture;
@@ -136,6 +138,7 @@ GDBCLevel* gd_bc_define(GLTexture* t, GLenum target, GLint level, GLenum format,
     p->format = format;
     p->width = w;
     p->height = h;
+    p->depth = 1;
     p->native = native;
     p->next = t->bcLevels;
     t->bcLevels = p;
@@ -145,62 +148,42 @@ static size_t bc_block_size(GDBCLevel* p) {
     return p->format == 0x83f0 || p->format == 0x83f1 ? 8 : 16;
 }
 static size_t bc_bytes(GDBCLevel* p) {
-    return ((size_t)p->width + 3) / 4 * (((size_t)p->height + 3) / 4) * bc_block_size(p);
+    return ((size_t)p->width + 3) / 4 * (((size_t)p->height + 3) / 4) * bc_block_size(p) * (size_t)MAX(1,p->depth);
 }
 /* Preserve block alignment and edge-sized subimages. PBOs stay on GPU. */
-bool gd_bc_update(GDBCLevel* p, GLint x, GLint y, GLsizei w, GLsizei h, const void* data, bool pbo) {
-    if (!p || !p->native || x < 0 || y < 0 || w <= 0 || h <= 0 || x > p->width || y > p->height ||
-        w > p->width - x || h > p->height - y || x % 4 || y % 4 || (w % 4 && x + w != p->width) ||
-        (h % 4 && y + h != p->height))
-        return false;
-    size_t block = bc_block_size(p), pitch = ((size_t)p->width + 3) / 4 * block, rows = ((size_t)h + 3) / 4,
-           row = ((size_t)w + 3) / 4 * block;
-    size_t start = (size_t)(y / 4) * pitch + (size_t)(x / 4) * block, total = bc_bytes(p);
-    if (!pbo && !p->buffer) {
-        if (!p->blocks)
-            p->blocks = calloc(1, total);
-        if (!p->blocks || !data)
-            return false;
-        if (row == pitch)
-            memcpy(p->blocks + start, data, row * rows);
-        else
-            for (size_t i = 0; i < rows; i++)
-                memcpy(p->blocks + start + i * pitch, (const char*)data + i * row, row);
+bool gd_bc_update_layers(GDBCLevel* p, GLint x, GLint y, GLint z, GLsizei w, GLsizei h, GLsizei d, const void* data, bool pbo) {
+    if (!p || !p->native || x<0 || y<0 || z<0 || w<=0 || h<=0 || d<=0 ||
+        x>p->width || y>p->height || z>p->depth || w>p->width-x || h>p->height-y || d>p->depth-z ||
+        x%4 || y%4 || (w%4 && x+w!=p->width) || (h%4 && y+h!=p->height))return false;
+    size_t block=bc_block_size(p),pitch=((size_t)p->width+3)/4*block;
+    size_t rows=((size_t)h+3)/4,row=((size_t)w+3)/4*block;
+    size_t layerPitch=pitch*(((size_t)p->height+3)/4),inputLayer=row*rows;
+    size_t start=(size_t)z*layerPitch+(size_t)(y/4)*pitch+(size_t)(x/4)*block,total=bc_bytes(p);
+    if(!pbo&&!p->buffer) {
+        if(!p->blocks)p->blocks=calloc(1,total);
+        if(!p->blocks||!data)return false;
+        for(GLsizei layer=0;layer<d;layer++)for(size_t i=0;i<rows;i++)
+            memcpy(p->blocks+start+(size_t)layer*layerPitch+i*pitch,(const char*)data+(size_t)layer*inputLayer+i*row,row);
         return true;
     }
-    GLint oldRead, oldWrite, unpack;
-    glGetIntegerv(GL_COPY_READ_BUFFER_BINDING, &oldRead);
-    glGetIntegerv(GL_COPY_WRITE_BUFFER_BINDING, &oldWrite);
-    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
-    if (!p->buffer) {
-        glGenBuffers(1, &p->buffer);
-        if (!p->buffer)
-            return false;
-        glBindBuffer(GL_COPY_WRITE_BUFFER, p->buffer);
-        glBufferData(GL_COPY_WRITE_BUFFER, total, p->blocks, GL_STATIC_COPY);
-        free(p->blocks);
-        p->blocks = NULL;
-    } else
-        glBindBuffer(GL_COPY_WRITE_BUFFER, p->buffer);
-    if (pbo)
-        glBindBuffer(GL_COPY_READ_BUFFER, unpack);
-    if (row == pitch) {
-        if (pbo)
-            glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, (GLintptr)(uintptr_t)data, start,
-                                row * rows);
-        else
-            glBufferSubData(GL_COPY_WRITE_BUFFER, start, row * rows, data);
-    } else
-        for (size_t i = 0; i < rows; i++) {
-            if (pbo)
-                glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER,
-                                    (GLintptr)(uintptr_t)data + i * row, start + i * pitch, row);
-            else
-                glBufferSubData(GL_COPY_WRITE_BUFFER, start + i * pitch, row, (const char*)data + i * row);
-        }
-    glBindBuffer(GL_COPY_READ_BUFFER, oldRead);
-    glBindBuffer(GL_COPY_WRITE_BUFFER, oldWrite);
-    return true;
+    GLint oldRead,oldWrite,unpack;
+    glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&oldRead);glGetIntegerv(GL_COPY_WRITE_BUFFER_BINDING,&oldWrite);
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&unpack);
+    if(!p->buffer) {
+        glGenBuffers(1,&p->buffer);if(!p->buffer)return false;
+        glBindBuffer(GL_COPY_WRITE_BUFFER,p->buffer);glBufferData(GL_COPY_WRITE_BUFFER,total,p->blocks,GL_STATIC_COPY);
+        free(p->blocks);p->blocks=NULL;
+    }else glBindBuffer(GL_COPY_WRITE_BUFFER,p->buffer);
+    if(pbo)glBindBuffer(GL_COPY_READ_BUFFER,unpack);
+    for(GLsizei layer=0;layer<d;layer++)for(size_t i=0;i<rows;i++) {
+        GLintptr dst=start+(size_t)layer*layerPitch+i*pitch,src=(GLintptr)(uintptr_t)data+(size_t)layer*inputLayer+i*row;
+        if(pbo)glCopyBufferSubData(GL_COPY_READ_BUFFER,GL_COPY_WRITE_BUFFER,src,dst,row);
+        else glBufferSubData(GL_COPY_WRITE_BUFFER,dst,row,(const char*)data+(size_t)layer*inputLayer+i*row);
+    }
+    glBindBuffer(GL_COPY_READ_BUFFER,oldRead);glBindBuffer(GL_COPY_WRITE_BUFFER,oldWrite);return true;
+}
+bool gd_bc_update(GDBCLevel* p, GLint x, GLint y, GLsizei w, GLsizei h, const void* data, bool pbo) {
+    return gd_bc_update_layers(p,x,y,0,w,h,1,data,pbo);
 }
 void* gd_bc_read(GDBCLevel* p) {
     if (!p || !p->native)

@@ -180,7 +180,20 @@ typedef struct {
 } GDStreamUpload;
 
 struct GDListStore;
+#ifndef GL_QUERY_TARGET
+#define GL_QUERY_TARGET 0x82ea
+#endif
+#ifndef GL_QUERY_RESULT_NO_WAIT
+#define GL_QUERY_RESULT_NO_WAIT 0x9194
+#endif
+bool gd_query_readable(GLuint id, GLenum pname);
+typedef struct GDNamedQuery {
+    GLenum target;
+    bool issued;
+} GDNamedQuery;
+
 typedef struct GLRenderer {
+    SparseArray namedQueries;
     struct GDListStore* listStore;
     void* compilingList;
     unsigned listReplayDepth;
@@ -212,6 +225,7 @@ typedef struct GLRenderer {
     GLuint conditionalQuery;
 
     bool unpackSwapBytes;
+    GLint packImageHeight,packSkipImages;
     GDRenderProfile profile;
     GLint textureUnitCount, fragmentTextureUnits;
     bool startupPresented;

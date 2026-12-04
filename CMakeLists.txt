@@ -22,7 +22,7 @@ target_include_directories(gladio_core PUBLIC include ${GD_GLES_INCLUDE} ${GD_EG
 target_link_libraries(gladio_core PUBLIC Threads::Threads m)
 target_link_libraries(gladio_core INTERFACE $<TARGET_OBJECTS:gladio_preprocessor>)
 target_compile_options(gladio_core PRIVATE -Werror=implicit-function-declaration -Werror=incompatible-pointer-types)
-add_library(GL SHARED src/direct_debug.c src/direct_runtime.c src/direct_matrix.c src/direct_caps.c src/direct_pixels.c src/direct_gl.c src/direct_proc.c src/direct_glx.c src/x11_wire.c src/direct_objects.c src/direct_arrays.c src/direct_legacy.c src/direct_forward.c src/direct_aliases.c src/direct_stubs.c src/direct_lists.c src/direct_texgen.c)
+add_library(GL SHARED src/direct_dsa.c src/direct_debug.c src/direct_runtime.c src/direct_matrix.c src/direct_caps.c src/direct_pixels.c src/direct_gl.c src/direct_proc.c src/direct_glx.c src/x11_wire.c src/direct_objects.c src/direct_arrays.c src/direct_legacy.c src/direct_forward.c src/direct_aliases.c src/direct_stubs.c src/direct_lists.c src/direct_texgen.c)
 set_target_properties(GL PROPERTIES SOVERSION 1 C_VISIBILITY_PRESET hidden)
 target_compile_definitions(GL PRIVATE _GNU_SOURCE)
 target_link_libraries(GL PRIVATE gladio_core ${CMAKE_DL_LIBS})
@@ -69,7 +69,7 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
     if(GLADIO_GPU_TESTS)
         # The host wire fixture carries AHB descriptions, never Android handles.
         target_compile_definitions(GL PRIVATE GLADIO_HOST_X11_TEST=1)
-        foreach(pair "debug;desktop_debug_contract" "swap_bytes;desktop_unpack_swap_bytes" "shadow;desktop_vertex_only" "godot;godot_storage_bootstrap" "provoking;desktop_provoking_vertex" "lists;desktop_display_lists" "legacy;legacy_lightmaps" "shader;direct_shaders" "runtime;direct_runtime" "objects;direct_objects" "shared;shared_lifetime" "capabilities;direct_capabilities")
+        foreach(pair "dsa;direct_dsa_contract" "debug;desktop_debug_contract" "swap_bytes;desktop_unpack_swap_bytes" "shadow;desktop_vertex_only" "godot;godot_storage_bootstrap" "provoking;desktop_provoking_vertex" "lists;desktop_display_lists" "legacy;legacy_lightmaps" "shader;direct_shaders" "runtime;direct_runtime" "objects;direct_objects" "shared;shared_lifetime" "capabilities;direct_capabilities")
             list(GET pair 0 source)
             list(GET pair 1 name)
             add_executable(${source}_test tests/${source}_test.c)
@@ -97,6 +97,9 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
         add_test(NAME legacy_stream_orphan COMMAND legacy_test $<TARGET_FILE:GL>)
         set_tests_properties(legacy_stream_orphan PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_LEGACY_STREAM=0;GLADIO_BATCH_SMALL=0;GLADIO_PERSISTENT_STREAM=0")
+        add_test(NAME direct_dsa_software_bcn COMMAND dsa_test $<TARGET_FILE:GL>)
+        set_tests_properties(direct_dsa_software_bcn PROPERTIES ENVIRONMENT
+            "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_EMULATE_BCN=1")
         add_test(NAME direct_software_bcn COMMAND objects_test $<TARGET_FILE:GL>)
         set_tests_properties(direct_software_bcn PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_EMULATE_BCN=1")
