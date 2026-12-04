@@ -3124,21 +3124,28 @@ static void linkShaderProgram(ShaderProgram* program) {
             glGetIntegerv(GL_MAX_FRAGMENT_INPUT_COMPONENTS,&inputs);
             println("GladioLinkFailure program=%u vertex_output_limit=%d fragment_input_limit=%d attachments=%d",
                 program->id,outputs,inputs,program->attachedShaders.size);
+            bool dumpSources=currentRenderer->linkFailureDumps<2;
+            if(dumpSources)currentRenderer->linkFailureDumps++;
             for(int i=0;i<program->attachedShaders.size;i++) {
                 ShaderObject* shader=program->attachedShaders.elements[i];
                 GLint compiled=0;glGetShaderiv(shader->id,GL_COMPILE_STATUS,&compiled);
                 println("GladioLinkShader program=%u shader=%u stage=0x%x compiled=%d flags=0x%x",
                     program->id,shader->id,shader->type,compiled,shader->code.flags);
-                /* Preserve bounded translated sources when a driver returns
-                   an empty link log. Emit only on failure with profiling on. */
-                if(!log[0] && shader->nativeSource) {
-                    const char* line=shader->nativeSource;
-                    for(unsigned number=1;*line&&number<=160;number++) {
-                        const char* end=strchr(line,'\n');
-                        size_t length=end?(size_t)(end-line):strlen(line);
-                        println("GladioLinkSource shader=%u line=%u: %.*s",shader->id,number,(int)MIN(length,320),line);
-                        if(!end)break;
-                        line=end+1;
+                /* A useful driver log can still omit the declarations that
+                   caused a stage-interface mismatch. Capture both inputs on
+                   failure only, bounded independently of compile failures. */
+                if(dumpSources) {
+                    const char* sources[]={shader->source,shader->nativeSource};
+                    const char* kinds[]={"desktop","translated"};
+                    for(unsigned k=0;k<2;k++) {
+                        const char* line=sources[k]?sources[k]:"";
+                        for(unsigned number=1;*line&&number<=160;number++) {
+                            const char* end=strchr(line,'\n');
+                            size_t length=end?(size_t)(end-line):strlen(line);
+                            println("GladioLinkSource shader=%u kind=%s line=%u: %.*s",shader->id,kinds[k],number,(int)MIN(length,512),line);
+                            if(!end)break;
+                            line=end+1;
+                        }
                     }
                 }
             }
