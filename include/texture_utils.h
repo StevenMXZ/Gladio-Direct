@@ -231,8 +231,11 @@ static inline void convertTexImageFormat(uint32_t target, int* internalformat, u
     }
 
     if (isCompressedFormat(*internalformat) && imageSize == 0) {
-        *internalformat = GL_BGRA;
-        *format = GL_BGRA;
+        /* TexImage receives uncompressed pixels even when desktop code
+           requests DXT storage. Preserve the external byte layout: the
+           compatibility backing is ordinary RGBA, never an implicit BGRA
+           reinterpretation. CompressedTexImage has its separate BC path. */
+        *internalformat = GL_RGBA8;
     }
     if (*type == GL_UNSIGNED_INT_8_8_8_8 || *type == GL_UNSIGNED_INT_8_8_8_8_REV) {
         *type = GL_UNSIGNED_BYTE;

@@ -332,8 +332,9 @@ fail:
 }
 /* Desktop BGR uploads and 32-bit packed pixels need a portable layout even
    on GLES drivers without native BGRA. Preserve row skips and PBO offsets. */
-static bool convert_bgr(GLsizei w, GLsizei h, GLenum* format, GLenum* type, const void* data, GLint saved[7],
+static bool convert_bgr(GLsizei w, GLsizei h, GLsizei d, bool volume, GLenum* format, GLenum* type, const void* data, GLint saved[7],
                         void** output) {
+    if(w<0||h<0||d<0){gd_api_error(GL_INVALID_VALUE);return false;}
     unsigned channels = *format == GL_BGR ? 3 : 4;
     bool reversed_word = *type == GL_UNSIGNED_INT_8_8_8_8;
     bool packed_5551 = *type == GL_UNSIGNED_SHORT_1_5_5_5_REV;
@@ -350,7 +351,7 @@ static bool convert_bgr(GLsizei w, GLsizei h, GLenum* format, GLenum* type, cons
         return false;
     }
     GLBuffer* pbo = GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER);
-    if (!w || !h || (!data && !pbo)) {
+    if (!w || !h || !d || (!data && !pbo)) {
         *format = native;
         *type = GL_UNSIGNED_BYTE;
         return true;
@@ -358,10 +359,17 @@ static bool convert_bgr(GLsizei w, GLsizei h, GLenum* format, GLenum* type, cons
     unpack_dense(saved, false);
     uint64_t stride =
         ((uint64_t)(saved[1] ? saved[1] : w) * input_bytes + saved[0] - 1) & ~(uint64_t)(saved[0] - 1);
+    uint64_t rows=volume&&saved[5]?saved[5]:h;
+    uint64_t bytes=(uint64_t)w*h*channels;
+    if(stride>INT_MAX || rows>INT_MAX/stride || bytes>INT_MAX || (uint64_t)d>INT_MAX/bytes) {
+        gd_api_error(GL_OUT_OF_MEMORY);goto fail;
+    }
+    uint64_t image=rows*stride;
     uint64_t first = (uint64_t)saved[2] * input_bytes + (uint64_t)saved[3] * stride;
-    uint64_t end = first + (uint64_t)(h - 1) * stride + (uint64_t)w * input_bytes;
-    uint64_t bytes = (uint64_t)w * h * channels;
-    if (bytes > INT_MAX || end > INT_MAX) {
+    if(volume)first+=(uint64_t)saved[6]*image;
+    uint64_t end = first + (uint64_t)(d-1)*image + (uint64_t)(h - 1) * stride + (uint64_t)w * input_bytes;
+    bytes*=d;
+    if (end > INT_MAX) {
         gd_api_error(GL_OUT_OF_MEMORY);
         goto fail;
     }
@@ -385,9 +393,9 @@ static bool convert_bgr(GLsizei w, GLsizei h, GLenum* format, GLenum* type, cons
         }
     } else
         input = (const unsigned char*)data + first;
-    for (int y = 0; y < h; y++) {
-        const unsigned char* src = input + y * stride;
-        unsigned char* dst = pixels + (size_t)y * w * channels;
+    for (int z=0;z<d;z++) for (int y = 0; y < h; y++) {
+        const unsigned char* src = input + (size_t)z*image + (size_t)y * stride;
+        unsigned char* dst = pixels + ((size_t)z*h+y) * w * channels;
         for (int x = 0; x < w; x++, src += input_bytes, dst += channels) {
             unsigned char swapped[4];
             const unsigned char* original=src;
@@ -448,7 +456,7 @@ static bool prepare_upload(GLsizei w, GLsizei h, GLint* internal, GLenum* format
                            const void* pixels, GLint saved[7], void** staging) {
     if (*format != GL_BGR && *format != GL_BGRA)
         return swap_unpack(w,h,1,false,*format,*type,pixels,saved,staging);
-    return convert_bgr(w, h, format, type, pixels, saved, staging);
+    return convert_bgr(w, h, 1, false, format, type, pixels, saved, staging);
 }
 /* Convert normalized scalar transfers to the floating backing. Packing and
  * byte swapping belong to the transfer, not the storage. No staging is kept
@@ -654,10 +662,13 @@ API(void,glTexImage3D,(GLenum target,GLint level,GLint internal,GLsizei w,GLsize
     if(immutable){gd_api_error(GL_INVALID_OPERATION);return;}
     bool promoted=gd_snorm_storage(internal)!=internal;
     if(promoted) {if(!snorm_upload(w,h,d,true,&format,&type,pixels,saved,&staging))return;internal=GL_RGBA16F;}
-    else if(!swap_unpack(w,h,d,true,format,type,pixels,saved,&staging))return;
+    else if(format==GL_BGR||format==GL_BGRA) {
+        if(!convert_bgr(w,h,d,true,&format,&type,pixels,saved,&staging))return;
+    } else if(!swap_unpack(w,h,d,true,format,type,pixels,saved,&staging))return;
     convertTexImageFormat(parseTexTarget(target),&internal,&format,&type,NULL,0);
     glTexImage3D(parseTexTarget(target),level,internal,w,h,d,border,format,type,staging?staging:pixels);
     if(staging){unpack_dense(saved,true);free(staging);}
+    gd_bc_forget(GLTexture_getBound(target),parseTexTarget(target),level);
     gd_snorm_define(GLTexture_getBound(target),parseTexTarget(target),level,promoted);
     texture_size(target,level,original,w,h);
     profile_array_image("TexImage3D",target,level,internal,w,h,d);
@@ -666,6 +677,8 @@ API(void,glTexSubImage3D,(GLenum target,GLint level,GLint x,GLint y,GLint z,GLsi
     if(!gd_api_state_change())return;GLint saved[7];void* staging=NULL;
     if(gd_snorm_level(GLTexture_getBound(target),parseTexTarget(target),level)) {
         if(!snorm_upload(w,h,d,true,&format,&type,pixels,saved,&staging))return;
+    } else if(format==GL_BGR||format==GL_BGRA) {
+        if(!convert_bgr(w,h,d,true,&format,&type,pixels,saved,&staging))return;
     } else if(!swap_unpack(w,h,d,true,format,type,pixels,saved,&staging))return;
     glTexSubImage3D(parseTexTarget(target),level,x,y,z,w,h,d,subimage_format(format),type,staging?staging:pixels);
     profile_array_image("TexSubImage3D",target,level,format,w,h,d);

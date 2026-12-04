@@ -279,6 +279,62 @@ int main(int argc,char** argv){
     image(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,0x80e1,0x8366,0);
     store(GL_UNPACK_ROW_LENGTH,0);store(GL_UNPACK_SKIP_ROWS,0);bind_buffer(GL_PIXEL_UNPACK_BUFFER,0);
     draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,0,255);assert(!error());
+    /* A mutable DXT-requested atlas uploaded through TexImage has an RGBA
+       compatibility backing. Never reinterpret its uncompressed RGBA bytes
+       as BGRA, including multiple array layers and subsequent FBO copies. */
+    {
+        LOAD(PFNGLTEXIMAGE3DPROC,image3,"glTexImage3D");
+        LOAD(PFNGLTEXSUBIMAGE3DPROC,sub3,"glTexSubImage3D");
+        LOAD(PFNGLFRAMEBUFFERTEXTURELAYERPROC,layer,"glFramebufferTextureLayer");
+        LOAD(PFNGLCOPYTEXSUBIMAGE3DPROC,copy3,"glCopyTexSubImage3D");
+        GLuint atlas;gen_texture(1,&atlas);bind_texture(GL_TEXTURE_2D_ARRAY,atlas);
+        parameter(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAX_LEVEL,1);
+        unsigned char input[4*4*2*4];
+        for(unsigned i=0;i<sizeof(input);i+=4){input[i]=37;input[i+1]=91;input[i+2]=203;input[i+3]=127;}
+        image3(GL_TEXTURE_2D_ARRAY,0,0x83f3,4,4,2,0,GL_RGBA,GL_UNSIGNED_BYTE,input);
+        image3(GL_TEXTURE_2D_ARRAY,1,0x83f3,2,2,2,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+        bind_fb(GL_FRAMEBUFFER,fb);
+        for(int z=0;z<2;z++) {
+            layer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,atlas,0,z);assert(check_fb(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
+            unsigned char q[4];read(0,0,1,1,GL_RGBA,GL_UNSIGNED_BYTE,q);
+            assert(q[0]==37&&q[1]==91&&q[2]==203&&q[3]==127&&!error());
+        }
+        bind_texture(GL_TEXTURE_2D,texture);
+        input[0]=19;input[1]=77;input[2]=151;input[3]=223;
+        image(GL_TEXTURE_2D,0,0x83f3,4,4,0,GL_RGBA,GL_UNSIGNED_BYTE,input);
+        attach_texture(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
+        assert(check_fb(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
+        copy3(GL_TEXTURE_2D_ARRAY,0,0,0,1,0,0,4,4);
+        layer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,atlas,0,1);
+        unsigned char q[4];read(0,0,1,1,GL_RGBA,GL_UNSIGNED_BYTE,q);
+        assert(q[0]==19&&q[1]==77&&q[2]==151&&q[3]==223&&!error());
+        /* PBO-offset BGRA array subimages obey row/image strides and all
+           three skips, and restore the complete application unpack state. */
+        unsigned char volume[128];memset(volume,0xa5,sizeof(volume));
+        for(int z=0;z<2;z++)for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+            unsigned at=4+(z+1)*36+(y+1)*12+(x+1)*4;
+            volume[at]=183;volume[at+1]=122;volume[at+2]=61;volume[at+3]=244;
+        }
+        bind_buffer(GL_PIXEL_UNPACK_BUFFER,pbo);buffer_data(GL_PIXEL_UNPACK_BUFFER,sizeof(volume),volume,GL_STREAM_DRAW);
+        store(GL_UNPACK_ROW_LENGTH,3);store(GL_UNPACK_IMAGE_HEIGHT,3);
+        store(GL_UNPACK_SKIP_PIXELS,1);store(GL_UNPACK_SKIP_ROWS,1);store(GL_UNPACK_SKIP_IMAGES,1);
+        sub3(GL_TEXTURE_2D_ARRAY,1,0,0,0,2,2,2,0x80e1,0x8367,(void*)4);
+        GLint saved;get_integer(GL_UNPACK_ROW_LENGTH,&saved);assert(saved==3);
+        get_integer(GL_UNPACK_IMAGE_HEIGHT,&saved);assert(saved==3);
+        get_integer(GL_UNPACK_SKIP_IMAGES,&saved);assert(saved==1);
+        get_integer(GL_PIXEL_UNPACK_BUFFER_BINDING,&saved);assert(saved==(GLint)pbo);
+        for(int z=0;z<2;z++){
+            layer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,atlas,1,z);
+            assert(check_fb(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
+            read(0,0,1,1,GL_RGBA,GL_UNSIGNED_BYTE,q);
+            assert(q[0]==61&&q[1]==122&&q[2]==183&&q[3]==244&&!error());
+        }
+        store(GL_UNPACK_ROW_LENGTH,0);store(GL_UNPACK_IMAGE_HEIGHT,0);
+        store(GL_UNPACK_SKIP_PIXELS,0);store(GL_UNPACK_SKIP_ROWS,0);store(GL_UNPACK_SKIP_IMAGES,0);
+        bind_buffer(GL_PIXEL_UNPACK_BUFFER,0);
+        attach_texture(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
+        bind_fb(GL_FRAMEBUFFER,0);bind_texture(GL_TEXTURE_2D_ARRAY,0);delete_textures(1,&atlas);
+    }
     LOAD(PFNGLCOMPRESSEDTEXIMAGE2DPROC,compressed,"glCompressedTexImage2D");
     unsigned char dxt[]={0x00,0xf8,0,0,0,0,0,0};compressed(GL_TEXTURE_2D,0,0x83f1,4,4,0,8,dxt);
     draw_arrays(GL_TRIANGLES,0,3);pixel(read,255,0,0);disable(GL_TEXTURE_2D);disable_client(0x8074);
