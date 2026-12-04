@@ -25,6 +25,8 @@ typedef struct ARBProgram {
     GLuint threadId;
     char* shaderCode;
     char* asmSource;
+    GLsizei asmLength;
+    GLfloat localParameters[256][4];
     char samplerTypes[MAX_TEXTURES];
     ArrayList variables;
     ShaderMaterial* material;

@@ -757,6 +757,7 @@ void ARBProgram_setSource(ARBProgram* program, GLenum format, char* string, GLui
     convertASMSource(program->type, &asmSource, &shaderCode);
     program->shaderCode = shaderCode.buffer;
     program->asmSource = asmSource.string;
+    program->asmLength = length;
 
     memcpy(program->samplerTypes, asmSource.samplerTypes, sizeof(program->samplerTypes));
 
@@ -809,37 +810,14 @@ void ARBProgram_delete(GLuint programId) {
     }
 }
 
-static void setUniformValueAt(ARBProgram* program, char type, int index, GLfloat x, GLfloat y, GLfloat z, GLfloat w) {
-    for (int i = 0, j; i < program->variables.size; i++) {
-        ARBVariable* variable = program->variables.elements[i];
-        for (j = 0; j < variable->uniforms.size; j++) {
-            ARBUniform* uniform = variable->uniforms.elements[j];
-            if (uniform->type == type && uniform->index == index) {
-                uniform->value[0] = x;
-                uniform->value[1] = y;
-                uniform->value[2] = z;
-                uniform->value[3] = w;
-            }
-        }
-    }
-}
-
 void ARBProgram_setEnvParameter(GLenum target, GLuint index, GLfloat x, GLfloat y, GLfloat z, GLfloat w) {
-    GLX_CONTEXT_LOCK();
-    int threadId = currentThreadId();
-    SparseArray* programs = currentRenderer->clientState.arbPrograms;
-    for (int i = 0; i < programs->size; i++) {
-        ARBProgram* program = programs->entries[i].value;
-        if (program->threadId == threadId && program->type == target) {
-            setUniformValueAt(program, ARB_UNIFORM_TYPE_PROGRAM_ENV, index, x, y, z, w);
-        }
-    }
-    GLX_CONTEXT_UNLOCK();
+    GLfloat* v=currentRenderer->clientState.arbEnvParameters[indexOfGLTarget(target)][index];
+    v[0]=x;v[1]=y;v[2]=z;v[3]=w;
 }
 
 void ARBProgram_setLocalParameter(ARBProgram* program, GLuint index, GLfloat x, GLfloat y, GLfloat z, GLfloat w) {
-    if (!program) return;
-    setUniformValueAt(program, ARB_UNIFORM_TYPE_PROGRAM_LOCAL, index, x, y, z, w);
+    if(!program)return;
+    GLfloat* v=program->localParameters[index];v[0]=x;v[1]=y;v[2]=z;v[3]=w;
 }
 
 void ARBProgram_onDestroy(GLClientState* clientState) {

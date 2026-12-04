@@ -93,6 +93,42 @@ int main(int argc,char** argv){
     local_batch(0x8804,7,2,greenLocals);
     env_arb(0x8804,8,0,.75f,0,.5f);
     draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0);assert(!error());
+    {
+        void (*get_local)(GLenum,GLuint,GLfloat*)=dlsym(gl,"glGetProgramLocalParameterfvARB");
+        void (*get_local_d)(GLenum,GLuint,GLdouble*)=dlsym(gl,"glGetProgramLocalParameterdvARB");
+        void (*get_env)(GLenum,GLuint,GLfloat*)=dlsym(gl,"glGetProgramEnvParameterfvARB");
+        void (*get_env_d)(GLenum,GLuint,GLdouble*)=dlsym(gl,"glGetProgramEnvParameterdvARB");
+        void (*get_string)(GLenum,GLenum,void*)=dlsym(gl,"glGetProgramStringARB");
+        void (*get_program)(GLenum,GLenum,GLint*)=dlsym(gl,"glGetProgramivARB");
+        assert(get_local&&get_local_d&&get_env&&get_env_d&&get_string&&get_program);
+        GLfloat v[4];GLdouble d[4];get_local(0x8804,7,v);assert(v[1]==.25f&&v[3]==.5f);
+        get_local_d(0x8804,7,d);assert(d[1]==.25&&d[3]==.5);
+        void (*env_batch)(GLenum,GLuint,GLsizei,const GLfloat*)=dlsym(gl,"glProgramEnvParameters4fvEXT");assert(env_batch);
+        env_batch(0x8804,254,2,greenLocals);get_env(0x8804,255,v);assert(v[1]==.75f);
+        env_batch(0x8804,255,2,locals);assert(error()==GL_INVALID_VALUE);
+        get_env(0x8804,255,v);assert(v[1]==.75f&&v[0]==0);
+        env_batch(0x8804,0,-1,locals);assert(error()==GL_INVALID_VALUE);
+        env_batch(0xdead,0,1,locals);assert(error()==GL_INVALID_ENUM);
+        get_env(0x8804,8,v);assert(v[1]==.75f);get_env_d(0x8804,8,d);assert(d[1]==.75);
+        get_local(0x8804,255,v);assert(v[0]==0&&v[1]==0&&v[2]==0&&v[3]==0);
+        get_local(0x8804,256,v);assert(error()==GL_INVALID_VALUE);
+        get_env(0xdead,0,v);assert(error()==GL_INVALID_ENUM);
+        GLint length;get_program(0x8804,0x8627,&length);assert(length==sizeof(envFp)-1);
+        char copy[sizeof(envFp)+1];memset(copy,0x55,sizeof(copy));get_string(0x8804,0x8628,copy);
+        assert(!memcmp(copy,envFp,sizeof(envFp)-1)&&copy[sizeof(envFp)-1]==0x55);
+        get_string(0x8804,0xdead,copy);assert(error()==GL_INVALID_ENUM);
+        /* Environment values are context-local, local values belong to programs. */
+        GDContext* second=gd_context_create(32,32,ctx);assert(second&&gd_context_make_current(second));
+        get_env(0x8804,8,v);assert(v[1]==0);env_arb(0x8804,8,0,0,1,1);
+        assert(gd_context_make_current(ctx));get_env(0x8804,8,v);assert(v[1]==.75f&&v[2]==0);
+        gd_context_destroy(second);
+        GLuint fresh;gen_arb(1,&fresh);bind_arb(0x8804,fresh);
+        get_local(0x8804,7,v);assert(v[1]==0);
+        local_batch(0x8804,7,2,greenLocals); /* Set before source upload. */
+        source_arb(0x8804,0x8875,sizeof(envFp)-1,envFp);
+        draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0);assert(!error());
+        bind_arb(0x8804,assembly[2]);get_local(0x8804,7,v);assert(v[1]==.25f);delete_arb(1,&fresh);
+    }
     disable(0x8620);disable(0x8804);disable_client(0x8074);
     bind_arb(0x8620,0);bind_arb(0x8804,0);delete_arb(3,assembly);
     /* WineD3D's PBO check uses BGRA packed 8888 reversed for both upload

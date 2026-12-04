@@ -719,6 +719,14 @@ static void setMaterialUniforms(GLRenderer* renderer, ShaderMaterial* material) 
     }
 }
 
+static const GLfloat* arbUniformValue(ARBProgram* program, ARBUniform* uniform) {
+    if(uniform->index>=0 && uniform->index<256) {
+        if(uniform->type==ARB_UNIFORM_TYPE_PROGRAM_LOCAL)return program->localParameters[uniform->index];
+        if(uniform->type==ARB_UNIFORM_TYPE_PROGRAM_ENV)return currentRenderer->clientState.arbEnvParameters[indexOfGLTarget(program->type)][uniform->index];
+    }
+    return uniform->value;
+}
+
 static void setARBProgramUniforms(ShaderMaterial* material, ARBProgram* program) {
     const uint8_t typeIdx = indexOfGLTarget(program->type);
 
@@ -732,7 +740,7 @@ static void setARBProgramUniforms(ShaderMaterial* material, ARBProgram* program)
                     sprintf(uniformName, "%s%u[%d]", variable->name, typeIdx, j);
                     uniform->location = glGetUniformLocation(material->program, uniformName);
                 }
-                glUniform4fv(uniform->location, 1, uniform->value);
+                glUniform4fv(uniform->location, 1, arbUniformValue(program, uniform));
             }
         }
         else {
@@ -742,7 +750,7 @@ static void setARBProgramUniforms(ShaderMaterial* material, ARBProgram* program)
                 sprintf(uniformName, "%s%u", variable->name, typeIdx);
                 uniform->location = glGetUniformLocation(material->program, uniformName);
             }
-            glUniform4fv(uniform->location, 1, uniform->value);
+            glUniform4fv(uniform->location, 1, arbUniformValue(program, uniform));
         }
     }
 }

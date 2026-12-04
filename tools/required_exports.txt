@@ -482,3 +482,9 @@ glGetObjectPtrLabelKHR
 glGetDebugMessageLogKHR
 glGetPointervKHR
 glBlitNamedFramebuffer
+glGetProgramEnvParameterfvARB
+glGetProgramEnvParameterdvARB
+glGetProgramLocalParameterfvARB
+glGetProgramLocalParameterdvARB
+glGetProgramStringARB
+glProgramEnvParameters4fvEXT

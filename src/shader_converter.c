@@ -3009,6 +3009,11 @@ void ShaderConverter_getProgramiv(GLuint target, GLenum pname, GLint* params) {
         case GL_MAX_PROGRAM_NATIVE_TEX_INDIRECTIONS_ARB:
             *params = 8;
             break;
+        case GL_PROGRAM_LENGTH_ARB: {
+            ARBProgram* program=ARBProgram_getBound(target);
+            *params=program?program->asmLength:0;
+            break;
+        }
         case GL_PROGRAM_FORMAT_ARB:
             *params = ARBProgram_getBound(target) ? GL_PROGRAM_FORMAT_ASCII_ARB : 0;
             break;

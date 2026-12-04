@@ -169,8 +169,17 @@ API(void,glDeleteProgramsARB,(GLsizei n,const GLuint* ids)){if(!gd_api_state_cha
 API(void,glProgramStringARB,(GLenum target,GLenum format,GLsizei length,const void* text)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;if(length<0){gd_api_error(GL_INVALID_VALUE);return;}ARBProgram* p=ARBProgram_getBound(target);if(p)ARBProgram_setSource(p,format,(char*)text,length);
 }
-API(void,glProgramEnvParameter4fARB,(GLenum target,GLuint index,GLfloat x,GLfloat y,GLfloat z,GLfloat w)){if(gd_api_state_change())ARBProgram_setEnvParameter(target,index,x,y,z,w);}
-API(void,glProgramLocalParameter4fARB,(GLenum target,GLuint index,GLfloat x,GLfloat y,GLfloat z,GLfloat w)){if(gd_api_state_change()){ARBProgram* p=ARBProgram_getBound(target);if(p)ARBProgram_setLocalParameter(p,index,x,y,z,w);}}
+static bool arb_parameter_target(GLenum target) {
+    if(target==GL_VERTEX_PROGRAM_ARB || target==GL_FRAGMENT_PROGRAM_ARB)return true;
+    gd_api_error(GL_INVALID_ENUM);return false;
+}
+static bool arb_parameter_index(GLenum target,GLuint index) {
+    if(!arb_parameter_target(target))return false;
+    if(index<256)return true;
+    gd_api_error(GL_INVALID_VALUE);return false;
+}
+API(void,glProgramEnvParameter4fARB,(GLenum target,GLuint index,GLfloat x,GLfloat y,GLfloat z,GLfloat w)){if(gd_api_state_change()&&arb_parameter_index(target,index))ARBProgram_setEnvParameter(target,index,x,y,z,w);}
+API(void,glProgramLocalParameter4fARB,(GLenum target,GLuint index,GLfloat x,GLfloat y,GLfloat z,GLfloat w)){if(gd_api_state_change()&&arb_parameter_index(target,index)){ARBProgram* p=ARBProgram_getBound(target);if(p)ARBProgram_setLocalParameter(p,index,x,y,z,w);}}
 API(void,glGetProgramivARB,(GLenum target,GLenum pname,GLint* value)){if(gd_api_state_change())ShaderConverter_getProgramiv(target,pname,value);}
 extern void api_glReadPixels(GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,void*) __asm__("glReadPixels");
 API(void,glGetTexImage,(GLenum target,GLint level,GLenum format,GLenum type,void* data)){ GD_STARTUP_WATCH();
@@ -352,3 +361,38 @@ API(void, glProgramLocalParameters4fvEXT,
 }
 
 API(void,glGetPointervKHR,(GLenum pname,void** params)){api_glGetPointerv(pname,params);}
+
+API(void,glGetProgramEnvParameterfvARB,(GLenum target,GLuint index,GLfloat* params)) {
+    if(!gd_api_state_change()||!arb_parameter_index(target,index))return;
+    memcpy(params,currentRenderer->clientState.arbEnvParameters[indexOfGLTarget(target)][index],4*sizeof(*params));
+}
+API(void,glGetProgramLocalParameterfvARB,(GLenum target,GLuint index,GLfloat* params)) {
+    if(!gd_api_state_change()||!arb_parameter_index(target,index))return;
+    ARBProgram* p=ARBProgram_getBound(target);if(p)memcpy(params,p->localParameters[index],4*sizeof(*params));
+    else memset(params,0,4*sizeof(*params));
+}
+API(void,glGetProgramEnvParameterdvARB,(GLenum target,GLuint index,GLdouble* params)) {
+    if(!gd_api_state_change()||!arb_parameter_index(target,index))return;
+    GLfloat* v=currentRenderer->clientState.arbEnvParameters[indexOfGLTarget(target)][index];
+    for(unsigned i=0;i<4;i++)params[i]=v[i];
+}
+API(void,glGetProgramLocalParameterdvARB,(GLenum target,GLuint index,GLdouble* params)) {
+    if(!gd_api_state_change()||!arb_parameter_index(target,index))return;
+    ARBProgram* p=ARBProgram_getBound(target);
+    for(unsigned i=0;i<4;i++)params[i]=p?p->localParameters[index][i]:0;
+}
+API(void,glGetProgramStringARB,(GLenum target,GLenum pname,void* text)) {
+    if(!gd_api_state_change()||!arb_parameter_target(target))return;
+    if(pname!=GL_PROGRAM_STRING_ARB){gd_api_error(GL_INVALID_ENUM);return;}
+    ARBProgram* p=ARBProgram_getBound(target);
+    if(p&&p->asmLength)memcpy(text,p->asmSource,p->asmLength);
+}
+
+API(void,glProgramEnvParameters4fvEXT,(GLenum target,GLuint index,GLsizei count,const GLfloat* params)) {
+    if(!gd_api_state_change()||!arb_parameter_target(target))return;
+    if(count<0||index>=256||(GLuint)count>256-index){gd_api_error(GL_INVALID_VALUE);return;}
+    for(GLsizei i=0;i<count;i++) {
+        const GLfloat* v=params+(size_t)i*4;
+        ARBProgram_setEnvParameter(target,index+i,v[0],v[1],v[2],v[3]);
+    }
+}

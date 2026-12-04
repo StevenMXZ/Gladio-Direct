@@ -7,6 +7,7 @@ pthread_mutex_t glx_context_mutex = PTHREAD_MUTEX_INITIALIZER;
 static const char* extensions[] = {"GL_ARB_multitexture",
                                    "GL_ARB_vertex_program",
                                    "GL_ARB_fragment_program",
+                                   "GL_EXT_gpu_program_parameters",
                                    "GL_ARB_vertex_buffer_object",
                                    "GL_ARB_vertex_array_object",
                                    "GL_ARB_shader_objects",

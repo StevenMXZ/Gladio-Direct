@@ -23,6 +23,7 @@ typedef struct GLClientState {
     GLTexture* texture[MAX_TEXTURE_BINDINGS][MAX_TEXTURE_TARGETS];
     GLuint framebuffer[MAX_FRAMEBUFFER_TARGETS];
     ARBProgram* arbProgram[MAX_ARB_PROGRAM_TARGETS];
+    GLfloat arbEnvParameters[MAX_ARB_PROGRAM_TARGETS][256][4];
     GLuint renderbuffer;
 
     SparseArray* textures;
