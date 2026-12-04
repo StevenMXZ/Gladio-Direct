@@ -23,6 +23,7 @@ jobs:
         env:
           UBSAN_OPTIONS: halt_on_error=1
   android:
+    needs: host
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -39,7 +40,7 @@ jobs:
           git rev-parse HEAD > dist/commit.txt
           cd dist && sha256sum libGL.so.1 > SHA256SUMS
       - name: Publish private release
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+        if: (github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && github.ref_name == 'build/atlas-verify-06dfda3')
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "native-${GITHUB_RUN_ID}-r${GITHUB_RUN_ATTEMPT}" dist/libGL.so.1 dist/SHA256SUMS dist/commit.txt --target "$GITHUB_SHA" --title "Gladio Direct ARM64 ${GITHUB_SHA:0:8}" --prerelease --latest=false
