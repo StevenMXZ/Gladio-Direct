@@ -3131,11 +3131,110 @@ static void mergeSeparateShaders(ShaderProgram* program, ShaderObject* mainShade
     }
 }
 
+/* Some native linkers reject the identical struct varying used by the
+ * shared vector/bitmap atlas shader. Split only this exact interface after
+ * a native link failure. Keep the struct private so helper parameters,
+ * whole-struct expressions and early returns retain their semantics. */
+static char* atlas_varying_source(const char* source,bool vertex) {
+    if(!source||strstr(source,"gd_atlas_v_")||strstr(source,"gd_atlas_main"))return NULL;
+    static const char shape[]="struct vertex {\nvec4 color;\nvec4 texcoord;\nmat2x4 color_xform;\nfloat depth_bias;\n}\n;\n";
+    const char* def=strstr(source,shape);
+    const char* declaration=vertex?"out vertex v;":"in vertex v;";
+    const char* at=strstr(source,declaration);
+    const char* mainfn=strstr(source,"void main(");
+    if(!def||!at||!mainfn||def>at||at>mainfn||at==source||at[-1]!='\n'||
+       mainfn==source||mainfn[-1]!='\n')return NULL;
+    const char* direction=vertex?"out":"in";
+    const char* after=at+strlen(declaration);
+    if(*after!='\n')return NULL;
+    size_t size=strlen(source)+1024;
+    char* text=malloc(size);if(!text)return NULL;
+    snprintf(text,size,"%.*svertex v;\n"
+             "%s highp vec4 gd_atlas_v_color;\n"
+             "%s highp vec4 gd_atlas_v_texcoord;\n"
+             "%s highp vec4 gd_atlas_v_xform0;\n"
+             "%s highp vec4 gd_atlas_v_xform1;\n"
+             "%s highp float gd_atlas_v_depth;\n"
+             "%.*svoid gd_atlas_main(%s\n%s",
+             (int)(at-source),source,direction,direction,direction,direction,direction,
+             (int)(mainfn-after),after,mainfn+strlen("void main("),
+             vertex?
+             "void main(){gd_atlas_main();gd_atlas_v_color=v.color;"
+             "gd_atlas_v_texcoord=v.texcoord;gd_atlas_v_xform0=v.color_xform[0];"
+             "gd_atlas_v_xform1=v.color_xform[1];gd_atlas_v_depth=v.depth_bias;}\n":
+             "void main(){v.color=gd_atlas_v_color;v.texcoord=gd_atlas_v_texcoord;"
+             "v.color_xform=mat2x4(gd_atlas_v_xform0,gd_atlas_v_xform1);"
+             "v.depth_bias=gd_atlas_v_depth;gd_atlas_main();}\n");
+    return text;
+}
+static bool retry_atlas_varyings(ShaderProgram* program) {
+    if(program->attachedShaders.size!=2)return false;
+    GLint feedback=0;
+    glGetProgramiv(program->id,GL_TRANSFORM_FEEDBACK_VARYINGS,&feedback);
+    if(feedback)return false;
+    ShaderObject* original[2]={NULL,NULL};
+    for(int i=0;i<2;i++){
+        ShaderObject* shader=program->attachedShaders.elements[i];
+        int slot=shader->type==GL_VERTEX_SHADER?0:shader->type==GL_FRAGMENT_SHADER?1:-1;
+        if(slot<0||original[slot])return false;
+        original[slot]=shader;
+    }
+    GLuint replacement[2]={0,0};
+    char* text[2]={NULL,NULL};
+    bool linked=false,attached=false;
+    for(int i=0;i<2;i++){
+        text[i]=atlas_varying_source(original[i]->nativeSource,i==0);
+        if(!text[i])goto done;
+        replacement[i]=glCreateShader(original[i]->type);
+        if(!replacement[i])goto done;
+        const GLchar* src=text[i];
+        glShaderSource(replacement[i],1,&src,NULL);glCompileShader(replacement[i]);
+        GLint ok=0;glGetShaderiv(replacement[i],GL_COMPILE_STATUS,&ok);
+        if(!ok)goto done;
+    }
+    for(int i=0;i<2;i++){
+        glDetachShader(program->id,original[i]->id);
+        glAttachShader(program->id,replacement[i]);
+    }
+    attached=true;
+    glLinkProgram(program->id);
+    GLint status=0;glGetProgramiv(program->id,GL_LINK_STATUS,&status);
+    linked=status!=0;
+done:
+    for(int i=0;i<2;i++){
+        if(attached){glDetachShader(program->id,replacement[i]);glAttachShader(program->id,original[i]->id);}
+        if(replacement[i])glDeleteShader(replacement[i]);
+        free(text[i]);
+    }
+    /* Do not leave a failed compatibility link replacing the original
+       driver's status or log. Attached desktop shader objects stay intact. */
+    if(attached&&!linked)glLinkProgram(program->id);
+    if(linked&&currentRenderer->profile.enabled)
+        println("GladioCompatibility program=%u flattened_atlas_varyings=1",program->id);
+    return linked;
+}
+
 static void linkShaderProgram(ShaderProgram* program) {
     uint64_t profile=gd_profile_start(&currentRenderer->profile);
     glLinkProgram(program->id);
     gd_profile_end(&currentRenderer->profile,GD_LINK,profile,0);
     GLint linked;glGetProgramiv(program->id,GL_LINK_STATUS,&linked);
+    bool retry=false;
+    if(!linked){
+        char log[2048]={0};glGetProgramInfoLog(program->id,sizeof(log),NULL,log);
+        retry=strstr(log,"input v not declared in output from previous stage")!=NULL;
+    }
+#ifdef GLADIO_HOST_X11_TEST
+    bool forceAtlas=getenv("GLADIO_TEST_ATLAS_VARYINGS")!=NULL;
+    retry|=forceAtlas;
+#endif
+    if(retry){
+        bool recovered=retry_atlas_varyings(program);
+#ifdef GLADIO_HOST_X11_TEST
+        if(forceAtlas&&!recovered)abort();
+#endif
+        if(recovered)linked=1;
+    }
     if(!linked) {
         char log[2048]={0};glGetProgramInfoLog(program->id,sizeof(log),NULL,log);
         println("gladio: program %u link failed: %s",program->id,log);
