@@ -251,6 +251,11 @@ API(void,glGetCompressedTexImage,(GLenum target,GLint level,void* data)){
 static void texture_level_parameter(GLenum target,GLint level,GLenum pname,GLint* value){
     GLenum native=parseTexTarget(target);
     if(level<0||level>30){gd_api_error(GL_INVALID_VALUE);return;}
+    if(gd_snorm_level(GLTexture_getBound(target),native,level)) {
+        if(pname==GL_TEXTURE_INTERNAL_FORMAT){*value=GL_RGBA8_SNORM;return;}
+        if(pname>=GL_TEXTURE_RED_TYPE && pname<=GL_TEXTURE_ALPHA_TYPE){*value=GL_SIGNED_NORMALIZED;return;}
+        if(pname==GL_TEXTURE_RED_SIZE || pname==GL_TEXTURE_GREEN_SIZE || pname==GL_TEXTURE_BLUE_SIZE || pname==GL_TEXTURE_ALPHA_SIZE){*value=8;return;}
+    }
     GDBCLevel* bc=NULL;
     if(native==GL_TEXTURE_2D||native==GL_TEXTURE_3D||native==GL_TEXTURE_2D_ARRAY||native==GL_TEXTURE_CUBE_MAP_ARRAY||(native>=GL_TEXTURE_CUBE_MAP_POSITIVE_X&&native<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z))
         bc=gd_bc_level(GLTexture_getBound(target),native,level);

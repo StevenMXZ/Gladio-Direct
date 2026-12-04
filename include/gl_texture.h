@@ -14,6 +14,9 @@ typedef struct GDBCLevel {
     GLuint buffer;
     struct GDBCLevel* next;
 } GDBCLevel;
+typedef struct GDSnormLevel {
+    GLenum target; GLint level; struct GDSnormLevel* next;
+} GDSnormLevel;
 typedef struct GLTexture {
     GLuint id,name;
     bool bound;
@@ -25,7 +28,12 @@ typedef struct GLTexture {
     bool generateMipmap;
     bool normalizeCoords;
     GDBCLevel* bcLevels;
+    GDSnormLevel* snormLevels;
 } GLTexture;
+
+bool gd_snorm_level(GLTexture*, GLenum target, GLint level);
+void gd_snorm_define(GLTexture*, GLenum target, GLint level, bool promoted);
+GLenum gd_snorm_storage(GLenum format);
 
 GDBCLevel* gd_bc_level(GLTexture*, GLenum target, GLint level);
 GDBCLevel* gd_bc_define(GLTexture*, GLenum target, GLint level, GLenum format, GLint width, GLint height, bool native);

@@ -460,6 +460,8 @@ static void detect_host_capabilities(GLRenderer* renderer) {
             renderer->hostBGRA = true;
         else if (strcmp(name, "GL_EXT_texture_filter_anisotropic") == 0)
             renderer->hostAnisotropy = true;
+        else if (strcmp(name, "GL_EXT_render_snorm") == 0)
+            renderer->hostRenderSnorm = true;
         else if (strcmp(name, "GL_EXT_color_buffer_float") == 0)
             renderer->hostColorFloat = true;
         else if (strcmp(name, "GL_EXT_color_buffer_half_float") == 0)
@@ -482,6 +484,10 @@ static void detect_host_capabilities(GLRenderer* renderer) {
         else if (strcmp(name, "GL_KHR_debug") == 0)
             debugOutput = true;
     }
+#ifdef GLADIO_HOST_X11_TEST
+    /* Fault injection is compiled only into the host test build. */
+    if (getenv("GLADIO_TEST_NO_RENDER_SNORM")) renderer->hostRenderSnorm = false;
+#endif
     if (disjointTimerQuery) {
 #define LOAD_TIMER(member, type, name) host->member = (type)resolve_gles(name, NULL)
         LOAD_TIMER(beginQuery, PFNGLBEGINQUERYEXTPROC, "glBeginQueryEXT");

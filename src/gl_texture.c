@@ -105,6 +105,7 @@ static void bc_free(GDBCLevel* p) {
 void gd_bc_forget(GLTexture* t, GLenum target, GLint level) {
     if (!t)
         return;
+    gd_snorm_define(t,target,level,false);
     GDBCLevel** p = &t->bcLevels;
     while (*p) {
         GDBCLevel* q = *p;
@@ -119,6 +120,9 @@ void gd_bc_forget(GLTexture* t, GLenum target, GLint level) {
 void gd_bc_clear(GLTexture* t) {
     if (!t)
         return;
+    while (t->snormLevels) {
+        GDSnormLevel* p=t->snormLevels; t->snormLevels=p->next; free(p);
+    }
     while (t->bcLevels) {
         GDBCLevel* p = t->bcLevels;
         t->bcLevels = p->next;
@@ -233,4 +237,20 @@ bool gd_bc_read_pbo(GDBCLevel* p, GLuint buffer, GLintptr offset) {
     glBindBuffer(GL_COPY_READ_BUFFER, oldRead);
     glBindBuffer(GL_COPY_WRITE_BUFFER, oldWrite);
     return true;
+}
+
+bool gd_snorm_level(GLTexture* t, GLenum target, GLint level) {
+    if(t) for(GDSnormLevel* p=t->snormLevels;p;p=p->next)
+        if(p->target==target && p->level==level) return true;
+    return false;
+}
+void gd_snorm_define(GLTexture* t, GLenum target, GLint level, bool promoted) {
+    if(!t) return;
+    GDSnormLevel** slot=&t->snormLevels;
+    while(*slot && !((*slot)->target==target && (*slot)->level==level)) slot=&(*slot)->next;
+    if(!promoted) { if(*slot) {GDSnormLevel* p=*slot;*slot=p->next;free(p);} return; }
+    if(*slot) return;
+    GDSnormLevel* p=calloc(1,sizeof(*p));
+    if(!p) return;
+    p->target=target;p->level=level;*slot=p;
 }

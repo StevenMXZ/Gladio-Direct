@@ -146,7 +146,7 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
         const char* upload = "append";
         if (renderer->streamDisabled)
             upload = renderer->batchSmallUploads ? "batched-small+payload-orphan" : "payload-orphan";
-        println("GladioContext path=stream-v34 upload=%s gles=%s gpu=%s", upload,
+        println("GladioContext path=stream-v35 upload=%s gles=%s gpu=%s", upload,
                 glGetString(GL_VERSION), glGetString(GL_RENDERER));
     }
 

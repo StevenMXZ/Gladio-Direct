@@ -188,6 +188,20 @@ API(void,glGetTexParameterfv,(GLenum target,GLenum pname,GLfloat* value)){
 static void texture_size(GLenum target,GLint level,GLint format,int w,int h){
     GLTexture* t=GLTexture_getBound(target);if(t&&level==0){t->width=w;t->height=h;t->originFormat=format;if(t->generateMipmap)glGenerateMipmap(parseTexTarget(target));}
 }
+/* GLES without EXT_render_snorm can sample RGBA8_SNORM but cannot
+ * attach it for rendering. Use signed floating storage, never unsigned RGBA.
+ * This is a precision promotion, not bit-exact SNORM blending emulation. */
+GLenum gd_snorm_storage(GLenum format) {
+    if(format==GL_RGBA8_SNORM && !currentRenderer->hostRenderSnorm &&
+       (currentRenderer->hostColorFloat || currentRenderer->hostColorHalfFloat)) {
+        if(!currentRenderer->snormFallbackReported){
+            currentRenderer->snormFallbackReported=true;
+            println("GladioFormatFallback logical=0x8f97 physical=0x881a reason=missing-EXT_render_snorm precision=promoted");
+        }
+        return GL_RGBA16F;
+    }
+    return format;
+}
 static void unpack_dense(GLint saved[7], bool restore);
 
 /* GL_UNPACK_SWAP_BYTES reverses components or packed words, not whole texels. */
@@ -436,6 +450,99 @@ static bool prepare_upload(GLsizei w, GLsizei h, GLint* internal, GLenum* format
         return swap_unpack(w,h,1,false,*format,*type,pixels,saved,staging);
     return convert_bgr(w, h, format, type, pixels, saved, staging);
 }
+/* Convert normalized scalar transfers to the floating backing. Packing and
+ * byte swapping belong to the transfer, not the storage. No staging is kept
+ * after upload; render-target allocation with NULL needs no pixel buffer. */
+static double snorm_component(const unsigned char* src, GLenum type, bool swap) {
+    unsigned n=swap_unit(type); unsigned char bytes[4];
+    for(unsigned i=0;i<n;i++) bytes[i]=src[swap?n-1-i:i];
+    switch(type) {
+    case GL_BYTE: {int8_t v;memcpy(&v,bytes,1);return MAX(-1.0,v/127.0);}
+    case GL_UNSIGNED_BYTE:return bytes[0]/255.0;
+    case GL_SHORT:{int16_t v;memcpy(&v,bytes,2);return MAX(-1.0,v/32767.0);}
+    case GL_UNSIGNED_SHORT:{uint16_t v;memcpy(&v,bytes,2);return v/65535.0;}
+    case GL_INT:{int32_t v;memcpy(&v,bytes,4);return MAX(-1.0,v/2147483647.0);}
+    case GL_UNSIGNED_INT:{uint32_t v;memcpy(&v,bytes,4);return v/4294967295.0;}
+    case GL_FLOAT:{float v;memcpy(&v,bytes,4);return v;}
+    case GL_HALF_FLOAT:{uint16_t v;memcpy(&v,bytes,2);unsigned e=(v>>10)&31,m=v&1023;
+        double q=e==31?(m?NAN:INFINITY):e?ldexp(1.0+m/1024.0,(int)e-15):ldexp((double)m,-24);
+        return v&0x8000?-q:q;}
+    default:return 0;
+    }
+}
+static bool snorm_upload(GLsizei w, GLsizei h, GLsizei d, bool volume,
+                         GLenum* format, GLenum* type, const void* data,
+                         GLint saved[7], void** output) {
+    GLBuffer* pbo=GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER);
+    unsigned channels;
+    switch(*format){case GL_RED:channels=1;break;case GL_RG:channels=2;break;
+    case GL_RGB:case GL_BGR:channels=3;break;case GL_RGBA:case GL_BGRA:channels=4;break;
+    default:gd_api_error(GL_INVALID_ENUM);return false;}
+    unsigned bits[4]={0},packed=0;bool reverse=false;
+    switch(*type){case GL_BYTE:case GL_UNSIGNED_BYTE:case GL_SHORT:case GL_UNSIGNED_SHORT:
+    case GL_INT:case GL_UNSIGNED_INT:case GL_FLOAT:case GL_HALF_FLOAT:break;
+    case GL_UNSIGNED_BYTE_2_3_3_REV:reverse=true; /* fall through */
+    case GL_UNSIGNED_BYTE_3_3_2:packed=1;bits[0]=bits[1]=3;bits[2]=2;break;
+    case GL_UNSIGNED_SHORT_5_6_5_REV:reverse=true; /* fall through */
+    case GL_UNSIGNED_SHORT_5_6_5:packed=2;bits[0]=bits[2]=5;bits[1]=6;break;
+    case GL_UNSIGNED_SHORT_4_4_4_4_REV:reverse=true; /* fall through */
+    case GL_UNSIGNED_SHORT_4_4_4_4:packed=2;for(int i=0;i<4;i++)bits[i]=4;break;
+    case GL_UNSIGNED_SHORT_1_5_5_5_REV:reverse=true; /* fall through */
+    case GL_UNSIGNED_SHORT_5_5_5_1:packed=2;bits[0]=bits[1]=bits[2]=5;bits[3]=1;break;
+    case GL_UNSIGNED_INT_8_8_8_8_REV:reverse=true; /* fall through */
+    case GL_UNSIGNED_INT_8_8_8_8:packed=4;for(int i=0;i<4;i++)bits[i]=8;break;
+    case GL_UNSIGNED_INT_2_10_10_10_REV:reverse=true; /* fall through */
+    case GL_UNSIGNED_INT_10_10_10_2:packed=4;bits[0]=bits[1]=bits[2]=10;bits[3]=2;break;
+    default:gd_api_error(GL_INVALID_OPERATION);return false;}
+    if(packed && channels!=(bits[3]?4u:3u)){gd_api_error(GL_INVALID_OPERATION);return false;}
+    if(w<=0 || h<=0 || d<=0 || (!data&&!pbo)) {*format=GL_RGBA;*type=GL_FLOAT;return true;}
+    unsigned component=swap_unit(*type), bpp=packed?packed:channels*component;
+    /* BYTE/UBYTE have one-byte components. */
+    unpack_dense(saved,false);
+    uint64_t row=(uint64_t)w*bpp;
+    uint64_t stride=((uint64_t)(saved[1]?saved[1]:w)*bpp+saved[0]-1)&~(uint64_t)(saved[0]-1);
+    uint64_t rows=volume&&saved[5]?saved[5]:h;
+    if(stride>INT_MAX || rows>INT_MAX/stride){gd_api_error(GL_OUT_OF_MEMORY);goto fail;}
+    uint64_t image=stride*rows;
+    if((uint64_t)saved[2]>INT_MAX/bpp || (uint64_t)saved[3]>INT_MAX/stride ||
+       (volume && (uint64_t)saved[6]>INT_MAX/image)){gd_api_error(GL_OUT_OF_MEMORY);goto fail;}
+    uint64_t first=(uint64_t)saved[2]*bpp+(uint64_t)saved[3]*stride+(volume?(uint64_t)saved[6]*image:0);
+    uint64_t bytes=(uint64_t)w*h;
+    if(bytes>INT_MAX/16 || (uint64_t)d>INT_MAX/(bytes*16)) {gd_api_error(GL_OUT_OF_MEMORY);goto fail;}
+    bytes*=d*16;
+    /* Cap transfer address arithmetic before multiplying potentially large
+       image strides by a user-supplied skip or layer count. */
+    if(stride>INT_MAX || image>INT_MAX || first>INT_MAX ||
+       (uint64_t)(d-1)*image+(uint64_t)(h-1)*stride+row>INT_MAX-first){gd_api_error(GL_OUT_OF_MEMORY);goto fail;}
+    uint64_t end=first+(uint64_t)(d-1)*image+(uint64_t)(h-1)*stride+row;
+    if(pbo && ((uintptr_t)data>(uint64_t)pbo->size || end>(uint64_t)pbo->size-(uintptr_t)data)) {gd_api_error(GL_INVALID_OPERATION);goto fail;}
+    float* result=malloc(bytes);if(!result){gd_api_error(GL_OUT_OF_MEMORY);goto fail;}
+    const unsigned char* input;
+    if(pbo){glBindBuffer(GL_PIXEL_UNPACK_BUFFER,pbo->id);
+        input=glMapBufferRange(GL_PIXEL_UNPACK_BUFFER,(uintptr_t)data+first,end-first,GL_MAP_READ_BIT);
+        if(!input){free(result);goto fail;}}
+    else input=(const unsigned char*)data+first;
+    for(int z=0;z<d;z++)for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+        const unsigned char* src=input+(size_t)z*image+(size_t)y*stride+(size_t)x*bpp;
+        float* dst=result+(((size_t)z*h+y)*w+x)*4;
+        dst[0]=dst[1]=dst[2]=0;dst[3]=1;
+        uint32_t word=0;unsigned shift=reverse?0:packed*8;
+        if(packed){
+            unsigned char bytes[4];for(unsigned i=0;i<packed;i++)bytes[i]=src[currentRenderer->unpackSwapBytes?packed-1-i:i];
+            if(packed==1)word=bytes[0];else if(packed==2){uint16_t v;memcpy(&v,bytes,2);word=v;}else memcpy(&word,bytes,4);
+        }
+        for(unsigned c=0;c<channels;c++){
+            double v;
+            if(packed){if(!reverse)shift-=bits[c];unsigned mask=(1u<<bits[c])-1;v=((word>>shift)&mask)/(double)mask;if(reverse)shift+=bits[c];}
+            else v=snorm_component(src+c*component,*type,currentRenderer->unpackSwapBytes);
+            unsigned out=(*format==GL_BGR||*format==GL_BGRA)&&c<3?2-c:c;
+            dst[out]=(float)(nearbyint(fmax(-1.0,fmin(1.0,v))*127.0)/127.0);
+        }
+    }
+    if(pbo){glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);}
+    *output=result;*format=GL_RGBA;*type=GL_FLOAT;return true;
+fail:unpack_dense(saved,true);return false;
+}
 API(void, glTexImage2D,
     (GLenum target, GLint level, GLint internal, GLsizei width, GLsizei height, GLint border, GLenum format,
      GLenum type, const void* pixels)) { GD_STARTUP_WATCH();
@@ -445,11 +552,14 @@ API(void, glTexImage2D,
         gd_api_error(GL_INVALID_ENUM);
         return;
     }
-    if (width < 0 || height < 0 || border) {
+    if (width < 0 || height < 0 || level < 0 || level > 30 || border) {
         gd_api_error(GL_INVALID_VALUE);
         return;
     }
+    GLint immutable=0;glGetTexParameteriv(parseTexTarget(target)>=GL_TEXTURE_CUBE_MAP_POSITIVE_X && parseTexTarget(target)<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z?GL_TEXTURE_CUBE_MAP:parseTexTarget(target),GL_TEXTURE_IMMUTABLE_FORMAT,&immutable);
+    if(immutable){gd_api_error(GL_INVALID_OPERATION);return;}
     uint64_t profile=gd_profile_start(&currentRenderer->profile);
+    uint64_t payload=upload_size(width,height,format,type);
     GLint original = internal, saved[7];
     GLenum native = parseTexTarget(target);
     void* staging = NULL;
@@ -461,10 +571,14 @@ API(void, glTexImage2D,
         if(pixels||pbo)glTexSubImage2D(native,level,0,0,width,height,GL_BGRA,GL_UNSIGNED_BYTE,pixels);
         gd_bc_forget(GLTexture_getBound(target),native,level);
         texture_size(target,level,original,width,height);
-        gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,upload_size(width,height,format,type));
+        gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,payload);
         return;
     }
-    if (!prepare_upload(width, height, &internal, &format, &type, pixels, saved, &staging))
+    bool promoted=gd_snorm_storage(internal)!=internal;
+    if(promoted) {
+        if(!snorm_upload(width,height,1,false,&format,&type,pixels,saved,&staging))return;
+        internal=GL_RGBA16F;
+    } else if (!prepare_upload(width, height, &internal, &format, &type, pixels, saved, &staging))
         return;
     convertTexImageFormat(native, &internal, &format, &type, NULL, 0);
     glTexImage2D(native, level, internal, width, height, 0, format, type, staging ? staging : pixels);
@@ -473,8 +587,9 @@ API(void, glTexImage2D,
         free(staging);
     }
     gd_bc_forget(GLTexture_getBound(target), native, level);
+    gd_snorm_define(GLTexture_getBound(target),native,level,promoted);
     texture_size(target, level, original, width, height);
-    gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,upload_size(width,height,format,type));
+    gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,payload);
 }
 /* Legacy allocation already chose R/RG storage and the texture swizzle.
  * Subimage updates translate the transfer enum only: never rewrite that
@@ -496,21 +611,24 @@ API(void, glTexSubImage2D,
         return;
     }
     uint64_t profile=gd_profile_start(&currentRenderer->profile);
+    uint64_t payload=upload_size(w,h,format,type);
     GLint saved[7];
     void* staging = NULL;
     GLTexture* texture=GLTexture_getBound(target);
     if(level==0 && texture && (texture->originFormat==GL_RGBA8||texture->originFormat==GL_RGBA) &&
        native_bgra_type(format,type)) {
         glTexSubImage2D(parseTexTarget(target),level,x,y,w,h,GL_BGRA,GL_UNSIGNED_BYTE,data);
-        gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,upload_size(w,h,format,type));
+        gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,payload);
         return;
     }
     /* The image's storage may be RGBA, BGRA or sRGB. RGBA staging keeps
        subimage uploads valid independently of the original upload path. */
-    if (!prepare_upload(w,h,NULL,&format,&type,data,saved,&staging))
+    if(gd_snorm_level(texture,parseTexTarget(target),level)) {
+        if(!snorm_upload(w,h,1,false,&format,&type,data,saved,&staging))return;
+    } else if (!prepare_upload(w,h,NULL,&format,&type,data,saved,&staging))
         return;
     glTexSubImage2D(parseTexTarget(target), level, x, y, w, h, subimage_format(format), type, staging ? staging : data);
-    gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,upload_size(w,h,format,type));
+    gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,payload);
     if (staging) {
         unpack_dense(saved, true);
         free(staging);
@@ -524,14 +642,23 @@ API(void,glTexSubImage1D,(GLenum target,GLint level,GLint x,GLsizei width,GLenum
 }
 API(void,glTexImage3D,(GLenum target,GLint level,GLint internal,GLsizei w,GLsizei h,GLsizei d,GLint border,GLenum format,GLenum type,const void* pixels)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;GLint original=internal,saved[7];void* staging=NULL;
-    if(!swap_unpack(w,h,d,true,format,type,pixels,saved,&staging))return;
+    if(w<0||h<0||d<0||level<0||level>30||border){gd_api_error(GL_INVALID_VALUE);return;}
+    GLint immutable=0;glGetTexParameteriv(parseTexTarget(target),GL_TEXTURE_IMMUTABLE_FORMAT,&immutable);
+    if(immutable){gd_api_error(GL_INVALID_OPERATION);return;}
+    bool promoted=gd_snorm_storage(internal)!=internal;
+    if(promoted) {if(!snorm_upload(w,h,d,true,&format,&type,pixels,saved,&staging))return;internal=GL_RGBA16F;}
+    else if(!swap_unpack(w,h,d,true,format,type,pixels,saved,&staging))return;
     convertTexImageFormat(parseTexTarget(target),&internal,&format,&type,NULL,0);
     glTexImage3D(parseTexTarget(target),level,internal,w,h,d,border,format,type,staging?staging:pixels);
-    if(staging){unpack_dense(saved,true);free(staging);}texture_size(target,level,original,w,h);
+    if(staging){unpack_dense(saved,true);free(staging);}
+    gd_snorm_define(GLTexture_getBound(target),parseTexTarget(target),level,promoted);
+    texture_size(target,level,original,w,h);
 }
 API(void,glTexSubImage3D,(GLenum target,GLint level,GLint x,GLint y,GLint z,GLsizei w,GLsizei h,GLsizei d,GLenum format,GLenum type,const void* pixels)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;GLint saved[7];void* staging=NULL;
-    if(!swap_unpack(w,h,d,true,format,type,pixels,saved,&staging))return;
+    if(gd_snorm_level(GLTexture_getBound(target),parseTexTarget(target),level)) {
+        if(!snorm_upload(w,h,d,true,&format,&type,pixels,saved,&staging))return;
+    } else if(!swap_unpack(w,h,d,true,format,type,pixels,saved,&staging))return;
     glTexSubImage3D(parseTexTarget(target),level,x,y,z,w,h,d,subimage_format(format),type,staging?staging:pixels);
     if(staging){unpack_dense(saved,true);free(staging);}
 }
@@ -730,6 +857,10 @@ API(void, glGenerateMipmap, (GLenum target)) {
                           GL_TEXTURE_CUBE_MAP_POSITIVE_Z,
                           GL_TEXTURE_CUBE_MAP_NEGATIVE_Z};
         for (unsigned face = 0; face < sizeof(faces) / sizeof(faces[0]); face++) {
+            if(gd_snorm_level(t,faces[face],0))
+                for(int i=1,w=t->width,h=t->height;w>1||h>1;i++){
+                    w=MAX(1,w/2);h=MAX(1,h/2);gd_snorm_define(t,faces[face],i,true);
+                }
             GDBCLevel* base = gd_bc_level(t, faces[face], 0);
             if (!base)
                 continue;
@@ -748,7 +879,7 @@ API(void, glTexStorage2D, (GLenum target, GLsizei levels, GLenum internal, GLsiz
     bool bc = isCompressedFormat(internal);
     bool direct = bc && native_s3tc(internal);
     upload_ok();
-    glTexStorage2D(native, levels, bc && !direct ? GL_RGBA8 : internal, w, h);
+    glTexStorage2D(native, levels, bc && !direct ? GL_RGBA8 : gd_snorm_storage(internal), w, h);
     if (!upload_ok())
         return;
     GLTexture* t = GLTexture_getBound(target);
@@ -758,6 +889,10 @@ API(void, glTexStorage2D, (GLenum target, GLsizei levels, GLenum internal, GLsiz
     t->width = w;
     t->height = h;
     t->originFormat = internal;
+    if(gd_snorm_storage(internal)!=internal) for(int i=0;i<levels;i++) {
+        if(native==GL_TEXTURE_CUBE_MAP) for(GLenum face=GL_TEXTURE_CUBE_MAP_POSITIVE_X;face<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z;face++)gd_snorm_define(t,face,i,true);
+        else gd_snorm_define(t,native,i,true);
+    }
     if (bc)
         for (int i = 0; i < levels; i++) {
             if (native == GL_TEXTURE_CUBE_MAP) {
@@ -822,6 +957,22 @@ API(void,glGetFramebufferAttachmentParameteriv,(GLenum target,GLenum attachment,
         }
     }
     glGetFramebufferAttachmentParameteriv(target,attachment,pname,params);
+    if(pname==GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE ||
+       (pname>=GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE && pname<=GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE)) {
+        GLint kind=0,name=0,level=0,face=0;
+        glGetFramebufferAttachmentParameteriv(target,attachment,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,&kind);
+        if(kind==GL_TEXTURE){
+            glGetFramebufferAttachmentParameteriv(target,attachment,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,&name);
+            glGetFramebufferAttachmentParameteriv(target,attachment,GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL,&level);
+            glGetFramebufferAttachmentParameteriv(target,attachment,GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE,&face);
+            for(int i=0;i<currentRenderer->clientState.textures->size;i++){
+                GLTexture* t=currentRenderer->clientState.textures->entries[i].value;
+                if(t->id==(GLuint)name && gd_snorm_level(t,face?face:t->type,level)){
+                    *params=pname==GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE?GL_SIGNED_NORMALIZED:8;break;
+                }
+            }
+        }
+    }
     if(pname==GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME && *params) {
         GLint type=0;glGetFramebufferAttachmentParameteriv(target,attachment,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,&type);
         if(type==GL_TEXTURE)for(int i=0;i<currentRenderer->clientState.textures->size;i++) {
@@ -932,9 +1083,10 @@ void gd_texture_storage_3d(GLenum target,GLsizei levels,GLenum format,GLsizei w,
     GLint immutable=0;glGetTexParameteriv(target,GL_TEXTURE_IMMUTABLE_FORMAT,&immutable);
     if(immutable){gd_api_error(GL_INVALID_OPERATION);return;}
     bool bc=format>=0x83f0&&format<=0x83f3,decoded=bc&&!native_s3tc(format);
-    glTexStorage3D(target,levels,decoded?GL_RGBA8:format,w,h,d);
+    glTexStorage3D(target,levels,decoded?GL_RGBA8:gd_snorm_storage(format),w,h,d);
     if(!upload_ok())return;
     texture->width=w;texture->height=h;texture->originFormat=format;
+    if(gd_snorm_storage(format)!=format)for(int i=0;i<levels;i++)gd_snorm_define(texture,target,i,true);
     if(bc)for(GLint i=0;i<levels;i++) {
         GDBCLevel* entry=gd_bc_define(texture,target,i,format,MAX(1,w>>i),MAX(1,h>>i),true);
         if(entry){entry->depth=target==GL_TEXTURE_3D?MAX(1,d>>i):d;entry->decoded=decoded;}

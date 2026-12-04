@@ -69,7 +69,7 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
     if(GLADIO_GPU_TESTS)
         # The host wire fixture carries AHB descriptions, never Android handles.
         target_compile_definitions(GL PRIVATE GLADIO_HOST_X11_TEST=1)
-        foreach(pair "dsa;direct_dsa_contract" "debug;desktop_debug_contract" "swap_bytes;desktop_unpack_swap_bytes" "shadow;desktop_vertex_only" "godot;godot_storage_bootstrap" "provoking;desktop_provoking_vertex" "lists;desktop_display_lists" "legacy;legacy_lightmaps" "shader;direct_shaders" "runtime;direct_runtime" "objects;direct_objects" "shared;shared_lifetime" "capabilities;direct_capabilities")
+        foreach(pair "snorm;snorm_render_fallback" "dsa;direct_dsa_contract" "debug;desktop_debug_contract" "swap_bytes;desktop_unpack_swap_bytes" "shadow;desktop_vertex_only" "godot;godot_storage_bootstrap" "provoking;desktop_provoking_vertex" "lists;desktop_display_lists" "legacy;legacy_lightmaps" "shader;direct_shaders" "runtime;direct_runtime" "objects;direct_objects" "shared;shared_lifetime" "capabilities;direct_capabilities")
             list(GET pair 0 source)
             list(GET pair 1 name)
             add_executable(${source}_test tests/${source}_test.c)
@@ -79,6 +79,8 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
             add_test(NAME ${name} COMMAND ${source}_test $<TARGET_FILE:GL>)
             set_tests_properties(${name} PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
         endforeach()
+        set_tests_properties(snorm_render_fallback PROPERTIES ENVIRONMENT
+            "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_TEST_NO_RENDER_SNORM=1")
         add_test(NAME desktop_debug_profile COMMAND debug_test $<TARGET_FILE:GL>)
         set_tests_properties(desktop_debug_profile PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_PROFILE=1")
