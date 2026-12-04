@@ -214,6 +214,23 @@ int main(int argc,char** argv){
             glXSwapBuffers(d,win);assert(is_direct()&&!error());
             assert(present(1,31,p)&&p[2]>240&&p[1]<10);
             assert(present(1,28,p)&&p[1]>240&&p[2]<10);
+            /* Offset and reversed destination bounds are legal on desktop.
+               Also exercise an ordinary FBO-to-FBO resolve, not just AHB. */
+            GLuint resolved,resolve_rb;gen_fbo(1,&resolved);gen_rb(1,&resolve_rb);
+            bind_rb(GL_RENDERBUFFER,resolve_rb);storage_rb(GL_RENDERBUFFER,GL_RGBA8,8,8);
+            bind_fbo(GL_DRAW_FRAMEBUFFER,resolved);
+            attach_rb(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,resolve_rb);
+            bind_fbo(GL_READ_FRAMEBUFFER,fb);
+            blit_direct(0,0,4,4,2,6,6,2,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+            assert(!error());
+            bind_fbo(GL_READ_FRAMEBUFFER,resolved);
+            bind_fbo(GL_DRAW_FRAMEBUFFER,0);
+            blit_direct(2,2,6,6,0,0,4,4,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+            bind_fbo(GL_FRAMEBUFFER,0);glXSwapBuffers(d,win);
+            assert(is_direct()&&!error());
+            assert(present(1,31,p)&&p[1]>240&&p[2]<10);
+            assert(present(1,28,p)&&p[2]>240&&p[1]<10);
+            delete_fbo(1,&resolved);delete_rb(1,&resolve_rb);
             delete_fbo(1,&fb);delete_rb(1,&rb);
             /* ReadPixels escapes while preserving the logical orientation. */
             color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
