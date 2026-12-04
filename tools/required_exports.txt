@@ -481,3 +481,4 @@ glObjectPtrLabelKHR
 glGetObjectPtrLabelKHR
 glGetDebugMessageLogKHR
 glGetPointervKHR
+glBlitNamedFramebuffer

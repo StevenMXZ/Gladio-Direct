@@ -22,6 +22,25 @@ int main(int argc,char** argv){
     void (*get_buffer)(GLenum,GLintptr,GLsizeiptr,void*)=dlsym(gl,"glGetBufferSubData");
     void (*get_tex)(GLenum,GLint,GLenum,GLenum,void*)=dlsym(gl,"glGetTexImage");
     GDContext* ctx=gd_context_create(32,32,NULL);assert(ctx&&gd_context_make_current(ctx));viewport(0,0,32,32);
+    {
+        void (*named_blit)(GLuint,GLuint,GLint,GLint,GLint,GLint,GLint,GLint,GLint,GLint,GLbitfield,GLenum)=dlsym(gl,"glBlitNamedFramebuffer");assert(named_blit);
+        void (*(*lookup)(const unsigned char*))(void)=dlsym(gl,"glXGetProcAddressARB");assert(lookup);
+        assert(lookup((const unsigned char*)"glBlitNamedFramebuffer")== (void (*)(void))named_blit);
+        LOAD(PFNGLGETINTEGERVPROC,bindings,"glGetIntegerv");
+        GLuint targets[2],images[2];gen_fb(2,targets);gen_texture(2,images);
+        for(unsigned i=0;i<2;i++){bind_texture(GL_TEXTURE_2D,images[i]);image(GL_TEXTURE_2D,0,GL_RGBA8,32,32,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+            bind_fb(GL_FRAMEBUFFER,targets[i]);attach_texture(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,images[i],0);assert(check_fb(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
+            color(i?0:1,0,i?1:0,1);clear(GL_COLOR_BUFFER_BIT);}
+        bind_fb(GL_READ_FRAMEBUFFER,targets[1]);bind_fb(GL_DRAW_FRAMEBUFFER,targets[0]);
+        named_blit(targets[0],targets[1],0,0,32,32,0,0,32,32,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        GLint value;bindings(GL_READ_FRAMEBUFFER_BINDING,&value);assert(value==(GLint)targets[1]);
+        bindings(GL_DRAW_FRAMEBUFFER_BINDING,&value);assert(value==(GLint)targets[0]);pixel(read,255,0,0);assert(!error());
+        named_blit(0xffffffff,targets[1],0,0,32,32,0,0,32,32,GL_COLOR_BUFFER_BIT,GL_NEAREST);assert(error()==GL_INVALID_OPERATION);
+        bindings(GL_READ_FRAMEBUFFER_BINDING,&value);assert(value==(GLint)targets[1]);
+        named_blit(targets[0],0,0,0,32,32,0,0,32,32,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        bind_fb(GL_FRAMEBUFFER,0);pixel(read,255,0,0);assert(!error());
+        delete_fb(2,targets);delete_textures(2,images);
+    }
     /* Desktop texture enable queries must not escape to GLES. */
     LOAD(PFNGLGETINTEGERVPROC,get_integer,"glGetIntegerv");
     LOAD(PFNGLGETBOOLEANVPROC,get_boolean,"glGetBooleanv");

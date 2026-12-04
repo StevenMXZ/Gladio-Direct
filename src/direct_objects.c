@@ -882,3 +882,23 @@ API(void,glBlitFramebuffer,(GLint srcX0,GLint srcY0,GLint srcX1,GLint srcY1,
         currentRenderer->defaultBlitPending=true;
     gd_profile_end(&currentRenderer->profile,GD_FRAMEBUFFER_BLIT,profile,0);
 }
+
+/* Named blits share the ordinary blit path (including default-target clipping)
+ * but must leave both application framebuffer bindings untouched. */
+API(void,glBlitNamedFramebuffer,(GLuint readFramebuffer,GLuint drawFramebuffer,
+    GLint sx0,GLint sy0,GLint sx1,GLint sy1,GLint dx0,GLint dy0,GLint dx1,GLint dy1,
+    GLbitfield mask,GLenum filter)) {
+    if(!gd_api_state_change())return;
+    if((readFramebuffer&&!glIsFramebuffer(readFramebuffer)) ||
+       (drawFramebuffer&&!glIsFramebuffer(drawFramebuffer))) {
+        gd_api_error(GL_INVALID_OPERATION);return;
+    }
+    GLuint saved[3];memcpy(saved,currentRenderer->clientState.framebuffer,sizeof(saved));
+    api_glBindFramebuffer(GL_READ_FRAMEBUFFER,readFramebuffer);
+    api_glBindFramebuffer(GL_DRAW_FRAMEBUFFER,drawFramebuffer);
+    api_glBlitFramebuffer(sx0,sy0,sx1,sy1,dx0,dy0,dx1,dy1,mask,filter);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,saved[2]);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,saved[1]);
+    memcpy(currentRenderer->clientState.framebuffer,saved,sizeof(saved));
+    gd_context_update_clip();
+}
