@@ -590,6 +590,15 @@ API(GLboolean,glUnmapBuffer,(GLenum target)){
 API(void,glValidateProgram,(GLuint program)){
     if(!gd_api_state_change()){return;}
     glValidateProgram(program);
+    if(currentRenderer->profile.enabled){
+        ShaderProgram* p=ShaderConverter_getProgram(program);
+        if(p&&p->atlasRecovered&&!p->atlasValidationReported){
+            GLint ok=0;glGetProgramiv(program,GL_VALIDATE_STATUS,&ok);
+            char log[512]={0};if(!ok)glGetProgramInfoLog(program,sizeof(log),NULL,log);
+            println("GladioAtlasValidate program=%u status=%d log=%s",program,ok,log);
+            p->atlasValidationReported=true;
+        }
+    }
 }
 API(void,glWaitSync,(GLsync sync,GLbitfield flags,GLuint64 timeout)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change()){return;}

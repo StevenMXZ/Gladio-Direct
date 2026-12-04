@@ -80,6 +80,9 @@ typedef struct ShaderProgram {
     uint32_t genericFastMask;
     bool directUnsafe;
     bool profileAtlasExamined;
+    bool atlasRecovered;
+    bool atlasUseReported;
+    bool atlasValidationReported;
     bool flatAttributes;
     bool hasBuiltinColor;
 

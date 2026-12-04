@@ -54,10 +54,26 @@ int main(int argc, char** argv) {
         setenv("GLADIO_TEST_ATLAS_VARYINGS","1",1);link(prog);unsetenv("GLADIO_TEST_ATLAS_VARYINGS");
         GLint linked=0;get_program(prog,GL_LINK_STATUS,&linked);assert(linked);
         LOAD(PFNGLDRAWARRAYSPROC,atlas_draw,"glDrawArrays");
-        use(prog);viewport(0,0,16,16);atlas_draw(GL_TRIANGLES,0,3);
-        unsigned char px[4];pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,px);
-        assert(px[1]>240&&px[0]<10&&px[2]<10);
-        use(0);delete_program(prog);delete_shader(a);delete_shader(b);
+        LOAD(PFNGLGETATTACHEDSHADERSPROC,atlas_attached,"glGetAttachedShaders");
+        LOAD(PFNGLVALIDATEPROGRAMPROC,atlas_validate,"glValidateProgram");
+        LOAD(PFNGLGETERRORPROC,atlas_error,"glGetError");
+        LOAD(PFNGLGETINTEGERVPROC,atlas_get,"glGetIntegerv");
+        GLuint attached[2]={0};GLsizei count=0;
+        atlas_attached(prog,2,&count,attached);
+        assert(count==2&&((attached[0]==a&&attached[1]==b)||(attached[0]==b&&attached[1]==a)));
+        for(int pass=0;pass<3;pass++){
+            if(pass==2){
+                setenv("GLADIO_TEST_ATLAS_VARYINGS","1",1);link(prog);unsetenv("GLADIO_TEST_ATLAS_VARYINGS");
+                get_program(prog,GL_LINK_STATUS,&linked);assert(linked);
+            }
+            use(prog);GLint current=0;atlas_get(GL_CURRENT_PROGRAM,&current);assert(current==(GLint)prog);
+            atlas_validate(prog);GLint valid=0;get_program(prog,GL_VALIDATE_STATUS,&valid);assert(valid);
+            viewport(0,0,16,16);atlas_draw(GL_TRIANGLES,0,3);
+            unsigned char px[4];pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,px);
+            assert(px[1]>240&&px[0]<10&&px[2]<10&&!atlas_error());
+            use(0);
+        }
+        delete_program(prog);delete_shader(a);delete_shader(b);
     }
     {
         /* Noita noise lookup: decimal points in an expression are not swizzles. */

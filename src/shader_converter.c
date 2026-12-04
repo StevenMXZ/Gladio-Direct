@@ -2729,9 +2729,22 @@ bool ShaderConverter_useProgram(GLuint id) {
     GLX_CONTEXT_LOCK();
     ShaderProgram* p=id?SparseArray_get(currentRenderer->clientState.programs,id):NULL;
     if (id&&!p) { GLX_CONTEXT_UNLOCK();return false; }
-    if (id) { GLint linked;glGetProgramiv(id,GL_LINK_STATUS,&linked);if (!linked){GLX_CONTEXT_UNLOCK();return false;} }
+    if (id) {
+        GLint linked=0;glGetProgramiv(id,GL_LINK_STATUS,&linked);
+        if(!linked){
+            if(p->atlasRecovered&&currentRenderer->profile.enabled)
+                println("GladioAtlasUse program=%u link_status=0",id);
+            GLX_CONTEXT_UNLOCK();return false;
+        }
+    }
     ShaderProgram* old=currentRenderer->clientState.program;
-    GLRenderer_bindProgram(currentRenderer,id);currentRenderer->clientState.program=p;
+    GLRenderer_bindProgram(currentRenderer,id);
+    if(p&&p->atlasRecovered&&currentRenderer->profile.enabled&&!p->atlasUseReported){
+        GLint native=0;glGetIntegerv(GL_CURRENT_PROGRAM,&native);
+        println("GladioAtlasUse program=%u native_program=%d link_status=1",id,native);
+        p->atlasUseReported=true;
+    }
+    currentRenderer->clientState.program=p;
     if (p!=old) {
         if (p)++p->users;
         if (old&&old->users&&!--old->users&&old->deleted)destroyProgramLocked(old);
@@ -3202,10 +3215,16 @@ static bool retry_atlas_varyings(ShaderProgram* program) {
     linked=status!=0;
 done:
     for(int i=0;i<2;i++){
-        if(attached){glDetachShader(program->id,replacement[i]);glAttachShader(program->id,original[i]->id);}
+        /* Keep the actual linked stages attached on success. Some native
+           linkers defer executable creation until first use/validation.
+           Delete-mark the private shader objects: the program owns their
+           lifetime until its next relink or deletion. Desktop attachment
+           queries continue to use the original tracked shader objects. */
+        if(attached&&!linked){glDetachShader(program->id,replacement[i]);glAttachShader(program->id,original[i]->id);}
         if(replacement[i])glDeleteShader(replacement[i]);
         free(text[i]);
     }
+    program->atlasRecovered=linked;
     /* Do not leave a failed compatibility link replacing the original
        driver's status or log. Attached desktop shader objects stay intact. */
     if(attached&&!linked)glLinkProgram(program->id);
@@ -3477,6 +3496,9 @@ void ShaderConverter_linkProgram(GLuint programId) {
         return;
     }
 
+    program->atlasRecovered=false;
+    program->atlasUseReported=false;
+    program->atlasValidationReported=false;
     GLint attachedCount = 0;
     glGetProgramiv(programId, GL_ATTACHED_SHADERS, &attachedCount);
     GLuint* attached = attachedCount > 0 ? malloc(attachedCount * sizeof(GLuint)) : NULL;
