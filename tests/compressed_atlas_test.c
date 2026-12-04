@@ -44,7 +44,7 @@ int main(int argc,char** argv) {
     level_parameter(GL_TEXTURE_2D_ARRAY,0,GL_TEXTURE_COMPRESSED,&value);assert(value==GL_TRUE);
     level_parameter(GL_TEXTURE_2D_ARRAY,1,GL_TEXTURE_COMPRESSED_IMAGE_SIZE,&value);assert(value==32&&!error());
     const char* texts[]={"#version 150\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}",
-        "#version 150\nuniform sampler2DArray atlas;uniform float layer;uniform float mip;out vec4 color;\nvoid main(){color=textureLod(atlas,vec3(.5,.5,layer),mip);}"};
+        "#version 150\nuniform sampler2DArray atlas;uniform float layer;uniform float mip;out vec4 color;\nvoid main(){color=textureLod(atlas,vec3(.75,.75,layer),mip);}"};
     GLuint program=create_program();
     for(unsigned i=0;i<2;i++) {
         GLuint shader=create_shader(i?GL_FRAGMENT_SHADER:GL_VERTEX_SHADER);
@@ -86,6 +86,8 @@ int main(int argc,char** argv) {
     memcpy(full+112,green,16);assert(!memcmp(larger_copy,full,sizeof(full))&&!error());
     uniform(layer_location,1);uniform(mip_location,0);draw(GL_TRIANGLES,0,3);
     read(4,4,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+    if(pixel[0]!=0||pixel[1]!=255||pixel[2]!=0||pixel[3]!=255)
+        fprintf(stderr,"Partial compressed array sample: %u,%u,%u,%u\n",pixel[0],pixel[1],pixel[2],pixel[3]);
     assert(pixel[0]==0&&pixel[1]==255&&pixel[2]==0&&pixel[3]==255&&!error());
     uniform(layer_location,0);draw(GL_TRIANGLES,0,3);
     read(4,4,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
