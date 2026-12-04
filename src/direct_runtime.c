@@ -43,6 +43,9 @@ struct GDContext {
     GDTarget *draw, *read;
     GDView* views;
     GLuint default_draw, default_read;
+    GLuint resolveFbo, resolveColor;
+    GLint resolveWidth, resolveHeight, resolveFormat;
+    unsigned resolveMessages;
     bool initialized, owned, deleted;
     pthread_t owner;
     struct GDContext* next;
@@ -387,6 +390,8 @@ static void dispose(GDContext* c) {
     gd_lists_discard(c->renderer.compilingList);
     ThreadPool_destroy(c->decodePool);
     if(c->initialized){ShaderConverter_useProgram(0);GLRenderer_destroy(&c->renderer);}
+    if(c->resolveFbo)glDeleteFramebuffers(1,&c->resolveFbo);
+    if(c->resolveColor)glDeleteRenderbuffers(1,&c->resolveColor);
     sweep_views(c,true);target_unref(c->draw);target_unref(c->read);
     c->renderer.clientState.usingSharedState=--c->share->refs!=0;
     GLClientState_destroy(&c->renderer.clientState);
@@ -840,7 +845,7 @@ out:pthread_mutex_unlock(&runtime_mutex);
  * Resolve in the existing unflipped private attachment, then perform the
  * orientation-changing single-sample blit to the export image. No new
  * image, fence, readback or copy on the normal single-sample path. */
-bool gd_context_resolve_direct_msaa(int sx0,int sy0,int sx1,int sy1,
+static bool resolve_direct_depth_msaa(int sx0,int sy0,int sx1,int sy1,
         int dx0,int dy0,int dx1,int dy1,unsigned mask,unsigned filter) {
     GDContext* c=gd_context_current();
     if(!c||!c->draw||!c->draw->direct||!c->draw->depthOwner||
@@ -894,6 +899,118 @@ bool gd_context_resolve_direct_msaa(int sx0,int sy0,int sx1,int sy1,
     }
     if(result&&!c->renderer.apiError)c->renderer.apiError=result;
     pthread_mutex_unlock(&runtime_mutex);
+    return true;
+}
+
+/* Read the actual source storage, not the application's requested format.
+ * A multisample color resolve must preserve integer/float/sRGB formats. */
+static bool resolve_color_info(GDContext* c, GLint* w, GLint* h, GLint* format) {
+    GLint attachment=GL_NONE,kind=GL_NONE,name=0;
+    glGetIntegerv(GL_READ_BUFFER,&attachment);
+    if(attachment<GL_COLOR_ATTACHMENT0||attachment>GL_COLOR_ATTACHMENT31)return false;
+    glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER,attachment,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,&kind);
+    if(kind!=GL_RENDERBUFFER&&kind!=GL_TEXTURE)return false;
+    glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER,attachment,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,&name);
+    if(kind==GL_RENDERBUFFER){
+        GLint old=0;glGetIntegerv(GL_RENDERBUFFER_BINDING,&old);
+        glBindRenderbuffer(GL_RENDERBUFFER,name);
+        glGetRenderbufferParameteriv(GL_RENDERBUFFER,GL_RENDERBUFFER_WIDTH,w);
+        glGetRenderbufferParameteriv(GL_RENDERBUFFER,GL_RENDERBUFFER_HEIGHT,h);
+        glGetRenderbufferParameteriv(GL_RENDERBUFFER,GL_RENDERBUFFER_INTERNAL_FORMAT,format);
+        glBindRenderbuffer(GL_RENDERBUFFER,old);
+        return *w>0&&*h>0&&*format!=0;
+    }
+    SparseArray* textures=c->renderer.clientState.textures;
+    for(int i=0;i<textures->size;i++){
+        GLTexture* texture=textures->entries[i].value;
+        if(texture->id!=(GLuint)name)continue;
+        GLenum target=texture->type,binding=0;
+        switch(target){
+        case GL_TEXTURE_2D_MULTISAMPLE:binding=GL_TEXTURE_BINDING_2D_MULTISAMPLE;break;
+        case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:binding=GL_TEXTURE_BINDING_2D_MULTISAMPLE_ARRAY;break;
+        case GL_TEXTURE_2D:binding=GL_TEXTURE_BINDING_2D;break;
+        case GL_TEXTURE_2D_ARRAY:binding=GL_TEXTURE_BINDING_2D_ARRAY;break;
+        default:return false;
+        }
+        GLint old=0,level=0;glGetIntegerv(binding,&old);
+        glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER,attachment,GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL,&level);
+        glBindTexture(target,name);
+        glGetTexLevelParameteriv(target,level,GL_TEXTURE_WIDTH,w);
+        glGetTexLevelParameteriv(target,level,GL_TEXTURE_HEIGHT,h);
+        glGetTexLevelParameteriv(target,level,GL_TEXTURE_INTERNAL_FORMAT,format);
+        glBindTexture(target,old);
+        return *w>0&&*h>0&&*format!=0;
+    }
+    return false;
+}
+bool gd_context_resolve_direct_msaa(int sx0,int sy0,int sx1,int sy1,
+        int dx0,int dy0,int dx1,int dy1,unsigned mask,unsigned filter) {
+    GDContext* c=gd_context_current();
+    if(!c)return false;
+    if(mask!=GL_COLOR_BUFFER_BIT)
+        return resolve_direct_depth_msaa(sx0,sy0,sx1,sy1,dx0,dy0,dx1,dy1,mask,filter);
+    int sh=gd_context_direct_height(GL_READ_FRAMEBUFFER),dh=gd_context_direct_height(GL_DRAW_FRAMEBUFFER);
+    sy0=gd_clip_y(sh,sy0,0);sy1=gd_clip_y(sh,sy1,0);
+    dy0=gd_clip_y(dh,dy0,0);dy1=gd_clip_y(dh,dy1,0);
+    /* Identical native bounds are a legal native resolve. The ordinary
+       single-sample path does not allocate or copy any intermediate. */
+    if(sx0==dx0&&sy0==dy0&&sx1==dx1&&sy1==dy1)return false;
+    if(filter!=GL_NEAREST&&filter!=GL_LINEAR)return false;
+    if(sx0==sx1||sy0==sy1||dx0==dx1||dy0==dy1)return false;
+    GLint read=c->renderer.clientState.framebuffer[2],draw=c->renderer.clientState.framebuffer[1];
+    if(read==draw||!read)return false;
+    GLint drawSamples=0,samples=0;
+    glGetIntegerv(GL_SAMPLES,&drawSamples);
+    if(drawSamples)return false;
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,read);
+    glGetIntegerv(GL_SAMPLES,&samples);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
+    if(samples<=0)return false;
+    GLint width=0,height=0,format=0;
+    if(!resolve_color_info(c,&width,&height,&format))return false;
+    /* Resolve the whole source storage only if the app's rectangle extends
+       outside it; normally only the requested region is resolved. */
+    GLint x0=MAX(0,MIN(sx0,sx1)),y0=MAX(0,MIN(sy0,sy1));
+    GLint x1=MIN(width,MAX(sx0,sx1)),y1=MIN(height,MAX(sy0,sy1));
+    if(x0>=x1||y0>=y1)return false;
+    /* GLES clips against the scratch extent on the second pass, so retain
+       source-sized storage and its coordinate space. */
+    GLenum prior=glGetError();if(prior&&!c->renderer.apiError)c->renderer.apiError=prior;
+    if(!c->resolveFbo)glGenFramebuffers(1,&c->resolveFbo);
+    if(!c->resolveColor)glGenRenderbuffers(1,&c->resolveColor);
+    GLint oldRb=0;glGetIntegerv(GL_RENDERBUFFER_BINDING,&oldRb);
+    GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,c->resolveFbo);
+    GLenum result=GL_NO_ERROR;
+    if(c->resolveWidth!=width||c->resolveHeight!=height||c->resolveFormat!=format){
+        glBindRenderbuffer(GL_RENDERBUFFER,c->resolveColor);
+        glRenderbufferStorage(GL_RENDERBUFFER,format,width,height);
+        glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,c->resolveColor);
+        result=glGetError();
+        if(!result&&glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)result=GL_INVALID_FRAMEBUFFER_OPERATION;
+        if(!result){c->resolveWidth=width;c->resolveHeight=height;c->resolveFormat=format;}
+        else c->resolveWidth=c->resolveHeight=c->resolveFormat=0;
+    }
+    glBindRenderbuffer(GL_RENDERBUFFER,oldRb);
+    if(!result){
+        if(scissor)glDisable(GL_SCISSOR_TEST);
+        glBlitFramebuffer(x0,y0,x1,y1,x0,y0,x1,y1,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        result=glGetError();
+        if(scissor)glEnable(GL_SCISSOR_TEST);
+    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
+    if(!result){
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,c->resolveFbo);
+        glBlitFramebuffer(sx0,sy0,sx1,sy1,dx0,dy0,dx1,dy1,GL_COLOR_BUFFER_BIT,filter);
+        result=glGetError();
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+    }
+    if(c->renderer.profile.enabled&&c->resolveMessages<8){
+        c->resolveMessages++;
+        println("GladioMSAA read=%d draw=%d samples=%d format=0x%x src=%d,%d,%d,%d dst=%d,%d,%d,%d result=0x%x",
+            read,draw,samples,format,sx0,sy0,sx1,sy1,dx0,dy0,dx1,dy1,result);
+    }
+    if(result&&!c->renderer.apiError)c->renderer.apiError=result;
     return true;
 }
 
