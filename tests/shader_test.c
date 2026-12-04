@@ -37,6 +37,60 @@ int main(int argc, char** argv) {
     GDContext* ctx = gd_context_create(16,16,NULL); assert(ctx);
     assert(gd_context_make_current(ctx));
     {
+        const char* uint_function="#version 330\nfloat flagToSNorm(uint flags)\n{\nreturn flags / 127.0f;\n}\nout vec4 c;\nvoid main(){c=vec4(flagToSNorm(127u));}\n";
+        GLuint f=create_shader(GL_FRAGMENT_SHADER);source(f,1,&uint_function,NULL);compile(f);check_shader(f,get_shader,shader_log);delete_shader(f);
+    }
+
+    {
+        const char* vs="#version 330\nvoid main(){gl_Position=gl_Vertex;}\n";
+        const char* fs="#version 330\n"
+            "float flagToSNorm(uint flags)\n{\nreturn flags / 127.0f;\n}\n"
+            "void clip(float v){if(v<0.0)discard;}\n"
+            "void clip(vec2 v){if(any(lessThan(v,vec2(0))))discard;}\n"
+            "void clip(vec3 v){if(any(lessThan(v,vec3(0))))discard;}\n"
+            "void clip(vec4 v){if(any(lessThan(v,vec4(0))))discard;}\n"
+            "float exact(float v){return 0.0;}\nfloat exact(int v){return 1.0;}\n"
+            "uniform int signValue;out vec4 c;\n"
+            "#if defined ( GL_compatibility_profile )\n#error wrong compatibility macro\n"
+            "#elif GL_core_profile\n#define PROFILE_OK 1\n#else\n#error missing core profile\n#endif\n"
+            "#ifndef GL_core_profile\n#error missing ifndef semantics\n#endif\n"
+            "#ifdef __cplusplus\n#define DECLARE_TEXTURE2D(name,slot)\n#elif GL_core_profile\n#define DECLARE_TEXTURE2D(name,slot) uniform sampler2D name\n#endif\n"
+            "DECLARE_TEXTURE2D(uAccVel,21);\n"
+            "#ifndef GL_core_profile\n#if LIGHT_FLARE\nstatic const uint kUnsupported = sizeof(UnknownType);\n#endif\n"
+            "#if BINDLESS_TEXTURING\n#error wrong HLSL branch\n#endif\n#endif\n"
+            "void main(){clip(signValue);uvec2 bits=uvec2(127u,254u);vec2 scaled=bits/127.0f;"
+            "bool ok=abs(flagToSNorm(bits.x)-1.0)<.001 && abs(scaled.y-2.0)<.001 && (bits.x&3u)==3u && exact(-1)==1.0;"
+            "c=ok?vec4(0,1,0,1):vec4(0,0,1,1);}";
+        GLuint a=create_shader(GL_VERTEX_SHADER),b=create_shader(GL_FRAGMENT_SHADER);
+        source(a,1,&vs,NULL);compile(a);check_shader(a,get_shader,shader_log);
+        source(b,1,&fs,NULL);compile(b);check_shader(b,get_shader,shader_log);
+        GLuint prog=create_program();attach(prog,a);attach(prog,b);link(prog);
+        GLint linked;get_program(prog,GL_LINK_STATUS,&linked);assert(linked);use(prog);
+        LOAD(PFNGLGETUNIFORMLOCATIONPROC,fixture_location,"glGetUniformLocation");
+        LOAD(PFNGLUNIFORM1IPROC,fixture_uniform,"glUniform1i");
+        LOAD(PFNGLCLEARCOLORPROC,fixture_color,"glClearColor");LOAD(PFNGLCLEARPROC,fixture_clear,"glClear");
+        GLint sign=fixture_location(prog,"signValue");assert(sign>=0);
+        for(int n=-1;n<=1;n+=2){fixture_color(1,0,0,1);fixture_clear(GL_COLOR_BUFFER_BIT);fixture_uniform(sign,n);
+            begin(GL_TRIANGLES);vertex(-1,-1);vertex(3,-1);vertex(-1,3);end();
+            unsigned char px[4];pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,px);
+            assert(px[0]==(n<0?255:0)&&px[1]==(n<0?0:255)&&px[2]==0);
+        }
+        use(0);delete_program(prog);delete_shader(a);delete_shader(b);
+        const char* flarenodraw="#version 150\n"
+            "void clip(float v){if(v<0.0)discard;}\nvoid clip(vec2 v){if(any(lessThan(v,vec2(0))))discard;}\n"
+            "void clip(vec3 v){if(any(lessThan(v,vec3(0))))discard;}\nvoid clip(vec4 v){if(any(lessThan(v,vec4(0))))discard;}\n"
+            "out vec4 c;void main(){clip(-1);c=vec4(0);}";
+        b=create_shader(GL_FRAGMENT_SHADER);source(b,1,&flarenodraw,NULL);compile(b);check_shader(b,get_shader,shader_log);delete_shader(b);
+        const char* ambiguous="#version 330\nfloat pick(int x,float y){return 0.0;}\nfloat pick(float x,int y){return 1.0;}\n"
+            "out vec4 c;void main(){c=vec4(pick(1,1));}";
+        b=create_shader(GL_FRAGMENT_SHADER);source(b,1,&ambiguous,NULL);compile(b);
+        GLint bad;get_shader(b,GL_COMPILE_STATUS,&bad);assert(!bad);delete_shader(b);
+        const char* compat="#version 330 compatibility\n#ifdef GL_core_profile\n#error wrong core macro\n"
+            "#elif defined GL_compatibility_profile && !GL_core_profile\n#define PASS 1\n#else\n#error bad compatibility profile\n#endif\n"
+            "out vec4 c;void main(){c=vec4(1);}";
+        b=create_shader(GL_FRAGMENT_SHADER);source(b,1,&compat,NULL);compile(b);check_shader(b,get_shader,shader_log);delete_shader(b);
+    }
+    {
         const char* v="#version 150\nout vec4 gl_FrontColor;\nvoid main(){gl_Position=gl_Vertex;gl_FrontColor=vec4(1);}";
         const char* f="#version 150\nin vec4 gl_Color;\nuniform sampler1D samp;\nout vec4 gl_FragColor;\nvec4 helper(sampler1D s,vec2 p){return textureProj(s,p)+texture(s,p.x,0.0)+textureLod(s,p.x,0.0); }\nvoid main(){gl_FragColor=gl_Color*helper(samp,vec2(0.5,1.0))/3.0;}";
         GLuint a=create_shader(GL_VERTEX_SHADER),b=create_shader(GL_FRAGMENT_SHADER);

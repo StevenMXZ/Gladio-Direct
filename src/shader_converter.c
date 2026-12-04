@@ -43,6 +43,7 @@
 #define FLAG_LIGHT_SOURCE (1<<21)
 #define FLAG_MATERIAL (1<<22)
 #define FLAG_NORMAL_MATRIX (1<<23)
+#define FLAG_DESKTOP_COMPATIBILITY (1u<<24)
 
 #define IS_GL_FLOAT_TYPE(type) (type == GL_FLOAT || type == GL_FLOAT_VEC2 || type == GL_FLOAT_VEC3 || type == GL_FLOAT_VEC4)
 #define IS_GL_INT_TYPE(type) (type == GL_INT || type == GL_INT_VEC2 || type == GL_INT_VEC3 || type == GL_INT_VEC4)
@@ -172,6 +173,10 @@ static const char* getTypeQualifierAsString(uint8_t qualifier) {
 
 static GLenum getGLTypeAsEnum(char* name) {
     if (strcmp(name, "int") == 0) return GL_INT;
+    else if (strcmp(name, "uint") == 0) return GL_UNSIGNED_INT;
+    else if (strcmp(name, "uvec2") == 0) return GL_UNSIGNED_INT_VEC2;
+    else if (strcmp(name, "uvec3") == 0) return GL_UNSIGNED_INT_VEC3;
+    else if (strcmp(name, "uvec4") == 0) return GL_UNSIGNED_INT_VEC4;
     else if (strcmp(name, "bool") == 0) return GL_BOOL;
     else if (strcmp(name, "float") == 0) return GL_FLOAT;
     else if (strcmp(name, "vec2") == 0) return GL_FLOAT_VEC2;
@@ -208,6 +213,10 @@ static GLenum getGLTypeAsEnum(char* name) {
 
 static const char* getGLTypeAsString(GLenum type) {
     switch (type) {
+        case GL_UNSIGNED_INT: return "uint";
+        case GL_UNSIGNED_INT_VEC2: return "uvec2";
+        case GL_UNSIGNED_INT_VEC3: return "uvec3";
+        case GL_UNSIGNED_INT_VEC4: return "uvec4";
         case GL_INT: return "int";
         case GL_BOOL: return "bool";
         case GL_FLOAT: return "float";
@@ -1454,6 +1463,20 @@ static int numeric_precedence(const char *token) {
         return 12;
     return 0;
 }
+/* GLSL overload preference is per argument, not a sum: a candidate must
+ * never lose on another argument to dominate. Keep unresolved ties unchanged. */
+static bool numeric_function_ranks(ShaderFunction* function,NumericValue* args,unsigned count,unsigned rank[16]) {
+    if(count!=(unsigned)function->paramTypes.size)return false;
+    for(unsigned j=0;j<count;j++) {
+        GLenum from=args[j].type,to=function->paramTypes.values[j];rank[j]=0;
+        if(from==to&&from!=GL_NONE)continue;
+        if(getGLTypeComponentCount(from)!=getGLTypeComponentCount(to)||!numeric_int(from))return false;
+        if(numeric_float(to))rank[j]=2;
+        else if(numeric_unsigned(to)&&!numeric_unsigned(from))rank[j]=1;
+        else return false;
+    }
+    return true;
+}
 static NumericValue numeric_expression(NumericParser *, int, unsigned);
 static NumericValue numeric_operand(NumericParser *p, unsigned depth) {
     NumericValue value = {p->start, p->end, GL_NONE};
@@ -1567,16 +1590,28 @@ static NumericValue numeric_operand(NumericParser *p, unsigned depth) {
             else {
                 value.type = GL_NONE;
                 ShaderFunction *match = NULL;
-                for (int i = 0; i < p->code->functions.size; i++) {
-                    ShaderFunction *function = p->code->functions.elements[i];
-                    if (!strcmp(name, function->name) && count == (unsigned)function->paramTypes.size) {
-                        if (match) {
-                            match = NULL;
-                            break;
-                        }
-                        match = function;
+                bool ambiguous = false;
+                for (int i=0;i<p->code->functions.size;i++) {
+                    ShaderFunction* candidate=p->code->functions.elements[i];
+                    unsigned rank[16];
+                    if(strcmp(name,candidate->name) || !numeric_function_ranks(candidate,arguments,count,rank))continue;
+                    bool dominated=false;
+                    for(int k=0;k<p->code->functions.size;k++){
+                        ShaderFunction* other=p->code->functions.elements[k];unsigned otherRank[16];
+                        if(k==i || strcmp(name,other->name) || !numeric_function_ranks(other,arguments,count,otherRank))continue;
+                        bool better=false,worse=false;
+                        for(unsigned j=0;j<count;j++){better|=otherRank[j]<rank[j];worse|=otherRank[j]>rank[j];}
+                        if(better&&!worse){dominated=true;break;}
+                    }
+                    if(dominated)continue;
+                    if(!match)match=candidate;
+                    else {
+                        bool same=match->returnType==candidate->returnType;
+                        for(unsigned j=0;j<count;j++)same&=match->paramTypes.values[j]==candidate->paramTypes.values[j];
+                        if(!same)ambiguous=true; /* Equal prototypes are one signature. */
                     }
                 }
+                if(ambiguous)match=NULL;
                 if (match) {
                     value.type = match->returnType;
                     for (unsigned j = 0; j < count; j++)
@@ -1715,6 +1750,48 @@ static char *convertNumericExpressions(ShaderCode *code, char *line) {
     return line;
 }
 
+static int desktop_profile_value(ShaderCode* code, const char* name, size_t n) {
+    bool core=code->version>=150 && !(code->flags&FLAG_DESKTOP_COMPATIBILITY);
+    bool compat=code->version>=150 && (code->flags&FLAG_DESKTOP_COMPATIBILITY);
+    if(n==15 && !strncmp(name,"GL_core_profile",n))return core;
+    if(n==24 && !strncmp(name,"GL_compatibility_profile",n))return compat;
+    return -1;
+}
+static char* desktop_profile_condition(ShaderCode* code,char* line) {
+    if(line[0]!='#' || (!strstr(line,"GL_core_profile") && !strstr(line,"GL_compatibility_profile")))return line;
+    char* directive=ltrim(line+1);char* end=directive;
+    while(isalpha((unsigned char)*end))end++;
+    size_t n=end-directive;
+    bool ifdef=n==5&&!strncmp(directive,"ifdef",n);
+    bool ifndef=n==6&&!strncmp(directive,"ifndef",n);
+    if(ifdef||ifndef){
+        char* token=ltrim(end);char* tail=token;while(isalnum((unsigned char)*tail)||*tail=='_')tail++;
+        int value=desktop_profile_value(code,token,tail-token);
+        if(value<0)return line;
+        char* result=NULL;if(asprintf(&result,"#if %d%s",ifndef?!value:value,tail)<0)return line;
+        free(line);return result;
+    }
+    if(!((n==2&&!strncmp(directive,"if",n))||(n==4&&!strncmp(directive,"elif",n))))return line;
+    ArrayBuffer result={0};ArrayBuffer_putBytes(&result,line,end-line);
+    for(char* at=end;*at;){
+        if(isalpha((unsigned char)*at)||*at=='_'){
+            char* next=at;while(isalnum((unsigned char)*next)||*next=='_')next++;
+            if(next-at==7&&!strncmp(at,"defined",7)){
+                char* token=ltrim(next);bool paren=*token=='(';if(paren)token=ltrim(token+1);
+                char* tail=token;while(isalnum((unsigned char)*tail)||*tail=='_')tail++;
+                int value=desktop_profile_value(code,token,tail-token);
+                char* close=ltrim(tail);
+                if(value>=0&&(!paren||*close==')')){ArrayBuffer_put(&result,value?'1':'0');at=paren?close+1:tail;continue;}
+            }
+            int value=desktop_profile_value(code,at,next-at);
+            if(value>=0)ArrayBuffer_put(&result,value?'1':'0');
+            else ArrayBuffer_putBytes(&result,at,next-at);
+            at=next;
+        }else ArrayBuffer_put(&result,*at++);
+    }
+    ArrayBuffer_put(&result,0);free(line);return result.buffer;
+}
+
 static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
     int preprocessorIfCount = 0;
     FOREACH_LINE(code, size,
@@ -1724,6 +1801,7 @@ static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
         if (startsWithPreprocessor("version ", newLine)) {
             char version[4];
             shader->code.version = strnums(newLine, version) > 0 ? strtol(version, NULL, 10) : 0;
+            if(strstr(newLine,"compatibility"))shader->code.flags|=FLAG_DESKTOP_COMPATIBILITY;
             skipLine = true;
         }
         else if (startsWithPreprocessor("extension ", newLine)) {
@@ -1748,6 +1826,7 @@ static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
         if (preprocessorIfCount == 0) extractDefinedMacro(&shader->code, newLine);
 
         if (!skipLine) {
+            newLine = desktop_profile_condition(&shader->code,newLine);
             newLine = replaceDefinedMacros(&shader->code, newLine);
             extractShaderDataTypes(&shader->code, newLine);
             newLine = replaceReservedWords(shader, newLine);
