@@ -212,7 +212,7 @@ static GDFrame* frame_for_slot(GDDrawable* p,unsigned slot) {
             return NULL;
         frame->target = gd_target_create(p->width, p->height, p->depth);
         if (frame->target && !p->directDisabled && gd_context_can_direct())
-            frame->direct = gd_target_enable_direct(frame->target);
+            frame->direct = gd_target_enable_direct(frame->target,p->render);
         uint32_t pixmap = gd_wire_id(p->wire);
         if (!frame->target || !pixmap ||
             !gd_wire_import(p->wire, p->window, pixmap, p->width, p->height, p->depth, frame->target)) {

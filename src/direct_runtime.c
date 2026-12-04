@@ -24,11 +24,14 @@ struct GDTarget {
 #ifdef __ANDROID__
     AHardwareBuffer* buffer;
 #endif
+    struct GDTarget* depthOwner;
     struct GDTarget* next;
 };
+typedef struct GDDepth { GLuint id; unsigned refs; } GDDepth;
 typedef struct GDView {
     GDTarget* target;
     GLuint fbo, texture, depth;
+    GDDepth* sharedDepth;
     struct GDView* next;
 } GDView;
 struct GDContext {
@@ -158,6 +161,7 @@ static void target_unref(GDTarget* t) {
 #ifdef __ANDROID__
     if (t->buffer) AHardwareBuffer_release(t->buffer);
 #endif
+    target_unref(t->depthOwner);
     free(t);
 }
 GDTarget* gd_target_create(int width, int height, int native) {
@@ -206,10 +210,14 @@ fail:
 out:
     pthread_mutex_unlock(&runtime_mutex); return t;
 }
-bool gd_target_enable_direct(GDTarget* t) {
+bool gd_target_enable_direct(GDTarget* t, GDTarget* depthOwner) {
     pthread_mutex_lock(&runtime_mutex);
-    bool enabled = target_valid(t) && t->kind > 0;
-    if (enabled) t->direct = true;
+    bool enabled = target_valid(t) && t->kind > 0 && !t->direct &&
+        target_valid(depthOwner) && depthOwner->kind < 0 &&
+        depthOwner->width == t->width && depthOwner->height == t->height;
+    if (enabled) {
+        t->direct = true; t->depthOwner = depthOwner; ++depthOwner->refs;
+    }
     pthread_mutex_unlock(&runtime_mutex);
     return enabled;
 }
@@ -256,6 +264,17 @@ static int host_image(GDContext* c,GDTarget* t){
     return t->image!=NULL;
 }
 #endif
+/* Color export slots rotate; GLX depth/stencil storage does not. Keep one
+   direct-orientation attachment per drawable/context and reference it from
+   all of that drawable's color FBOs. The unflipped escape target stays separate. */
+static void release_view_depth(GDView* v) {
+    if (v->sharedDepth) {
+        if (--v->sharedDepth->refs == 0) {
+            glDeleteRenderbuffers(1, &v->sharedDepth->id);
+            free(v->sharedDepth);
+        }
+    } else glDeleteRenderbuffers(1, &v->depth);
+}
 static GDView* view(GDContext* c, GDTarget* t) {
 #if defined(GLADIO_HOST_X11_TEST) && !defined(__ANDROID__)
     if(t&&t->kind&&!t->image&&!host_image(c,t))return NULL;
@@ -277,16 +296,39 @@ static GDView* view(GDContext* c, GDTarget* t) {
     glBindFramebuffer(GL_FRAMEBUFFER,v->fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,v->texture,0);
     if(t->kind<0||t->direct){
-        glGenRenderbuffers(1,&v->depth);
-        glBindRenderbuffer(GL_RENDERBUFFER,v->depth);
-        glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,t->width,t->height);
+        if(t->direct && t->depthOwner) {
+            for(GDView* other=c->views;other;other=other->next) {
+                if(other->target->direct && other->target->depthOwner==t->depthOwner && other->sharedDepth) {
+                    v->sharedDepth=other->sharedDepth;
+                    ++v->sharedDepth->refs;
+                    v->depth=v->sharedDepth->id;
+                    break;
+                }
+            }
+        }
+        if(!v->depth) {
+            glGenRenderbuffers(1,&v->depth);
+            glBindRenderbuffer(GL_RENDERBUFFER,v->depth);
+            glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,t->width,t->height);
+            if(t->direct && t->depthOwner) {
+                v->sharedDepth=calloc(1,sizeof(*v->sharedDepth));
+                if(!v->sharedDepth) {
+                    glDeleteFramebuffers(1,&v->fbo);glDeleteTextures(1,&v->texture);
+                    glDeleteRenderbuffers(1,&v->depth);
+                    glBindTexture(GL_TEXTURE_2D,tex);glBindRenderbuffer(GL_RENDERBUFFER,rb);
+                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+                    free(v);return NULL;
+                }
+                v->sharedDepth->id=v->depth;v->sharedDepth->refs=1;
+            }
+        }
         glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_RENDERBUFFER,v->depth);
     }
     bool complete=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
     glBindTexture(GL_TEXTURE_2D,tex); glBindRenderbuffer(GL_RENDERBUFFER,rb);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw); glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
     if (!complete) {
-        glDeleteFramebuffers(1,&v->fbo); glDeleteTextures(1,&v->texture);glDeleteRenderbuffers(1,&v->depth);
+        glDeleteFramebuffers(1,&v->fbo); glDeleteTextures(1,&v->texture);release_view_depth(v);
         free(v); return NULL;
     }
     v->target=t; ++t->refs;v->next=c->views;c->views=v;return v;
@@ -297,7 +339,7 @@ static void sweep_views(GDContext* c, bool all) {
         GDView* v=*slot;
         if (all || (v->target->deleted && v->target!=c->draw && v->target!=c->read)) {
             *slot=v->next;glDeleteFramebuffers(1,&v->fbo);glDeleteTextures(1,&v->texture);
-            glDeleteRenderbuffers(1,&v->depth);target_unref(v->target);free(v);
+            release_view_depth(v);target_unref(v->target);free(v);
         } else slot=&v->next;
     }
 }
@@ -636,6 +678,25 @@ int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
         GLuint df=dv?dv->fbo:0,rf=rv?rv->fbo:0;
         if(!c->initialized){GLRenderer_initOnEGLContext(&c->renderer);detect_host_capabilities(&c->renderer);if(c->renderer.profile.enabled)println("GladioPersistent enabled=%d supported=%d",c->renderer.persistentStreams,c->renderer.host.bufferStorage!=NULL);c->initialized=true;for(int k=0;k<MAX_GENERIC_VERTEX_ATTRIBS;k++)c->renderer.genericValues[k][3]=1;
             if(draw){glViewport(0,0,draw->width,draw->height);glScissor(0,0,draw->width,draw->height);}}
+        /* Entering the direct color ring changes only color storage. Seed
+           its persistent depth/stencil from the lower-left private target,
+           converting orientation once rather than copying on every swap. */
+        if(draw && draw->direct && c->draw==draw->depthOwner && !c->draw->direct) {
+            GDView* source=view(c,c->draw);
+            if(!source||!dv||!source->depth||!dv->depth)goto failed_current;
+            GLint savedDraw,savedRead;
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&savedDraw);
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&savedRead);
+            GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST);
+            if(scissor)glDisable(GL_SCISSOR_TEST);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,source->fbo);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dv->fbo);
+            glBlitFramebuffer(0,draw->height,draw->width,0,0,0,draw->width,draw->height,
+                              GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT,GL_NEAREST);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,savedDraw);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,savedRead);
+            if(scissor)glEnable(GL_SCISSOR_TEST);
+        }
         bool preserveDraw=c->draw&&draw&&(c->draw->direct||draw->direct)&&
             c->renderer.clientState.framebuffer[1]==c->default_draw;
         bool preserveRead=c->read&&read&&(c->read->direct||read->direct)&&

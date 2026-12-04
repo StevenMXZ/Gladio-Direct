@@ -108,12 +108,43 @@ int main(int argc,char** argv){
         if(supported()){
             FN(PFNGLENABLEPROC,enable_direct,"glEnable");FN(PFNGLDISABLEPROC,disable_direct,"glDisable");
             FN(PFNGLSCISSORPROC,scissor_direct,"glScissor");FN(PFNGLVIEWPORTPROC,viewport_direct,"glViewport");
+            void (*begin)(GLenum)=dlsym(gl,"glBegin");void (*end)(void)=dlsym(gl,"glEnd");
+            void (*vertex)(GLfloat,GLfloat)=dlsym(gl,"glVertex2f");
+            void (*vertexColor)(GLfloat,GLfloat,GLfloat,GLfloat)=dlsym(gl,"glColor4f");
+            assert(begin&&end&&vertex&&vertexColor);
+            void (*initial_depth)(double)=dlsym(gl,"glClearDepth");assert(initial_depth);
+            FN(PFNGLDEPTHFUNCPROC,depth_func,"glDepthFunc");
+            FN(PFNGLDEPTHMASKPROC,depth_mask,"glDepthMask");
+            void (*vertex3)(GLfloat,GLfloat,GLfloat)=dlsym(gl,"glVertex3f");assert(vertex3);
+            initial_depth(.25);clear(GL_DEPTH_BUFFER_BIT);
+            FN(PFNGLCLEARSTENCILPROC,initial_stencil,"glClearStencil");
+            initial_stencil(3);clear(GL_STENCIL_BUFFER_BIT);
             color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);glXSwapBuffers(d,win);assert(is_direct());
             check_default_bits(attachment_bits,get,error);
             /* Rejected make-current requests leave the current backbuffer alone. */
             assert(!glXMakeContextCurrent(d, win, win, NULL));
             assert(!glXMakeContextCurrent(d, 0, win, ctx));
             assert(is_direct());
+            /* Swap exchanges color only. Retain a stencil mask across more
+               than one complete rotation of the three presentation images. */
+            unsigned char stencil_pixel[4];
+            FN(PFNGLSTENCILFUNCPROC,stencil_func,"glStencilFunc");
+            FN(PFNGLSTENCILOPPROC,stencil_op,"glStencilOp");
+            disable_direct(GL_SCISSOR_TEST);
+            enable_direct(GL_DEPTH_TEST);depth_func(GL_LESS);depth_mask(GL_FALSE);
+            enable_direct(GL_STENCIL_TEST);stencil_func(GL_EQUAL,3,0xff);
+            stencil_op(GL_KEEP,GL_KEEP,GL_KEEP);
+            for(int frame=0;frame<7;frame++) {
+                color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
+                vertexColor(0,1,0,1);
+                begin(GL_TRIANGLES);vertex3(-1,-1,-.75f);vertex3(3,-1,-.75f);vertex3(-1,3,-.75f);end();
+                vertexColor(0,0,1,1);
+                begin(GL_TRIANGLES);vertex3(-1,-1,0);vertex3(3,-1,0);vertex3(-1,3,0);end();
+                glXSwapBuffers(d,win);assert(is_direct()&&!error());
+                assert(present(16,16,stencil_pixel)&&stencil_pixel[1]>240&&stencil_pixel[0]<10);
+            }
+            disable_direct(GL_STENCIL_TEST);disable_direct(GL_DEPTH_TEST);depth_mask(GL_TRUE);initial_depth(1);
+
             for(int i=0;i<8;i++){
                 disable_direct(GL_SCISSOR_TEST);color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
                 enable_direct(GL_SCISSOR_TEST);scissor_direct(0,0,4,4);
@@ -127,10 +158,6 @@ int main(int argc,char** argv){
             }
             /* Clip-control must preserve CCW front faces and rasterize
                legacy vertices into the correct physical image rows. */
-            void (*begin)(GLenum)=dlsym(gl,"glBegin");void (*end)(void)=dlsym(gl,"glEnd");
-            void (*vertex)(GLfloat,GLfloat)=dlsym(gl,"glVertex2f");
-            void (*vertexColor)(GLfloat,GLfloat,GLfloat,GLfloat)=dlsym(gl,"glColor4f");
-            assert(begin&&end&&vertex&&vertexColor);
             disable_direct(GL_SCISSOR_TEST);viewport_direct(0,0,32,32);
             color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
             enable_direct(GL_CULL_FACE);vertexColor(0,0,1,1);

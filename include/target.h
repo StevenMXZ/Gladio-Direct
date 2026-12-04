@@ -7,7 +7,7 @@ typedef struct GDTarget GDTarget;
 /* kind: 0 for pbuffer, -1 for private render AHB, 24/32 for exported AHB. */
 GDTarget* gd_target_create(int width, int height, int kind);
 void gd_target_destroy(GDTarget* target);
-bool gd_target_enable_direct(GDTarget* target);
+bool gd_target_enable_direct(GDTarget* target, GDTarget* depthOwner);
 bool gd_context_can_direct(void);
 int gd_context_direct_height(unsigned target);
 bool gd_context_has_direct(void);
