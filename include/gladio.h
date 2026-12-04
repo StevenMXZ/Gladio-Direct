@@ -24,6 +24,8 @@
 #define GL_STRING_SHADING_LANGUAGE_VERSION "3.30"
 #define MAX_LIGHTS 4
 #define MAX_TEXTURES 8
+/* Programmable sampler bindings are independent of fixed-function coordinates. */
+#define MAX_TEXTURE_BINDINGS 192
 #define MAX_TEXTURE_TARGETS 4
 #define MAX_FRAMEBUFFER_TARGETS 3
 #define MAX_BUFFER_TARGETS 13

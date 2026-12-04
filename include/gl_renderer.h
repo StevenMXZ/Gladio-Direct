@@ -134,9 +134,9 @@ typedef struct GLState {
     float lightModelAmbient[4];
     bool lightModelTwoSide;
     float texCoords[MAX_TEXTURES][4];
-    TexEnv texEnv[MAX_TEXTURES];
-    GLTexGen texGen[MAX_TEXTURES];
-    uint8_t enabledTextures[MAX_TEXTURES];
+    TexEnv texEnv[MAX_TEXTURE_BINDINGS];
+    GLTexGen texGen[MAX_TEXTURE_BINDINGS];
+    uint8_t enabledTextures[MAX_TEXTURE_BINDINGS];
     bool enabledARBPrograms[2];
 
     GLenum shadeModel;
@@ -213,6 +213,7 @@ typedef struct GLRenderer {
 
     bool unpackSwapBytes;
     GDRenderProfile profile;
+    GLint textureUnitCount, fragmentTextureUnits;
     bool startupPresented;
     unsigned driverErrorMessages, apiErrorMessages, errorOriginMessages;
     uint32_t driverErrorHashes[16];

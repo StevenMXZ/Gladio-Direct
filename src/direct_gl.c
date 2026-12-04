@@ -297,7 +297,9 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
         case 0x8e4f:*params=currentRenderer->provokingFirst?0x8e4d:0x8e4e;return;
         case GL_CONTEXT_FLAGS:*params=currentRenderer->apiFlags;return;
         case GL_NUM_EXTENSIONS:getGLExtensions(params);return;
-        case GL_MAX_TEXTURE_UNITS:case GL_MAX_TEXTURE_COORDS:case GL_MAX_TEXTURE_IMAGE_UNITS:case GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS:*params=MAX_TEXTURES;return;
+        case GL_MAX_TEXTURE_UNITS:case GL_MAX_TEXTURE_COORDS:*params=MAX_TEXTURES;return;
+        case GL_MAX_TEXTURE_IMAGE_UNITS:*params=currentRenderer->fragmentTextureUnits;return;
+        case GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS:*params=currentRenderer->textureUnitCount;return;
         case GL_MAX_LIGHTS:*params=MAX_LIGHTS;return;
         case GL_MAX_MODELVIEW_STACK_DEPTH:*params=32;return;
         case GL_MAX_PROJECTION_STACK_DEPTH:case GL_MAX_TEXTURE_STACK_DEPTH:*params=2;return;

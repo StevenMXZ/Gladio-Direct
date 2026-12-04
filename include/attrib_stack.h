@@ -7,7 +7,7 @@
 
 typedef struct AttribStack {
     GLbitfield mask;
-    GLTexGen texGen[MAX_TEXTURES];
+    GLTexGen texGen[MAX_TEXTURE_BINDINGS];
 
     GLboolean alphaTest;
     GLint alphaTestFunc;
@@ -53,7 +53,7 @@ typedef struct AttribStack {
 
     uint8_t activeTexture;
     uint8_t activeTexCoord;
-    GLTexture* boundTexture[MAX_TEXTURES][MAX_TEXTURE_TARGETS];
+    GLTexture* boundTexture[MAX_TEXTURE_BINDINGS][MAX_TEXTURE_TARGETS];
 
     GLint viewportSize[4];
     GLfloat depthRange[2];

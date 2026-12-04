@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
             "float raycastAmbient(vec3 pos,vec3 normal,vec3 dir,float dist){return dist;}\n"
             "out vec4 c;void main(){vec3 pos=vec3(0);vec3 normal=vec3(1);vec3 dir=vec3(1);"
             "float hitDist=raycastAmbient(pos,normal,dir,DIST);"
-            "if(mubFoamParams.r!=0 && mubFoamParams.g!=0 && mubFoamParams.b!=0 && hitDist==512.0)c=vec4(0,1,0,1);else c=vec4(1,0,0,1);}";
+            "if(mubFoamParams.r!=0 && mubFoamParams.g!=0 && mubFoamParams.b!=0 && hitDist==512.0)c=vec4(0,1,0,1);else c=vec4(1,0,0,1);c*=texture(uAccVel,vec2(0.5));}";
         GLuint a=create_shader(GL_VERTEX_SHADER),b=create_shader(GL_FRAGMENT_SHADER);
         source(a,1,&v,NULL);compile(a);check_shader(a,get_shader,shader_log);
         char* windows=malloc(strlen(f)*2+1);assert(windows);size_t length=0;
@@ -120,8 +120,24 @@ int main(int argc, char** argv) {
         GLuint buffer;macro_gen(1,&buffer);macro_bind(GL_UNIFORM_BUFFER,buffer);
         const float params[]={1,2,3,0};macro_data(GL_UNIFORM_BUFFER,sizeof(params),params,GL_STATIC_DRAW);
         macro_binding(prog,macro_block(prog,"WaterBlock"),0);macro_base(GL_UNIFORM_BUFFER,0,buffer);
+        LOAD(PFNGLACTIVETEXTUREPROC,unit_active,"glActiveTexture");LOAD(PFNGLGENTEXTURESPROC,unit_gen,"glGenTextures");
+        LOAD(PFNGLBINDTEXTUREPROC,unit_bind,"glBindTexture");LOAD(PFNGLTEXIMAGE2DPROC,unit_image,"glTexImage2D");
+        LOAD(PFNGLTEXPARAMETERIPROC,unit_param,"glTexParameteri");LOAD(PFNGLGETINTEGERVPROC,unit_get,"glGetIntegerv");
+        LOAD(PFNGLGETUNIFORMLOCATIONPROC,unit_location,"glGetUniformLocation");LOAD(PFNGLUNIFORM1IPROC,unit_sampler,"glUniform1i");
+        LOAD(PFNGLGETERRORPROC,unit_error,"glGetError");
+        GLint combined,fragment,fixed;unit_get(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,&combined);unit_get(GL_MAX_TEXTURE_IMAGE_UNITS,&fragment);unit_get(0x84e2,&fixed);
+        assert(combined>21&&combined<=192&&fragment>=16&&fixed==8);
+        unit_active(GL_TEXTURE0+combined);assert(unit_error()==GL_INVALID_ENUM);
+        GLuint textures[2];unit_gen(2,textures);const unsigned char red[4]={255,0,0,255},white[4]={255,255,255,255};
+        for(unsigned n=0;n<2;n++){unit_active(GL_TEXTURE0+(n?21:0));unit_bind(GL_TEXTURE_2D,textures[n]);
+            unit_param(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);unit_param(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            unit_image(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,n?white:red);}
+        GLint bound=0;unit_get(GL_TEXTURE_BINDING_2D,&bound);assert(bound==(GLint)textures[1]);
+        unit_sampler(unit_location(prog,"uAccVel"),21);unit_active(GL_TEXTURE0);unit_get(GL_TEXTURE_BINDING_2D,&bound);assert(bound==(GLint)textures[0]);
         begin(GL_TRIANGLES);vertex(-1,-1);vertex(3,-1);vertex(-1,3);end();unsigned char px[4];pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,px);assert(px[0]==0&&px[1]==255&&px[2]==0);
         LOAD(PFNGLDELETEBUFFERSPROC,macro_delete,"glDeleteBuffers");macro_base(GL_UNIFORM_BUFFER,0,0);macro_bind(GL_UNIFORM_BUFFER,0);macro_delete(1,&buffer);
+        LOAD(PFNGLDELETETEXTURESPROC,unit_delete,"glDeleteTextures");unit_delete(2,textures);
+        unit_active(GL_TEXTURE0+21);unit_get(GL_TEXTURE_BINDING_2D,&bound);assert(!bound);unit_active(GL_TEXTURE0);
         use(0);delete_program(prog);delete_shader(a);delete_shader(b);
     }
     {

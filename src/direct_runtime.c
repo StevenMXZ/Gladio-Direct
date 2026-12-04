@@ -645,9 +645,9 @@ static bool buffer_referenced(GDShare* share,GLBuffer* b){
 }
 static bool texture_referenced(GDShare* share,GLTexture* t){
     for(GDContext* c=contexts;c;c=c->next)if(c->share==share){
-        for(unsigned i=0;i<MAX_TEXTURES;i++)for(unsigned j=0;j<MAX_TEXTURE_TARGETS;j++)if(c->renderer.clientState.texture[i][j]==t)return true;
+        for(unsigned i=0;i<MAX_TEXTURE_BINDINGS;i++)for(unsigned j=0;j<MAX_TEXTURE_TARGETS;j++)if(c->renderer.clientState.texture[i][j]==t)return true;
         for(int k=0;k<c->renderer.attribStacks.size;k++){AttribStack* stack=c->renderer.attribStacks.elements[k];
-            for(unsigned i=0;i<MAX_TEXTURES;i++)for(unsigned j=0;j<MAX_TEXTURE_TARGETS;j++)if(stack->boundTexture[i][j]==t)return true;}
+            for(unsigned i=0;i<MAX_TEXTURE_BINDINGS;i++)for(unsigned j=0;j<MAX_TEXTURE_TARGETS;j++)if(stack->boundTexture[i][j]==t)return true;}
     }return false;
 }
 static void collect_shared_locked(GDContext* c){
@@ -691,7 +691,7 @@ void gd_delete_shared_texture(unsigned id){
     pthread_mutex_lock(&runtime_mutex);GDContext* c=gd_context_current();if(!c)goto out;
     GLX_CONTEXT_LOCK();GLClientState* s=&c->renderer.clientState;GLTexture* t=SparseArray_get(s->textures,id);
     if(t){GLint active;glGetIntegerv(GL_ACTIVE_TEXTURE,&active);
-        for(unsigned i=0;i<MAX_TEXTURES;i++)for(unsigned j=0;j<MAX_TEXTURE_TARGETS;j++)if(s->texture[i][j]==t){s->texture[i][j]=NULL;glActiveTexture(GL_TEXTURE0+i);glBindTexture(getTexTargetAt(j),0);}
+        for(unsigned i=0;i<MAX_TEXTURE_BINDINGS;i++)for(unsigned j=0;j<MAX_TEXTURE_TARGETS;j++)if(s->texture[i][j]==t){s->texture[i][j]=NULL;glActiveTexture(GL_TEXTURE0+i);glBindTexture(getTexTargetAt(j),0);}
         glActiveTexture(active);SparseArray_remove(s->textures,id);ArrayList_add(&c->share->retiredTextures,t);}
     GLX_CONTEXT_UNLOCK();collect_shared_locked(c);
 out:pthread_mutex_unlock(&runtime_mutex);

@@ -137,13 +137,16 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
     const char* persistent = getenv("GLADIO_PERSISTENT_STREAM");
     renderer->persistentStreams = renderer->streamDisabled &&
         (!persistent || strcmp(persistent, "0") != 0);
+    glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,&renderer->textureUnitCount);
+    renderer->textureUnitCount=MIN(renderer->textureUnitCount,MAX_TEXTURE_BINDINGS);
+    glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS,&renderer->fragmentTextureUnits);
     const char* profile=getenv("GLADIO_PROFILE");
     renderer->profile.enabled=profile&&!strcmp(profile,"1");
     if (renderer->profile.enabled) {
         const char* upload = "append";
         if (renderer->streamDisabled)
             upload = renderer->batchSmallUploads ? "batched-small+payload-orphan" : "payload-orphan";
-        println("GladioContext path=stream-v27 upload=%s gles=%s gpu=%s", upload,
+        println("GladioContext path=stream-v28 upload=%s gles=%s gpu=%s", upload,
                 glGetString(GL_VERSION), glGetString(GL_RENDERER));
     }
 

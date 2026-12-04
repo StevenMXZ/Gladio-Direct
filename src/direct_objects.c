@@ -153,7 +153,7 @@ API(GLboolean,glIsTexture,(GLuint id)){
     if(!gd_api_state_change()||!id)return GL_FALSE;GLTexture* t=GLTexture_get(id);return t->id?glIsTexture(t->id):GL_FALSE;
 }
 API(void,glActiveTexture,(GLenum unit)){
-    if(!gd_api_state_change())return;if(unit<GL_TEXTURE0||unit>=GL_TEXTURE0+MAX_TEXTURES){gd_api_error(GL_INVALID_ENUM);return;}GLTexture_setActiveUnit(unit);
+    if(!gd_api_state_change())return;if(unit<GL_TEXTURE0||unit>=GL_TEXTURE0+currentRenderer->textureUnitCount){gd_api_error(GL_INVALID_ENUM);return;}GLTexture_setActiveUnit(unit);
 }
 API(void,glClientActiveTexture,(GLenum unit)){
     if(!gd_api_state_change())return;if(unit<GL_TEXTURE0||unit>=GL_TEXTURE0+MAX_TEXTURES){gd_api_error(GL_INVALID_ENUM);return;}
