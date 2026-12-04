@@ -197,6 +197,23 @@ int main(int argc,char** argv){
             glXSwapBuffers(d,win);assert(is_direct()&&!error());
             assert(present(1,31,p)&&p[1]>240&&p[0]<10);
             assert(present(1,0,p)&&p[0]>240&&p[1]<10);
+            /* MSAA resolve has to use matching rectangles before the Y flip. */
+            FN(PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC,storage_ms,"glRenderbufferStorageMultisample");
+            bind_rb(GL_RENDERBUFFER,rb);storage_ms(GL_RENDERBUFFER,4,GL_RGBA8,4,4);
+            bind_fbo(GL_FRAMEBUFFER,fb);
+            assert(named_status(fb,GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
+            disable_direct(GL_SCISSOR_TEST);
+            color(0,1,0,1);clear(GL_COLOR_BUFFER_BIT);
+            enable_direct(GL_SCISSOR_TEST);scissor_direct(0,0,4,2);
+            color(0,0,1,1);clear(GL_COLOR_BUFFER_BIT);
+            disable_direct(GL_SCISSOR_TEST);
+            bind_fbo(GL_DRAW_FRAMEBUFFER,0);
+            blit_direct(0,0,4,4,0,0,4,4,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+            assert(!error());
+            bind_fbo(GL_FRAMEBUFFER,0);
+            glXSwapBuffers(d,win);assert(is_direct()&&!error());
+            assert(present(1,31,p)&&p[2]>240&&p[1]<10);
+            assert(present(1,28,p)&&p[1]>240&&p[2]<10);
             delete_fbo(1,&fb);delete_rb(1,&rb);
             /* ReadPixels escapes while preserving the logical orientation. */
             color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
