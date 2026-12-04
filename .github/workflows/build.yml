@@ -46,27 +46,8 @@ jobs:
           python3 tools/check_exports.py dist/libGL.so.1
           git rev-parse HEAD > dist/commit.txt
           cd dist && sha256sum libGL.so.1 > SHA256SUMS
-      - name: Package and publish versioned release
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+      - name: Publish validation library
+        if: github.event_name == 'push' && github.ref_name == 'build/atlas-render-2e2a15e'
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUESTED_VERSION: ${{ inputs.version }}
-        run: |
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > /tmp/gladio-tags
-          VERSION=$(python3 - <<'PYVERSION'
-          import os, re
-          requested = os.environ['REQUESTED_VERSION'].strip()
-          if requested:
-              if not re.fullmatch(r'[1-9][0-9]{0,8}', requested):
-                  raise SystemExit('Version must be a positive integer, e.g. 1')
-              print('v' + requested)
-          else:
-              tags = open('/tmp/gladio-tags').read().splitlines()
-              print('v' + str(max([int(t[1:]) for t in tags if re.fullmatch(r'v[1-9][0-9]{0,8}', t)] + [0]) + 1))
-          PYVERSION
-          )
-          python3 tools/package_release.py --library dist/libGL.so.1 --version "$VERSION" --commit "$GITHUB_SHA"
-          cp LICENSE dist/LICENSE.LGPL-2.1
-          cp third_party/ucpp/LICENSE dist/LICENSE.ucpp
-          (cd dist && sha256sum libGL.so.1 "Gladio-Direct-$VERSION.zip" > SHA256SUMS)
-          gh release create "$VERSION" "dist/Gladio-Direct-$VERSION.zip" dist/libGL.so.1 dist/SHA256SUMS dist/commit.txt dist/LICENSE.LGPL-2.1 dist/LICENSE.ucpp --target "$GITHUB_SHA" --title "Gladio $VERSION" --notes "Import Gladio-Direct-$VERSION.zip through Ludashi Components → Gladio. Bundled Gladio remains available separately." --latest
+        run: gh release create "native-${GITHUB_RUN_ID}-r${GITHUB_RUN_ATTEMPT}" dist/libGL.so.1 dist/SHA256SUMS dist/commit.txt --target "$GITHUB_SHA" --title "Gladio Direct ARM64 ${GITHUB_SHA:0:8}" --prerelease --latest=false
