@@ -230,6 +230,19 @@ int main(int argc,char** argv){
             assert(is_direct()&&!error());
             assert(present(1,31,p)&&p[1]>240&&p[2]<10);
             assert(present(1,28,p)&&p[2]>240&&p[1]<10);
+            /* Storage replacement must invalidate cached sample count. */
+            bind_rb(GL_RENDERBUFFER,rb);storage_rb(GL_RENDERBUFFER,GL_RGBA8,4,4);
+            bind_fbo(GL_FRAMEBUFFER,fb);color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
+            bind_fbo(GL_DRAW_FRAMEBUFFER,0);
+            blit_direct(0,0,4,4,0,0,4,4,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+            bind_fbo(GL_FRAMEBUFFER,0);glXSwapBuffers(d,win);
+            assert(is_direct()&&!error()&&present(1,31,p)&&p[0]>240&&p[1]<10);
+            bind_rb(GL_RENDERBUFFER,rb);storage_ms(GL_RENDERBUFFER,4,GL_RGBA8,4,4);
+            bind_fbo(GL_FRAMEBUFFER,fb);color(0,1,0,1);clear(GL_COLOR_BUFFER_BIT);
+            bind_fbo(GL_DRAW_FRAMEBUFFER,0);
+            blit_direct(0,0,4,4,0,0,4,4,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+            bind_fbo(GL_FRAMEBUFFER,0);glXSwapBuffers(d,win);
+            assert(is_direct()&&!error()&&present(1,31,p)&&p[1]>240&&p[0]<10);
             delete_fbo(1,&resolved);delete_rb(1,&resolve_rb);
             delete_fbo(1,&fb);delete_rb(1,&rb);
             /* ReadPixels escapes while preserving the logical orientation. */

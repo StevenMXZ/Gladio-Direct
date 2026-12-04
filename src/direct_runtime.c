@@ -11,6 +11,7 @@ extern void gd_dsa_materialize(unsigned keep);
 #include <stdarg.h>
 #include <sys/socket.h>
 #include <limits.h>
+#include <stdatomic.h>
 #ifdef __ANDROID__
 #include <android/hardware_buffer.h>
 #endif
@@ -34,6 +35,18 @@ typedef struct GDView {
     GDDepth* sharedDepth;
     struct GDView* next;
 } GDView;
+typedef struct GDResolveMetadata {
+    uint64_t epoch;
+    GLuint fbo;
+    GLint samples,width,height,format;
+    bool colorValid;
+} GDResolveMetadata;
+/* Renderbuffers/textures can be shared between contexts. Invalidate the
+ * small per-context cache whenever frontend storage/attachments change. */
+static atomic_uint_fast64_t resolveEpoch=1;
+void gd_invalidate_resolve_metadata(void) {
+    atomic_fetch_add_explicit(&resolveEpoch,1,memory_order_relaxed);
+}
 struct GDContext {
     EGLContext egl;
     EGLSurface surface;
@@ -46,6 +59,7 @@ struct GDContext {
     GLuint resolveFbo, resolveColor;
     GLint resolveWidth, resolveHeight, resolveFormat;
     unsigned resolveMessages;
+    GDResolveMetadata resolveMetadata[8];
     bool initialized, owned, deleted;
     pthread_t owner;
     struct GDContext* next;
@@ -961,15 +975,26 @@ bool gd_context_resolve_direct_msaa(int sx0,int sy0,int sx1,int sy1,
     if(sx0==sx1||sy0==sy1||dx0==dx1||dy0==dy1)return false;
     GLint read=c->renderer.clientState.framebuffer[2],draw=c->renderer.clientState.framebuffer[1];
     if(read==draw||!read)return false;
-    GLint drawSamples=0,samples=0;
-    glGetIntegerv(GL_SAMPLES,&drawSamples);
-    if(drawSamples)return false;
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,read);
-    glGetIntegerv(GL_SAMPLES,&samples);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
+    if(c->read&&read==(GLint)c->default_read)return false; /* private single-sample FBO */
+    uint64_t epoch=atomic_load_explicit(&resolveEpoch,memory_order_relaxed);
+    GDResolveMetadata* meta=&c->resolveMetadata[(unsigned)read%8];
+    if(meta->epoch!=epoch||meta->fbo!=(GLuint)read){
+        *meta=(GDResolveMetadata){.epoch=epoch,.fbo=(GLuint)read};
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,read);
+        glGetIntegerv(GL_SAMPLES,&meta->samples);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
+    }
+    GLint samples=meta->samples;
     if(samples<=0)return false;
-    GLint width=0,height=0,format=0;
-    if(!resolve_color_info(c,&width,&height,&format))return false;
+    /* Export and private default attachments are always single-sampled. */
+    if(!c->draw||draw!=(GLint)c->default_draw){
+        GLint drawSamples=0;glGetIntegerv(GL_SAMPLES,&drawSamples);
+        if(drawSamples)return false;
+    }
+    if(!meta->colorValid)
+        meta->colorValid=resolve_color_info(c,&meta->width,&meta->height,&meta->format);
+    if(!meta->colorValid)return false;
+    GLint width=meta->width,height=meta->height,format=meta->format;
     /* Resolve the whole source storage only if the app's rectangle extends
        outside it; normally only the requested region is resolved. */
     GLint x0=MAX(0,MIN(sx0,sx1)),y0=MAX(0,MIN(sy0,sy1));
@@ -980,11 +1005,11 @@ bool gd_context_resolve_direct_msaa(int sx0,int sy0,int sx1,int sy1,
     GLenum prior=glGetError();if(prior&&!c->renderer.apiError)c->renderer.apiError=prior;
     if(!c->resolveFbo)glGenFramebuffers(1,&c->resolveFbo);
     if(!c->resolveColor)glGenRenderbuffers(1,&c->resolveColor);
-    GLint oldRb=0;glGetIntegerv(GL_RENDERBUFFER_BINDING,&oldRb);
     GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,c->resolveFbo);
     GLenum result=GL_NO_ERROR;
     if(c->resolveWidth!=width||c->resolveHeight!=height||c->resolveFormat!=format){
+        GLint oldRb=0;glGetIntegerv(GL_RENDERBUFFER_BINDING,&oldRb);
         glBindRenderbuffer(GL_RENDERBUFFER,c->resolveColor);
         glRenderbufferStorage(GL_RENDERBUFFER,format,width,height);
         glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,c->resolveColor);
@@ -992,8 +1017,8 @@ bool gd_context_resolve_direct_msaa(int sx0,int sy0,int sx1,int sy1,
         if(!result&&glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)result=GL_INVALID_FRAMEBUFFER_OPERATION;
         if(!result){c->resolveWidth=width;c->resolveHeight=height;c->resolveFormat=format;}
         else c->resolveWidth=c->resolveHeight=c->resolveFormat=0;
+        glBindRenderbuffer(GL_RENDERBUFFER,oldRb);
     }
-    glBindRenderbuffer(GL_RENDERBUFFER,oldRb);
     if(!result){
         if(scissor)glDisable(GL_SCISSOR_TEST);
         glBlitFramebuffer(x0,y0,x1,y1,x0,y0,x1,y1,GL_COLOR_BUFFER_BIT,GL_NEAREST);
