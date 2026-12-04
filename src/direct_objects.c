@@ -908,8 +908,14 @@ API(void,glBindFramebuffer,(GLenum target,GLuint id)){
     if(!gd_api_state_change())return;if(target!=GL_FRAMEBUFFER&&target!=GL_READ_FRAMEBUFFER&&target!=GL_DRAW_FRAMEBUFFER){gd_api_error(GL_INVALID_ENUM);return;}
     uint64_t profile=gd_profile_start(&currentRenderer->profile);
     GLClientState* s=&currentRenderer->clientState;
-    if(target==GL_FRAMEBUFFER||target==GL_DRAW_FRAMEBUFFER){GLuint f=id?id:gd_default_framebuffer(GL_DRAW_FRAMEBUFFER);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,f);s->framebuffer[0]=s->framebuffer[1]=f;}
-    if(target==GL_FRAMEBUFFER||target==GL_READ_FRAMEBUFFER){GLuint f=id?id:gd_default_framebuffer(GL_READ_FRAMEBUFFER);glBindFramebuffer(GL_READ_FRAMEBUFFER,f);s->framebuffer[2]=f;}
+    GLuint draw=id?id:gd_default_framebuffer(GL_DRAW_FRAMEBUFFER);
+    GLuint read=id?id:gd_default_framebuffer(GL_READ_FRAMEBUFFER);
+    if(target==GL_FRAMEBUFFER && draw==read){
+        glBindFramebuffer(GL_FRAMEBUFFER,draw);s->framebuffer[0]=s->framebuffer[1]=s->framebuffer[2]=draw;
+    }else{
+        if(target==GL_FRAMEBUFFER||target==GL_DRAW_FRAMEBUFFER){glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);s->framebuffer[0]=s->framebuffer[1]=draw;}
+        if(target==GL_FRAMEBUFFER||target==GL_READ_FRAMEBUFFER){glBindFramebuffer(GL_READ_FRAMEBUFFER,read);s->framebuffer[2]=read;}
+    }
     gd_context_update_clip();
     gd_profile_end(&currentRenderer->profile,GD_FRAMEBUFFER_BIND,profile,0);
 }

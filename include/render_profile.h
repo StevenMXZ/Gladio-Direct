@@ -19,6 +19,7 @@ typedef struct GDMetric {
     uint64_t calls, ns, maximum, bytes, stalls;
 } GDMetric;
 typedef struct GDRenderProfile {
+    uint64_t dsaOps,dsaRestores,dsaReused;
     bool enabled;
     GDMetric metric[GD_METRICS];
     uint64_t persistentUploads, persistentStores, persistentPages, persistentBusy, persistentFailures;

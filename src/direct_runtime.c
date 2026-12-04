@@ -1,3 +1,4 @@
+extern void gd_dsa_materialize(unsigned keep);
 #include "display_lists.h"
 #include "gl_context.h"
 #include "call_watch.h"
@@ -446,17 +447,64 @@ static void GL_APIENTRY driver_error(GLenum source, GLenum type, GLuint id, GLen
     println("GladioDriverError source=0x%04x type=0x%04x id=%u severity=0x%04x message=%.*s",
             source, type, id, severity, (int)MIN(MAX(length, 0), 768), message ? message : "");
 }
+/* One-time, profile-only capability experiment. A format-compatible texture
+ * view is not proof of renderability: require real FBO completeness and a
+ * negative signed value surviving a write/read. Never enable a new backend
+ * from extension strings or completeness alone. */
+static void probe_snorm_view(PFNGLTEXTUREVIEWOESPROC view) {
+    if(!currentRenderer->profile.enabled)return;
+    if(!view){println("GladioSnormViewProbe available=0");return;}
+    GLint oldTexture,oldRead,oldDraw,oldPack,oldUnpack,oldAlignment;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&oldTexture);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&oldRead);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&oldDraw);
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&oldPack);
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&oldUnpack);
+    glGetIntegerv(GL_PACK_ALIGNMENT,&oldAlignment);
+    GLenum prior=glGetError();if(prior&&!currentRenderer->apiError)currentRenderer->apiError=prior;
+    GLuint images[2]={0},fb=0;GLenum status=0,error=0;
+    GLbyte pixel[4]={0};
+    glGenTextures(2,images);glGenFramebuffers(1,&fb);
+    glBindTexture(GL_TEXTURE_2D,images[0]);glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,1,1);
+    view(images[1],GL_TEXTURE_2D,images[0],GL_RGBA8_SNORM,0,1,0,1);
+    error=glGetError();
+    if(!error){
+        glBindFramebuffer(GL_FRAMEBUFFER,fb);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,images[1],0);
+        status=glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if(status==GL_FRAMEBUFFER_COMPLETE){
+            const GLfloat negative[4]={-1,-0.5f,1,0};
+            glClearBufferfv(GL_COLOR,0,negative);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER,0);glPixelStorei(GL_PACK_ALIGNMENT,1);
+            glReadPixels(0,0,1,1,GL_RGBA,GL_BYTE,pixel);
+            error=glGetError();
+        }
+    }
+    for(unsigned i=0;i<16&&glGetError()!=GL_NO_ERROR;i++){}
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,oldRead);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,oldDraw);
+    glBindTexture(GL_TEXTURE_2D,oldTexture);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER,oldPack);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,oldUnpack);
+    glPixelStorei(GL_PACK_ALIGNMENT,oldAlignment);
+    glDeleteFramebuffers(1,&fb);glDeleteTextures(2,images);
+    bool signedWrite=!error&&status==GL_FRAMEBUFFER_COMPLETE&&pixel[0]<=-127&&pixel[1]<-60&&pixel[1]>-68&&pixel[2]==127;
+    println("GladioSnormViewProbe available=1 status=0x%x error=0x%x signed_write=%d values=%d,%d,%d,%d active_backend=rgba16f",
+            status,error,signedWrite,pixel[0],pixel[1],pixel[2],pixel[3]);
+}
 static void detect_host_capabilities(GLRenderer* renderer) {
     GLint count = 0;
     bool disjointTimerQuery = false;
     bool debugOutput = false;
+    PFNGLTEXTUREVIEWOESPROC textureView = NULL;
     GDHostExtensions* host = &renderer->host;
     glGetIntegerv(GL_NUM_EXTENSIONS, &count);
     for (GLint i = 0; i < count; i++) {
         const char* name = (const char*)glGetStringi(GL_EXTENSIONS, i);
         if (!name)
             continue;
-        if (strcmp(name, "GL_EXT_texture_format_BGRA8888") == 0)
+        if (strcmp(name,"GL_OES_texture_view")==0)
+            textureView=(PFNGLTEXTUREVIEWOESPROC)resolve_gles("glTextureViewOES",NULL);
+        else if (strcmp(name, "GL_EXT_texture_format_BGRA8888") == 0)
             renderer->hostBGRA = true;
         else if (strcmp(name, "GL_EXT_texture_filter_anisotropic") == 0)
             renderer->hostAnisotropy = true;
@@ -488,6 +536,7 @@ static void detect_host_capabilities(GLRenderer* renderer) {
     /* Fault injection is compiled only into the host test build. */
     if (getenv("GLADIO_TEST_NO_RENDER_SNORM")) renderer->hostRenderSnorm = false;
 #endif
+    if(!renderer->hostRenderSnorm)probe_snorm_view(textureView);
     if (disjointTimerQuery) {
 #define LOAD_TIMER(member, type, name) host->member = (type)resolve_gles(name, NULL)
         LOAD_TIMER(beginQuery, PFNGLBEGINQUERYEXTPROC, "glBeginQueryEXT");
@@ -561,6 +610,7 @@ int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
     if(c&&(!lookup(c)||c->deleted||(c->owned&&!pthread_equal(c->owner,pthread_self()))))goto fail;
     if((draw&&!target_valid(draw))||(read&&!target_valid(read)))goto fail;
     if(!display){pthread_mutex_unlock(&runtime_mutex);return c==NULL;}
+    if(old&&old->initialized)gd_dsa_materialize(0);
     if(old&&old!=c&&old->initialized){GLRenderer_drawImmediate(&old->renderer);glFlush();}
     if(c&&old==c&&draw==c->draw&&read==c->read){
         sweep_views(c,false);

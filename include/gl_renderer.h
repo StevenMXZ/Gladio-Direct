@@ -202,6 +202,10 @@ typedef struct GLRenderer {
     bool provokingFirst, remappingProvoking;
     int contextId;
     GLenum apiError;
+    unsigned dsaDepth,dsaPending;
+    GLuint dsaBufferNative,dsaBufferRestoreNative,dsaFramebufferNative[2];
+    uint64_t dsaBufferGeneration;
+    GLenum dsaTextureTarget[MAX_TEXTURE_TARGETS];
     int apiMajor,apiMinor,apiProfile,apiFlags;
     char versionString[64],glslString[16];
     GLfloat genericValues[MAX_GENERIC_VERTEX_ATTRIBS][4];

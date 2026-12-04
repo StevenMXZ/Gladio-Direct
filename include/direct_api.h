@@ -7,6 +7,10 @@
 #include "target.h"
 #define API(ret,name,args) GD_PUBLIC ret api_##name args __asm__(#name); GD_PUBLIC ret api_##name args
 GLenum gd_check_framebuffer_status(GLenum target);
+enum { GD_DSA_BUFFER=1, GD_DSA_READ=2, GD_DSA_DRAW=4, GD_DSA_TEXTURE=8 };
+void gd_dsa_materialize(unsigned keep);
+int gd_dsa_enter(unsigned keep);
+void gd_dsa_leave(unsigned dirty);
 int gd_api_ready(void);
 int gd_api_state_change(void);
 void gd_api_error_at(GLenum error, const char* operation);

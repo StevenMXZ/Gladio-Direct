@@ -86,45 +86,117 @@ extern void
 front_glBindFramebuffer(GLenum target,
                         GLuint framebuffer) __asm__("glBindFramebuffer");
 
+/* Named operations temporarily select native objects but restore logical
+ * bindings immediately. Keep the scratch bindings across adjacent named calls;
+ * every ordinary API boundary materializes the logical bindings before use. */
+void gd_dsa_materialize(unsigned keep) {
+  GLRenderer* r=currentRenderer;
+  if(!r)return;
+  unsigned dirty=r->dsaPending & ~keep;
+  if(!dirty)return;
+  if(r->profile.enabled)r->profile.dsaRestores+=__builtin_popcount(dirty);
+  r->dsaPending &= ~dirty;
+  if(dirty & GD_DSA_BUFFER){
+    glBindBuffer(GL_COPY_WRITE_BUFFER,r->dsaBufferRestoreNative);
+  }
+  bool draw=false;
+  if((dirty & (GD_DSA_READ|GD_DSA_DRAW))==(GD_DSA_READ|GD_DSA_DRAW) &&
+      r->clientState.framebuffer[1]==r->clientState.framebuffer[2]){
+    glBindFramebuffer(GL_FRAMEBUFFER,r->clientState.framebuffer[1]);draw=true;
+    if(r->profile.enabled)r->profile.dsaRestores--;
+  }else{
+    if(dirty & GD_DSA_READ)glBindFramebuffer(GL_READ_FRAMEBUFFER,r->clientState.framebuffer[2]);
+    if(dirty & GD_DSA_DRAW){glBindFramebuffer(GL_DRAW_FRAMEBUFFER,r->clientState.framebuffer[1]);draw=true;}
+  }
+  for(unsigned i=0;i<MAX_TEXTURE_TARGETS;i++)if(dirty & (GD_DSA_TEXTURE<<i)){
+    GLenum target=r->dsaTextureTarget[i];
+    GLTexture* t=GLTexture_getBound(target);
+    glBindTexture(target,t?t->id:0);
+  }
+  if(draw)gd_context_update_clip();
+}
+int gd_dsa_enter(unsigned keep){
+  if(!currentRenderer)return 0;
+  gd_dsa_materialize(keep);
+  currentRenderer->dsaDepth++;
+  if(gd_api_state_change())return 1;
+  currentRenderer->dsaDepth--;return 0;
+}
+void gd_dsa_leave(unsigned dirty){
+  if(dirty && currentRenderer->profile.enabled)currentRenderer->profile.dsaOps++;
+  currentRenderer->dsaPending |= dirty;
+  currentRenderer->dsaDepth--;
+}
 static bool dsa_buffer_begin(GLuint buffer, GLuint *saved) {
-  if (!gd_api_state_change())
+  if (!gd_dsa_enter(GD_DSA_BUFFER))
     return false;
   if (!glIsBuffer(buffer)) {
+    gd_dsa_leave(0);
     gd_api_error(GL_INVALID_OPERATION);
     return false;
   }
-  GLBuffer *old = GLBuffer_getBound(GL_COPY_WRITE_BUFFER);
-  *saved = old ? old->id : 0;
-  GLBuffer_bind(GL_COPY_WRITE_BUFFER, buffer);
+  /* COPY_WRITE is context state, not VAO state. Capture the actual binding
+     at the first entry, then retain it across the named sequence. */
+  if(currentRenderer->dsaPending & GD_DSA_BUFFER)*saved=currentRenderer->dsaBufferRestoreNative;
+  else {GLint native=0;glGetIntegerv(GL_COPY_WRITE_BUFFER_BINDING,&native);*saved=(GLuint)native;}
+  GLX_CONTEXT_LOCK();
+  GLBuffer* named=SparseArray_get(currentRenderer->clientState.buffers,buffer);
+  bool cached=(currentRenderer->dsaPending & GD_DSA_BUFFER) && named &&
+      currentRenderer->dsaBufferNative==buffer && currentRenderer->dsaBufferGeneration==named->generation;
+  if(cached && currentRenderer->profile.enabled)currentRenderer->profile.dsaReused++;
+  if(cached)currentRenderer->clientState.vao->buffer[indexOfGLTarget(GL_COPY_WRITE_BUFFER)]=named;
+  GLX_CONTEXT_UNLOCK();
+  if(!cached)GLBuffer_bind(GL_COPY_WRITE_BUFFER, buffer);
+  named=GLBuffer_getBound(GL_COPY_WRITE_BUFFER);
+  currentRenderer->dsaBufferNative=buffer;
+  currentRenderer->dsaBufferGeneration=named?named->generation:0;
   return true;
 }
 static void dsa_buffer_end(GLuint saved) {
-  GLBuffer_bind(GL_COPY_WRITE_BUFFER, saved);
+  currentRenderer->dsaBufferRestoreNative=saved;
+  GLX_CONTEXT_LOCK();
+  currentRenderer->clientState.vao->buffer[indexOfGLTarget(GL_COPY_WRITE_BUFFER)]=
+      saved?SparseArray_get(currentRenderer->clientState.buffers,saved):NULL;
+  GLX_CONTEXT_UNLOCK();
+  gd_dsa_leave(GD_DSA_BUFFER);
 }
 extern void front_glGetIntegerv(GLenum, GLint *) __asm__("glGetIntegerv");
 typedef struct {
   GLuint binding[3];
+  unsigned dirty;
 } DSAFramebuffer;
 static bool dsa_framebuffer_begin(GLuint framebuffer, GLenum target,
                                   bool allowDefault, DSAFramebuffer *saved) {
-  if (!gd_api_state_change())
+  unsigned keep=target==GL_READ_FRAMEBUFFER?GD_DSA_READ:target==GL_DRAW_FRAMEBUFFER?GD_DSA_DRAW:GD_DSA_READ|GD_DSA_DRAW;
+  if (!gd_dsa_enter(keep))
     return false;
   if ((!framebuffer && !allowDefault) ||
       (framebuffer && !glIsFramebuffer(framebuffer))) {
+    gd_dsa_leave(0);
     gd_api_error(GL_INVALID_OPERATION);
     return false;
   }
+  saved->dirty=keep;
   memcpy(saved->binding, currentRenderer->clientState.framebuffer,
          sizeof(saved->binding));
-  front_glBindFramebuffer(target, framebuffer);
+  GLuint read=framebuffer?framebuffer:gd_default_framebuffer(GL_READ_FRAMEBUFFER);
+  GLuint draw=framebuffer?framebuffer:gd_default_framebuffer(GL_DRAW_FRAMEBUFFER);
+  bool cached=(currentRenderer->dsaPending & keep)==keep &&
+    (!(keep & GD_DSA_READ) || currentRenderer->dsaFramebufferNative[0]==read) &&
+    (!(keep & GD_DSA_DRAW) || currentRenderer->dsaFramebufferNative[1]==draw);
+  if(cached){
+    if(currentRenderer->profile.enabled)currentRenderer->profile.dsaReused++;
+    if(keep & GD_DSA_READ)currentRenderer->clientState.framebuffer[2]=read;
+    if(keep & GD_DSA_DRAW)currentRenderer->clientState.framebuffer[0]=currentRenderer->clientState.framebuffer[1]=draw;
+  }else front_glBindFramebuffer(target, framebuffer);
+  if(keep & GD_DSA_READ)currentRenderer->dsaFramebufferNative[0]=read;
+  if(keep & GD_DSA_DRAW)currentRenderer->dsaFramebufferNative[1]=draw;
   return true;
 }
 static void dsa_framebuffer_end(const DSAFramebuffer *saved) {
-  glBindFramebuffer(GL_READ_FRAMEBUFFER, saved->binding[2]);
-  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, saved->binding[1]);
   memcpy(currentRenderer->clientState.framebuffer, saved->binding,
          sizeof(saved->binding));
-  gd_context_update_clip();
+  gd_dsa_leave(saved->dirty);
 }
 API(void, glNamedBufferData,
     (GLuint buffer, GLsizeiptr size, const void *data, GLenum usage)) {
@@ -234,8 +306,8 @@ API(void, glCreateBuffers, (GLsizei n, GLuint *buffers)) {
     gd_api_error(GL_INVALID_VALUE);
     return;
   }
-  GLBuffer *old = GLBuffer_getBound(GL_COPY_WRITE_BUFFER);
-  GLuint saved = old ? old->id : 0;
+  GLint actual=0;glGetIntegerv(GL_COPY_WRITE_BUFFER_BINDING,&actual);
+  GLuint saved=(GLuint)actual;
   glGenBuffers(n, buffers);
   for (GLsizei i = 0; i < n; i++)
     GLBuffer_bind(GL_COPY_WRITE_BUFFER, buffers[i]);
@@ -251,10 +323,10 @@ API(void, glCopyNamedBufferSubData,
     gd_api_error(GL_INVALID_OPERATION);
     return;
   }
-  GLBuffer *oldRead = GLBuffer_getBound(GL_COPY_READ_BUFFER);
-  GLBuffer *oldWrite = GLBuffer_getBound(GL_COPY_WRITE_BUFFER);
-  GLuint savedRead = oldRead ? oldRead->id : 0,
-         savedWrite = oldWrite ? oldWrite->id : 0;
+  GLint actualRead=0,actualWrite=0;
+  glGetIntegerv(GL_COPY_READ_BUFFER_BINDING,&actualRead);
+  glGetIntegerv(GL_COPY_WRITE_BUFFER_BINDING,&actualWrite);
+  GLuint savedRead=(GLuint)actualRead,savedWrite=(GLuint)actualWrite;
   GLBuffer_bind(GL_COPY_READ_BUFFER, readBuffer);
   GLBuffer_bind(GL_COPY_WRITE_BUFFER, writeBuffer);
   front_glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER,
@@ -885,23 +957,26 @@ typedef struct {
   GLenum target;
 } DSATexture;
 static bool dsa_texture_begin(GLuint name, DSATexture *saved) {
-  if (!gd_api_state_change())
-    return false;
+  if(!currentRenderer)return false;
   GLTexture *t = GLTexture_get(name);
   if (!name || !t->id || !t->bound) {
     gd_api_error(GL_INVALID_OPERATION);
     return false;
   }
   saved->target = t->logicalTarget ? t->logicalTarget : t->type;
+  unsigned index=indexOfGLTarget(saved->target);
+  if(!gd_dsa_enter(GD_DSA_TEXTURE<<index))return false;
+  currentRenderer->dsaTextureTarget[index]=parseTexTarget(saved->target);
   saved->old = GLTexture_getBound(saved->target);
   GLTexture_bind(saved->target, name);
   return true;
 }
 static void dsa_texture_end(const DSATexture *saved) {
-  GLenum target = saved->old && saved->old->logicalTarget
-                      ? saved->old->logicalTarget
-                      : saved->target;
-  GLTexture_bind(target, saved->old ? saved->old->name : 0);
+  unsigned index=indexOfGLTarget(saved->target);
+  GLX_CONTEXT_LOCK();
+  currentRenderer->clientState.texture[currentRenderer->clientState.activeTexture][index]=saved->old;
+  GLX_CONTEXT_UNLOCK();
+  gd_dsa_leave(GD_DSA_TEXTURE<<index);
 }
 static bool dsa_texture_target(GLenum target) {
   switch (target) {

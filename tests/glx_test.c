@@ -158,12 +158,19 @@ int main(int argc,char** argv){
             attachment_bits(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE,&attachment_size);
             assert(!error()&&attachment_size==8);
             color(0,1,0,1);clear(GL_COLOR_BUFFER_BIT);
-            bind_fbo(GL_DRAW_FRAMEBUFFER,0);color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
+            GLenum (*named_status)(GLuint,GLenum)=dlsym(gl,"glCheckNamedFramebufferStatus");assert(named_status);
+            bind_fbo(GL_DRAW_FRAMEBUFFER,0);
+            /* Named selection remains physically bound until the ordinary
+               API restores the upper-left default target and clip state. */
+            assert(named_status(fb,GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
+            color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
             blit_direct(0,0,4,4,0,0,4,4,GL_COLOR_BUFFER_BIT,GL_NEAREST);
-            bind_fbo(GL_FRAMEBUFFER,0);delete_fbo(1,&fb);delete_rb(1,&rb);
+            bind_fbo(GL_FRAMEBUFFER,0);
+            assert(named_status(fb,GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
             glXSwapBuffers(d,win);assert(is_direct()&&!error());
             assert(present(1,31,p)&&p[1]>240&&p[0]<10);
             assert(present(1,0,p)&&p[0]>240&&p[1]<10);
+            delete_fbo(1,&fb);delete_rb(1,&rb);
             /* ReadPixels escapes while preserving the logical orientation. */
             color(1,0,0,1);clear(GL_COLOR_BUFFER_BIT);
             enable_direct(GL_SCISSOR_TEST);scissor_direct(0,0,4,4);color(0,0,1,1);clear(GL_COLOR_BUFFER_BIT);

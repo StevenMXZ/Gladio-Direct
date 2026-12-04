@@ -1,3 +1,4 @@
+extern void gd_dsa_materialize(unsigned keep);
 #include "gl_context.h"
 #include "call_watch.h"
 #include "glx_client.h"
@@ -411,6 +412,7 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
     GDDrawable* p = c ? find_drawable(c->display, id) : NULL;
     if (!c || c->display->dpy != dpy || !p || c->draw != id)
         goto out;
+    gd_dsa_materialize(0);
     uint64_t swap_start=p->profile?profile_time():0;
     uint64_t stages[SWAP_STAGES]={0};
     uint64_t stage_start=swap_start;

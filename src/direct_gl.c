@@ -8,7 +8,11 @@
 static void set_error(GLenum e) {
     if (currentRenderer && !currentRenderer->apiError) currentRenderer->apiError = e;
 }
-static int ready(void) { return currentRenderer != NULL; }
+static int ready(void) {
+    if(!currentRenderer)return 0;
+    if(currentRenderer->dsaPending && !currentRenderer->dsaDepth)gd_dsa_materialize(0);
+    return 1;
+}
 static int state_change(void) {
     if (!ready()) return 0;
     if (currentRenderer->activeMesh) { set_error(GL_INVALID_OPERATION); return 0; }
