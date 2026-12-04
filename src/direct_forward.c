@@ -82,6 +82,7 @@ API(void,glColorMaski,(GLuint index,GLboolean r,GLboolean g,GLboolean b,GLboolea
 }
 API(void,glCompressedTexImage3D,(GLenum target,GLint level,GLenum internalformat,GLsizei width,GLsizei height,GLsizei depth,GLint border,GLsizei imageSize,const void *data)){
     if(!gd_api_state_change())return;
+    gd_invalidate_resolve_metadata();
     gd_compressed_image_3d(target,level,internalformat,width,height,depth,border,imageSize,data);
 }
 API(void,glCompressedTexSubImage3D,(GLenum target,GLint level,GLint xoffset,GLint yoffset,GLint zoffset,GLsizei width,GLsizei height,GLsizei depth,GLenum format,GLsizei imageSize,const void *data)){
@@ -94,6 +95,7 @@ API(void,glCopyBufferSubData,(GLenum readTarget,GLenum writeTarget,GLintptr read
 }
 API(void,glCopyTexImage2D,(GLenum target,GLint level,GLenum internalformat,GLint x,GLint y,GLsizei width,GLsizei height,GLint border)){
     if(!gd_api_state_change()){return;}
+    gd_invalidate_resolve_metadata();
     if(gd_context_direct_height(GL_READ_FRAMEBUFFER)&&!gd_glx_require_unflipped("copy-texture"))return;
     glCopyTexImage2D(target,level,internalformat,x,y,width,height,border);
 }
@@ -118,6 +120,7 @@ API(void,glDeleteQueries,(GLsizei n,const GLuint *ids)){
 }
 API(void,glDeleteRenderbuffers,(GLsizei n,const GLuint *renderbuffers)){
     if(!gd_api_state_change()){return;}
+    gd_invalidate_resolve_metadata();
     glDeleteRenderbuffers(n,renderbuffers);
 }
 API(void,glDeleteSamplers,(GLsizei count,const GLuint *samplers)){
@@ -158,6 +161,7 @@ API(void,glFlushMappedBufferRange,(GLenum target,GLintptr offset,GLsizeiptr leng
 }
 API(void,glFramebufferRenderbuffer,(GLenum target,GLenum attachment,GLenum renderbuffertarget,GLuint renderbuffer)){
     if(!gd_api_state_change()){return;}
+    gd_invalidate_resolve_metadata();
     glFramebufferRenderbuffer(target,attachment,renderbuffertarget,renderbuffer);
 }
 API(void,glGenQueries,(GLsizei n,GLuint *ids)){
@@ -384,6 +388,7 @@ API(void,glReleaseShaderCompiler,(void)){
 }
 API(void,glRenderbufferStorageMultisample,(GLenum target,GLsizei samples,GLenum internalformat,GLsizei width,GLsizei height)){
     if(!gd_api_state_change()){return;}
+    gd_invalidate_resolve_metadata();
     glRenderbufferStorageMultisample(target,samples,internalformat,width,height);
 }
 API(void,glResumeTransformFeedback,(void)){
@@ -469,14 +474,17 @@ API(void,glTexParameterIuiv,(GLenum target,GLenum pname,const GLuint *params)){
 }
 API(void,glTexStorage2DMultisample,(GLenum target,GLsizei samples,GLenum internalformat,GLsizei width,GLsizei height,GLboolean fixedsamplelocations)){
     if(!gd_api_state_change()){return;}
+    gd_invalidate_resolve_metadata();
     glTexStorage2DMultisample(target,samples,internalformat,width,height,fixedsamplelocations);
 }
 API(void,glTexStorage3D,(GLenum target,GLsizei levels,GLenum internalformat,GLsizei width,GLsizei height,GLsizei depth)){
     if(!gd_api_state_change())return;
+    gd_invalidate_resolve_metadata();
     gd_texture_storage_3d(target,levels,internalformat,width,height,depth);
 }
 API(void,glTexStorage3DMultisample,(GLenum target,GLsizei samples,GLenum internalformat,GLsizei width,GLsizei height,GLsizei depth,GLboolean fixedsamplelocations)){
     if(!gd_api_state_change()){return;}
+    gd_invalidate_resolve_metadata();
     glTexStorage3DMultisample(target,samples,internalformat,width,height,depth,fixedsamplelocations);
 }
 API(void,glTransformFeedbackVaryings,(GLuint program,GLsizei count,const GLchar *const*varyings,GLenum bufferMode)){

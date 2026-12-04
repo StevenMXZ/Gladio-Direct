@@ -387,6 +387,7 @@ API(void, glNamedFramebufferParameteri,
   DSAFramebuffer saved;
   if (!dsa_framebuffer_begin(framebuffer, GL_DRAW_FRAMEBUFFER, false, &saved))
     return;
+  gd_invalidate_resolve_metadata();
   glFramebufferParameteri(GL_DRAW_FRAMEBUFFER, pname, param);
   dsa_framebuffer_end(&saved);
 }
@@ -1183,6 +1184,7 @@ API(void, glTextureStorage2DMultisample,
   DSATexture saved;
   if (!dsa_texture_begin(texture, &saved))
     return;
+  gd_invalidate_resolve_metadata();
   glTexStorage2DMultisample(saved.target, samples, internalformat, width,
                             height, fixedsamplelocations);
   dsa_texture_end(&saved);

@@ -508,7 +508,19 @@ static void profile_atlas_bindings(GLRenderer* r) {
         GLTexture* logical=r->clientState.texture[unit][indexOfGLTarget(targets[i])];
         println("GladioAtlas program=%u sampler=%s unit=%d logical=%u native=%d tracked_native=%u direct_unsafe=%d",
                 p->id,names[i],unit,logical?logical->name:0,texture,logical?logical->id:0,p->directUnsafe);
-        if(!texture || targets[i]==GL_TEXTURE_BUFFER)continue;
+        if(!texture)continue;
+        if(targets[i]==GL_TEXTURE_BUFFER){
+            GLint buffer=0,bytes=0,offset=0,format=0,texels=0;
+            glGetTexLevelParameteriv(GL_TEXTURE_BUFFER,0,GL_TEXTURE_BUFFER_DATA_STORE_BINDING,&buffer);
+            glGetTexLevelParameteriv(GL_TEXTURE_BUFFER,0,GL_TEXTURE_BUFFER_SIZE,&bytes);
+            glGetTexLevelParameteriv(GL_TEXTURE_BUFFER,0,GL_TEXTURE_BUFFER_OFFSET,&offset);
+            glGetTexLevelParameteriv(GL_TEXTURE_BUFFER,0,GL_TEXTURE_INTERNAL_FORMAT,&format);
+            glGetTexLevelParameteriv(GL_TEXTURE_BUFFER,0,GL_TEXTURE_WIDTH,&texels);
+            GLBuffer* b=SparseArray_get(r->clientState.buffers,buffer);
+            println("GladioAtlasBufferDraw program=%u texture=%u buffer=%d bytes=%d offset=%d format=0x%x texels=%d tracked_bytes=%d",
+                    p->id,logical?logical->name:0,buffer,bytes,offset,format,texels,b?b->size:-1);
+            continue;
+        }
         GLint base=0,max=0,min=0,w=0,h=0,d=1,format=0,sampler=0,lastWidth=0;
         glGetTexParameteriv(targets[i],GL_TEXTURE_BASE_LEVEL,&base);
         glGetTexParameteriv(targets[i],GL_TEXTURE_MAX_LEVEL,&max);

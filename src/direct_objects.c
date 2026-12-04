@@ -146,7 +146,8 @@ API(void,glBindTexture,(GLenum target,GLuint id)){
     GLTexture_bind(target,id);gd_collect_shared();
 }
 API(void,glDeleteTextures,(GLsizei n,const GLuint* ids)){
-    if(!gd_api_state_change())return;if(n<0){gd_api_error(GL_INVALID_VALUE);return;}
+    if(!gd_api_state_change())return;
+    gd_invalidate_resolve_metadata();if(n<0){gd_api_error(GL_INVALID_VALUE);return;}
     for(int i=0;i<n;i++)if(ids[i])gd_delete_shared_texture(ids[i]);
 }
 API(GLboolean,glIsTexture,(GLuint id)){
@@ -160,7 +161,7 @@ API(void,glClientActiveTexture,(GLenum unit)){
     currentRenderer->clientState.activeTexCoord=unit-GL_TEXTURE0;
 }
 API(void,glTexParameterfv,(GLenum target,GLenum pname,const GLfloat* value)){
-    if(!gd_api_state_change())return;if(!tex_target(target)){gd_api_error(GL_INVALID_ENUM);return;}GLRenderer_setTexParameter(currentRenderer,target,pname,(GLfloat*)value);
+    if(!gd_api_state_change())return;if(!tex_target(target)){gd_api_error(GL_INVALID_ENUM);return;}if(pname==GL_TEXTURE_BASE_LEVEL||pname==GL_TEXTURE_MAX_LEVEL)gd_invalidate_resolve_metadata();GLRenderer_setTexParameter(currentRenderer,target,pname,(GLfloat*)value);
 }
 API(void,glTexParameterf,(GLenum target,GLenum pname,GLfloat value)){
     if(!gd_api_state_change())return;if(pname==GL_TEXTURE_BORDER_COLOR||pname==GL_TEXTURE_SWIZZLE_RGBA){gd_api_error(GL_INVALID_ENUM);return;}
@@ -556,6 +557,7 @@ API(void, glTexImage2D,
      GLenum type, const void* pixels)) { GD_STARTUP_WATCH();
     if (!gd_api_state_change())
         return;
+    gd_invalidate_resolve_metadata();
     if (!tex_target(target)) {
         gd_api_error(GL_INVALID_ENUM);
         return;
@@ -657,7 +659,8 @@ static void profile_array_image(const char* call,GLenum target,GLint level,GLenu
             call,GLTexture_getBindingId(target),r->clientState.activeTexture,level,w,h,d,format);
 }
 API(void,glTexImage3D,(GLenum target,GLint level,GLint internal,GLsizei w,GLsizei h,GLsizei d,GLint border,GLenum format,GLenum type,const void* pixels)){ GD_STARTUP_WATCH();
-    if(!gd_api_state_change())return;GLint original=internal,saved[7];void* staging=NULL;
+    if(!gd_api_state_change())return;
+    gd_invalidate_resolve_metadata();GLint original=internal,saved[7];void* staging=NULL;
     if(w<0||h<0||d<0||level<0||level>30||border){gd_api_error(GL_INVALID_VALUE);return;}
     GLint immutable=0;glGetTexParameteriv(parseTexTarget(target),GL_TEXTURE_IMMUTABLE_FORMAT,&immutable);
     if(immutable){gd_api_error(GL_INVALID_OPERATION);return;}
@@ -779,6 +782,7 @@ API(void, glCompressedTexImage2D,
      const void* data)) { GD_STARTUP_WATCH();
     if (!gd_api_state_change())
         return;
+    gd_invalidate_resolve_metadata();
     if (!isCompressedFormat(internal)) {
         glCompressedTexImage2D(parseTexTarget(target), level, internal, w, h, border, size, data);
         texture_size(target, level, internal, w, h);
@@ -870,6 +874,7 @@ API(void, glCompressedTexSubImage2D,
 API(void, glGenerateMipmap, (GLenum target)) {
     if (!gd_api_state_change())
         return;
+    gd_invalidate_resolve_metadata();
     upload_ok();
     glGenerateMipmap(parseTexTarget(target));
     if (!upload_ok())
@@ -911,6 +916,7 @@ API(void, glGenerateMipmap, (GLenum target)) {
 API(void, glTexStorage2D, (GLenum target, GLsizei levels, GLenum internal, GLsizei w, GLsizei h)) {
     if (!gd_api_state_change())
         return;
+    gd_invalidate_resolve_metadata();
     GLenum native = parseTexTarget(target);
     bool bc = isCompressedFormat(internal);
     bool direct = bc && native_s3tc(internal);
@@ -956,7 +962,8 @@ API(void,glBindFramebuffer,(GLenum target,GLuint id)){
     gd_profile_end(&currentRenderer->profile,GD_FRAMEBUFFER_BIND,profile,0);
 }
 API(void,glDeleteFramebuffers,(GLsizei n,const GLuint* ids)){
-    if(!gd_api_state_change())return;if(n<0){gd_api_error(GL_INVALID_VALUE);return;}
+    if(!gd_api_state_change())return;
+    gd_invalidate_resolve_metadata();if(n<0){gd_api_error(GL_INVALID_VALUE);return;}
     for(int i=0;i<n;i++){if(!ids[i])continue;
         if(currentRenderer->clientState.framebuffer[1]==ids[i])api_glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
         if(currentRenderer->clientState.framebuffer[2]==ids[i])api_glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
@@ -964,15 +971,18 @@ API(void,glDeleteFramebuffers,(GLsizei n,const GLuint* ids)){
 }
 API(void,glFramebufferTexture,(GLenum target,GLenum attachment,GLuint id,GLint level)){
     if(!gd_api_state_change())return;
+    gd_invalidate_resolve_metadata();
     GLTexture* t=id?GLTexture_get(id):NULL;
     glFramebufferTexture(target,attachment,t?t->id:0,level);
 }
 API(void,glFramebufferTexture2D,(GLenum target,GLenum attachment,GLenum textarget,GLuint id,GLint level)){
-    if(!gd_api_state_change())return;GLTexture* t=id?GLTexture_get(id):NULL;
+    if(!gd_api_state_change())return;
+    gd_invalidate_resolve_metadata();GLTexture* t=id?GLTexture_get(id):NULL;
     glFramebufferTexture2D(target,attachment,parseTexTarget(textarget),t?t->id:0,level);
 }
 API(void,glFramebufferTextureLayer,(GLenum target,GLenum attachment,GLuint id,GLint level,GLint layer)){
-    if(!gd_api_state_change())return;GLTexture* t=id?GLTexture_get(id):NULL;
+    if(!gd_api_state_change())return;
+    gd_invalidate_resolve_metadata();GLTexture* t=id?GLTexture_get(id):NULL;
     if(t&&t->type==GL_TEXTURE_CUBE_MAP) {
         if(layer<0||layer>=6){gd_api_error(GL_INVALID_VALUE);return;}
         glFramebufferTexture2D(target,attachment,GL_TEXTURE_CUBE_MAP_POSITIVE_X+layer,t->id,level);
@@ -1027,7 +1037,8 @@ API(void,glBindRenderbuffer,(GLenum target,GLuint id)){
     if(!gd_api_state_change())return;currentRenderer->clientState.renderbuffer=id;glBindRenderbuffer(target,id);
 }
 API(void,glRenderbufferStorage,(GLenum target,GLenum format,GLsizei w,GLsizei h)){
-    if(!gd_api_state_change())return;if(format==GL_DEPTH_COMPONENT)format=GL_DEPTH_COMPONENT24;
+    if(!gd_api_state_change())return;
+    gd_invalidate_resolve_metadata();if(format==GL_DEPTH_COMPONENT)format=GL_DEPTH_COMPONENT24;
     glRenderbufferStorage(target,format,w,h);
 }
 API(void,glDrawBuffer,(GLenum buffer)){
@@ -1054,7 +1065,8 @@ API(void,glDrawBuffers,(GLsizei count,const GLenum* buffers)){
     glDrawBuffers(count,buffers);
 }
 API(void,glReadBuffer,(GLenum buffer)){
-    if(!gd_api_state_change())return;GLuint bound=currentRenderer->clientState.framebuffer[2];
+    if(!gd_api_state_change())return;
+    gd_invalidate_resolve_metadata();GLuint bound=currentRenderer->clientState.framebuffer[2];
     if(bound==gd_default_framebuffer(GL_READ_FRAMEBUFFER)&&(buffer==GL_FRONT||buffer==GL_BACK||buffer==GL_FRONT_LEFT||buffer==GL_BACK_LEFT))buffer=bound?GL_COLOR_ATTACHMENT0:GL_BACK;
     glReadBuffer(buffer);
 }
