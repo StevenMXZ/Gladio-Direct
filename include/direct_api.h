@@ -6,6 +6,7 @@
 #include "direct.h"
 #include "target.h"
 #define API(ret,name,args) GD_PUBLIC ret api_##name args __asm__(#name); GD_PUBLIC ret api_##name args
+GLenum gd_check_framebuffer_status(GLenum target);
 int gd_api_ready(void);
 int gd_api_state_change(void);
 void gd_api_error_at(GLenum error, const char* operation);

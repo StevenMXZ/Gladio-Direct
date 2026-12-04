@@ -46,7 +46,7 @@ API(void,glBlendFunci,(GLuint buf,GLenum src,GLenum dst)){
 }
 API(GLenum,glCheckFramebufferStatus,(GLenum target)){
     if(!gd_api_state_change()){return 0;}
-    return glCheckFramebufferStatus(target);
+    return gd_check_framebuffer_status(target);
 }
 API(void,glClearBufferfi,(GLenum buffer,GLint drawbuffer,GLfloat depth,GLint stencil)){
     if(!gd_api_state_change()){return;}

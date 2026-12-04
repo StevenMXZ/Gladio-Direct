@@ -237,7 +237,16 @@ static inline void convertTexImageFormat(uint32_t target, int* internalformat, u
     if (*type == GL_UNSIGNED_INT_8_8_8_8 || *type == GL_UNSIGNED_INT_8_8_8_8_REV) {
         *type = GL_UNSIGNED_BYTE;
     }
-    else if (*type == GL_BYTE) *type = GL_UNSIGNED_BYTE;
+    else if (*type == GL_BYTE) {
+        /* Signed normalized storage requires a signed transfer type in GLES.
+         * Reinterpreting BYTE as UNSIGNED_BYTE makes even null SNORM image
+         * allocation fail; integer pixel transfers must also keep signedness. */
+        bool snorm=*internalformat==GL_R8_SNORM || *internalformat==GL_RG8_SNORM ||
+                   *internalformat==GL_RGB8_SNORM || *internalformat==GL_RGBA8_SNORM;
+        bool integer=*format==GL_RED_INTEGER || *format==GL_RG_INTEGER ||
+                     *format==GL_RGB_INTEGER || *format==GL_RGBA_INTEGER;
+        if(!snorm&&!integer)*type=GL_UNSIGNED_BYTE;
+    }
 
     switch (*format) {
         case GL_ALPHA:

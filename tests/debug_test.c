@@ -30,6 +30,31 @@ int main(int argc,char** argv) {
     GLenum invalid=error();assert(invalid==GL_INVALID_ENUM||invalid==GL_INVALID_VALUE);
     label(GL_TEXTURE,tex,-1,"texture");char text[64];GLsizei length=0;
     get_label(GL_TEXTURE,tex,sizeof(text),&length,text);assert(length==7&&!strcmp(text,"texture"));
+    {
+        LOAD(PFNGLTEXIMAGE2DPROC,image,"glTexImage2D");
+        LOAD(PFNGLGENFRAMEBUFFERSPROC,gen_fbo,"glGenFramebuffers");
+        LOAD(PFNGLBINDFRAMEBUFFERPROC,bind_fbo,"glBindFramebuffer");
+        LOAD(PFNGLFRAMEBUFFERTEXTURE2DPROC,attach,"glFramebufferTexture2D");
+        LOAD(PFNGLCHECKFRAMEBUFFERSTATUSPROC,status,"glCheckFramebufferStatus");
+        LOAD(PFNGLGETINTEGERVPROC,get,"glGetIntegerv");
+        LOAD(PFNGLDELETEFRAMEBUFFERSPROC,delete_fbo,"glDeleteFramebuffers");
+        GLuint fb;gen_fbo(1,&fb);bind_fbo(GL_FRAMEBUFFER,fb);
+        assert(status(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT);
+        image(GL_TEXTURE_2D,0,GL_RGBA8_SNORM,4,4,0,GL_RGBA,GL_BYTE,NULL);assert(!error());
+        const GLbyte signedPixels[4]={-127,-64,127,0};
+        image(GL_TEXTURE_2D,0,GL_RGBA8_SNORM,1,1,0,GL_RGBA,GL_BYTE,signedPixels);assert(!error());
+        LOAD(PFNGLGETTEXLEVELPARAMETERIVPROC,level_parameter,"glGetTexLevelParameteriv");
+        GLint componentType=0;level_parameter(GL_TEXTURE_2D,0,GL_TEXTURE_RED_TYPE,&componentType);
+        assert(componentType==GL_SIGNED_NORMALIZED&&!error());
+        attach(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,tex,1);
+        GLenum incomplete=status(GL_FRAMEBUFFER);assert(incomplete!=GL_FRAMEBUFFER_COMPLETE);assert(!error());
+        for(unsigned i=0;i<20;i++)assert(status(GL_FRAMEBUFFER)==incomplete);
+        GLint bound,active,draw,read;get(GL_TEXTURE_BINDING_2D,&bound);assert(bound==(GLint)tex);
+        get(GL_ACTIVE_TEXTURE,&active);assert(active==GL_TEXTURE0);
+        get(GL_DRAW_FRAMEBUFFER_BINDING,&draw);get(GL_READ_FRAMEBUFFER_BINDING,&read);
+        assert(draw==(GLint)fb&&read==(GLint)fb&&!error());
+        bind_fbo(GL_FRAMEBUFFER,0);delete_fbo(1,&fb);
+    }
     LOAD(PFNGLGETINTEGERVPROC,integer,"glGetIntegerv");
     LOAD(PFNGLPUSHDEBUGGROUPPROC,push,"glPushDebugGroupKHR");LOAD(PFNGLPOPDEBUGGROUPPROC,pop,"glPopDebugGroup");
     GLint before,after;integer(GL_DEBUG_GROUP_STACK_DEPTH,&before);

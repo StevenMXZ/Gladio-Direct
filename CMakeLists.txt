@@ -22,7 +22,7 @@ target_include_directories(gladio_core PUBLIC include ${GD_GLES_INCLUDE} ${GD_EG
 target_link_libraries(gladio_core PUBLIC Threads::Threads m)
 target_link_libraries(gladio_core INTERFACE $<TARGET_OBJECTS:gladio_preprocessor>)
 target_compile_options(gladio_core PRIVATE -Werror=implicit-function-declaration -Werror=incompatible-pointer-types)
-add_library(GL SHARED src/direct_dsa.c src/direct_debug.c src/direct_runtime.c src/direct_matrix.c src/direct_caps.c src/direct_pixels.c src/direct_gl.c src/direct_proc.c src/direct_glx.c src/x11_wire.c src/direct_objects.c src/direct_arrays.c src/direct_legacy.c src/direct_forward.c src/direct_aliases.c src/direct_stubs.c src/direct_lists.c src/direct_texgen.c)
+add_library(GL SHARED src/direct_framebuffer_diagnostics.c src/direct_dsa.c src/direct_debug.c src/direct_runtime.c src/direct_matrix.c src/direct_caps.c src/direct_pixels.c src/direct_gl.c src/direct_proc.c src/direct_glx.c src/x11_wire.c src/direct_objects.c src/direct_arrays.c src/direct_legacy.c src/direct_forward.c src/direct_aliases.c src/direct_stubs.c src/direct_lists.c src/direct_texgen.c)
 set_target_properties(GL PROPERTIES SOVERSION 1 C_VISIBILITY_PRESET hidden)
 target_compile_definitions(GL PRIVATE _GNU_SOURCE)
 target_link_libraries(GL PRIVATE gladio_core ${CMAKE_DL_LIBS})

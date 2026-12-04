@@ -441,7 +441,7 @@ API(GLenum, glCheckNamedFramebufferStatus,
     dsa_framebuffer_end(&saved);
     return 0;
   }
-  GLenum result = glCheckFramebufferStatus(target);
+  GLenum result = gd_check_framebuffer_status(target);
   dsa_framebuffer_end(&saved);
   return result;
 }
