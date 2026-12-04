@@ -95,13 +95,13 @@ int main(int argc,char** argv){
     draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0);assert(!error());
     {
         void (*get_local)(GLenum,GLuint,GLfloat*)=dlsym(gl,"glGetProgramLocalParameterfvARB");
-        void (*get_local_d)(GLenum,GLuint,GLdouble*)=dlsym(gl,"glGetProgramLocalParameterdvARB");
+        void (*get_local_d)(GLenum,GLuint,double*)=dlsym(gl,"glGetProgramLocalParameterdvARB");
         void (*get_env)(GLenum,GLuint,GLfloat*)=dlsym(gl,"glGetProgramEnvParameterfvARB");
-        void (*get_env_d)(GLenum,GLuint,GLdouble*)=dlsym(gl,"glGetProgramEnvParameterdvARB");
+        void (*get_env_d)(GLenum,GLuint,double*)=dlsym(gl,"glGetProgramEnvParameterdvARB");
         void (*get_string)(GLenum,GLenum,void*)=dlsym(gl,"glGetProgramStringARB");
         void (*get_program)(GLenum,GLenum,GLint*)=dlsym(gl,"glGetProgramivARB");
         assert(get_local&&get_local_d&&get_env&&get_env_d&&get_string&&get_program);
-        GLfloat v[4];GLdouble d[4];get_local(0x8804,7,v);assert(v[1]==.25f&&v[3]==.5f);
+        GLfloat v[4];double d[4];get_local(0x8804,7,v);assert(v[1]==.25f&&v[3]==.5f);
         get_local_d(0x8804,7,d);assert(d[1]==.25&&d[3]==.5);
         void (*env_batch)(GLenum,GLuint,GLsizei,const GLfloat*)=dlsym(gl,"glProgramEnvParameters4fvEXT");assert(env_batch);
         env_batch(0x8804,254,2,greenLocals);get_env(0x8804,255,v);assert(v[1]==.75f);
