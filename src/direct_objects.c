@@ -1212,6 +1212,57 @@ static bool bc_recover_mutable_array(GLTexture* texture,GLenum target) {
         println("GladioCompatibility texture=%u decoded_compressed_array=1",texture->name);
     return ok;
 }
+/* Some GLES implementations reject packed compressed subrectangles in an
+ * array despite accepting the identical BC blocks in a 2D image. Upload
+ * the exact compressed bytes into a private 2D image and copy the blocks
+ * on GPU. Preserve native array storage, including immutable arrays, and
+ * never decode/recompress the data. No scratch object on the normal path. */
+static bool bc_copy_array_upload(GLTexture* texture,GDBCLevel* entry,
+        GLint x,GLint y,GLint z,GLsizei w,GLsizei h,GLsizei d,const void* data) {
+    GLRenderer* r=currentRenderer;
+    if(!r->host.copyImage||!texture||entry->target!=GL_TEXTURE_2D_ARRAY)return false;
+#ifdef GLADIO_HOST_X11_TEST
+    if(getenv("GLADIO_TEST_REJECT_BC_ARRAY"))return false;
+#endif
+    GLint old2D=0,base=0,max=0,min=0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&old2D);
+    glGetTexParameteriv(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_BASE_LEVEL,&base);
+    glGetTexParameteriv(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAX_LEVEL,&max);
+    glGetTexParameteriv(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,&min);
+    if(!r->bcUploadScratch)glGenTextures(1,&r->bcUploadScratch);
+    if(!r->bcUploadScratch)return false;
+    /* CopyImageSubData requires complete images; temporarily expose only
+       the selected destination level, even during partial mip allocation. */
+    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_BASE_LEVEL,entry->level);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAX_LEVEL,entry->level);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D,r->bcUploadScratch);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,0);
+    GLsizei slice=getCompressedImageSize(entry->format,w,h,0);
+    GLenum error=glGetError();
+    for(GLsizei i=0;!error&&i<d;i++){
+        const void* blocks=(const void*)((uintptr_t)data+(size_t)i*slice);
+        glCompressedTexImage2D(GL_TEXTURE_2D,0,entry->format,w,h,0,slice,blocks);
+        error=glGetError();
+        if(!error){
+            r->host.copyImage(r->bcUploadScratch,GL_TEXTURE_2D,0,0,0,0,
+                              texture->id,GL_TEXTURE_2D_ARRAY,entry->level,x,y,z+i,w,h,1);
+            error=glGetError();
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D,old2D);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_BASE_LEVEL,base);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAX_LEVEL,max);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,min);
+    GLenum restored=glGetError();
+    if(error||restored)return false;
+    if(!entry->copyUpload&&r->profile.enabled)
+        println("GladioCompatibility texture=%u level=%d native_bc_copy=1",texture->name,entry->level);
+    entry->copyUpload=true;
+    return true;
+}
+
 void gd_compressed_subimage_3d(GLenum target,GLint level,GLint x,GLint y,GLint z,GLsizei w,GLsizei h,GLsizei d,GLenum format,GLsizei size,const void* data) {
     if(format<0x83f0||format>0x83f3){glCompressedTexSubImage3D(target,level,x,y,z,w,h,d,format,size,data);return;}
     if(!bc_volume_target(target)||!bc_volume_size(format,w,h,d,size,data))return;
@@ -1224,24 +1275,37 @@ void gd_compressed_subimage_3d(GLenum target,GLint level,GLint x,GLint y,GLint z
     if(entry->decoded) {
         if(!upload_decoded_volume(target,level,x,y,z,w,h,d,format,data)||!upload_ok())return;
     } else {
+        bool partial=x||y||z||w!=entry->width||h!=entry->height||d!=entry->depth;
+        GLTexture* texture=GLTexture_getBound(target);
+        bool copied=entry->copyUpload&&partial&&bc_copy_array_upload(texture,entry,x,y,z,w,h,d,data);
         GLenum failure=GL_NO_ERROR;
+        if(!copied){
 #ifdef GLADIO_HOST_X11_TEST
-        if(getenv("GLADIO_TEST_REJECT_BC_ARRAY")&&target==GL_TEXTURE_2D_ARRAY)failure=GL_INVALID_VALUE;
-        else
+            if(target==GL_TEXTURE_2D_ARRAY&&(getenv("GLADIO_TEST_REJECT_BC_ARRAY")||
+               (partial&&getenv("GLADIO_TEST_REJECT_BC_ARRAY_PARTIAL"))))failure=GL_INVALID_VALUE;
+            else
 #endif
-        {
-            glCompressedTexSubImage3D(target,level,x,y,z,w,h,d,format,size,data);
-            failure=glGetError();
+            {
+                glCompressedTexSubImage3D(target,level,x,y,z,w,h,d,format,size,data);
+                failure=glGetError();
+            }
         }
         if(failure){
             if(currentRenderer->profile.enabled)
                 println("GladioBCUploadFailed target=0x%x level=%d offset=%d,%d,%d size=%dx%dx%d format=0x%x bytes=%d error=0x%x",
                     target,level,x,y,z,w,h,d,format,size,failure);
             if(failure!=GL_INVALID_VALUE&&failure!=GL_INVALID_OPERATION){gd_api_error(failure);return;}
-            /* Preserve existing compressed contents and the requested
-               update before re-creating mutable levels. Never claim a
-               successful compressed upload on rejected native storage. */
-            GLTexture* texture=GLTexture_getBound(target);
+            if(!copied&&bc_copy_array_upload(texture,entry,x,y,z,w,h,d,data)){
+                if(!gd_bc_update_layers(entry,x,y,z,w,h,d,data,pbo))gd_api_error(GL_OUT_OF_MEMORY);
+                return;
+            }
+#ifdef GLADIO_HOST_X11_TEST
+            /* This test must demonstrate a native-copy recovery, not pass
+               accidentally through the older decoded fallback. */
+            if(getenv("GLADIO_TEST_REJECT_BC_ARRAY_PARTIAL"))abort();
+#endif
+            /* Only after the native copy fails, preserve existing compressed
+               contents before re-creating mutable levels. */
             GLint immutable=0;glGetTexParameteriv(target,GL_TEXTURE_IMMUTABLE_FORMAT,&immutable);
             if(target!=GL_TEXTURE_2D_ARRAY||immutable){gd_api_error(failure);return;}
             if(!gd_bc_update_layers(entry,x,y,z,w,h,d,data,pbo)){gd_api_error(GL_OUT_OF_MEMORY);return;}

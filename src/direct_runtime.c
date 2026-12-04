@@ -389,6 +389,7 @@ static void dispose(GDContext* c) {
     currentRenderer=&c->renderer;
     gd_lists_discard(c->renderer.compilingList);
     ThreadPool_destroy(c->decodePool);
+    if(c->renderer.bcUploadScratch)glDeleteTextures(1,&c->renderer.bcUploadScratch);
     if(c->initialized){ShaderConverter_useProgram(0);GLRenderer_destroy(&c->renderer);}
     if(c->resolveFbo)glDeleteFramebuffers(1,&c->resolveFbo);
     if(c->resolveColor)glDeleteRenderbuffers(1,&c->resolveColor);
@@ -550,6 +551,7 @@ static void detect_host_capabilities(GLRenderer* renderer) {
     bool debugOutput = false;
     PFNGLTEXTUREVIEWOESPROC textureView = NULL;
     GDHostExtensions* host = &renderer->host;
+    host->copyImage=(PFNGLCOPYIMAGESUBDATAPROC)resolve_gles("glCopyImageSubData",NULL);
     glGetIntegerv(GL_NUM_EXTENSIONS, &count);
     for (GLint i = 0; i < count; i++) {
         const char* name = (const char*)glGetStringi(GL_EXTENSIONS, i);
