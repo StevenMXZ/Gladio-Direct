@@ -12,6 +12,7 @@ bool gd_context_can_direct(void);
 int gd_context_direct_height(unsigned target);
 bool gd_context_has_direct(void);
 void gd_context_update_clip(void);
+bool gd_context_resolve_direct_msaa(int sx0,int sy0,int sx1,int sy1,int dx0,int dy0,int dx1,int dy1,unsigned mask,unsigned filter);
 int gd_clip_y(int height, int y, int extent);
 int gd_context_copy_unflipped(GDTarget* target);
 void gd_glx_release_thread(void);

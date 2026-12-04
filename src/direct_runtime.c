@@ -816,6 +816,67 @@ void gd_delete_shared_texture(unsigned id){
 out:pthread_mutex_unlock(&runtime_mutex);
 }
 
+/* GLES requires identical native rectangle bounds when resolving MSAA.
+ * Resolve in the existing unflipped private attachment, then perform the
+ * orientation-changing single-sample blit to the export image. No new
+ * image, fence, readback or copy on the normal single-sample path. */
+bool gd_context_resolve_direct_msaa(int sx0,int sy0,int sx1,int sy1,
+        int dx0,int dy0,int dx1,int dy1,unsigned mask,unsigned filter) {
+    GDContext* c=gd_context_current();
+    if(!c||!c->draw||!c->draw->direct||!c->draw->depthOwner||
+       !gd_context_direct_height(GL_DRAW_FRAMEBUFFER)||
+       gd_context_direct_height(GL_READ_FRAMEBUFFER)||filter!=GL_NEAREST||
+       !mask||(mask&~(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT)))
+        return false;
+    GDTarget* privateTarget=c->draw->depthOwner;
+    /* Do not reinterpret invalid or unsupported desktop operations. */
+    if(sx0<0||sy0<0||sx1<=sx0||sy1<=sy0||
+       sx1>privateTarget->width||sy1>privateTarget->height||
+       sx0!=dx0||sy0!=dy0||sx1!=dx1||sy1!=dy1)
+        return false;
+    GLint read=c->renderer.clientState.framebuffer[2];
+    GLint draw=c->renderer.clientState.framebuffer[1];
+    if(read==draw||!read)return false;
+    /* GL_SAMPLES describes the DRAW framebuffer, not READ. */
+    GLint samples=0;
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,read);
+    glGetIntegerv(GL_SAMPLES,&samples);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
+    if(samples<=0)return false;
+    pthread_mutex_lock(&runtime_mutex);
+    GDView* tmp=view(c,privateTarget);
+    if(!tmp){pthread_mutex_unlock(&runtime_mutex);return false;}
+    GLenum prior=glGetError();
+    if(prior&&!c->renderer.apiError)c->renderer.apiError=prior;
+    GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST);
+    if(scissor)glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,tmp->fbo);
+    GLint tmpDraw=GL_COLOR_ATTACHMENT0;
+    glGetIntegerv(GL_DRAW_BUFFER0,&tmpDraw);
+    const GLenum color=GL_COLOR_ATTACHMENT0;
+    glDrawBuffers(1,&color);
+    glBlitFramebuffer(sx0,sy0,sx1,sy1,sx0,sy0,sx1,sy1,mask,GL_NEAREST);
+    GLenum result=glGetError();
+    const GLenum restore=(GLenum)tmpDraw;
+    glDrawBuffers(1,&restore);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
+    if(scissor)glEnable(GL_SCISSOR_TEST);
+    if(!result) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,tmp->fbo);
+        GLint tmpRead=GL_COLOR_ATTACHMENT0;
+        glGetIntegerv(GL_READ_BUFFER,&tmpRead);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glBlitFramebuffer(sx0,sy0,sx1,sy1,dx0,c->draw->height-dy0,
+                          dx1,c->draw->height-dy1,mask,GL_NEAREST);
+        result=glGetError();
+        glReadBuffer(tmpRead);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+    }
+    if(result&&!c->renderer.apiError)c->renderer.apiError=result;
+    pthread_mutex_unlock(&runtime_mutex);
+    return true;
+}
+
 /* Preserve logical color, depth and stencil when leaving direct rendering. */
 int gd_context_copy_unflipped(GDTarget* target) {
     pthread_mutex_lock(&runtime_mutex);
