@@ -91,6 +91,34 @@ int main(int argc, char** argv) {
         b=create_shader(GL_FRAGMENT_SHADER);source(b,1,&compat,NULL);compile(b);check_shader(b,get_shader,shader_log);delete_shader(b);
     }
     {
+        const char* v="#version 330\nvoid main(){gl_Position=gl_Vertex;}";
+        const char* f="#version 330\n"
+            "#define float4 vec4\n#define DECLARE_CONSTANT_BUFFER(name,slot) layout(std140) uniform name\n"
+            "#ifdef __cplusplus\n#define DECLARE_TEXTURE2D(name,slot)\n#elif GL_core_profile\n"
+            "#define DECLARE_TEXTURE2D(name,slot) uniform sampler2D name;\n#endif\n"
+            "DECLARE_TEXTURE2D(uAccVel,21);\nDECLARE_CONSTANT_BUFFER(WaterBlock,3)\n{\nfloat4 mubFoamParams;\n};\n"
+            "#if BINDLESS_TEXTURING\n#error unexpected bindless branch before definition\n#endif\n"
+            "#define BINDLESS_TEXTURING 0\n#if BINDLESS_TEXTURING\n#error unexpected defined bindless branch\n#endif\n"
+            "#if GL_core_profile\n#define MAX_AMBIENT_LIGHT_DIST 512\n#endif\n#define DIST MAX_AMBIENT_LIGHT_DIST\n"
+            "float raycastAmbient(vec3 pos,vec3 normal,vec3 dir,float dist){return dist;}\n"
+            "out vec4 c;void main(){vec3 pos=vec3(0);vec3 normal=vec3(1);vec3 dir=vec3(1);"
+            "float hitDist=raycastAmbient(pos,normal,dir,DIST);"
+            "if(mubFoamParams.r!=0 && mubFoamParams.g!=0 && mubFoamParams.b!=0 && hitDist==512.0)c=vec4(0,1,0,1);else c=vec4(1,0,0,1);}";
+        GLuint a=create_shader(GL_VERTEX_SHADER),b=create_shader(GL_FRAGMENT_SHADER);
+        source(a,1,&v,NULL);compile(a);check_shader(a,get_shader,shader_log);
+        source(b,1,&f,NULL);compile(b);check_shader(b,get_shader,shader_log);
+        GLuint prog=create_program();attach(prog,a);attach(prog,b);link(prog);GLint linked;get_program(prog,GL_LINK_STATUS,&linked);assert(linked);use(prog);
+        LOAD(PFNGLGENBUFFERSPROC,macro_gen,"glGenBuffers");LOAD(PFNGLBINDBUFFERPROC,macro_bind,"glBindBuffer");
+        LOAD(PFNGLBUFFERDATAPROC,macro_data,"glBufferData");LOAD(PFNGLBINDBUFFERBASEPROC,macro_base,"glBindBufferBase");
+        LOAD(PFNGLGETUNIFORMBLOCKINDEXPROC,macro_block,"glGetUniformBlockIndex");LOAD(PFNGLUNIFORMBLOCKBINDINGPROC,macro_binding,"glUniformBlockBinding");
+        GLuint buffer;macro_gen(1,&buffer);macro_bind(GL_UNIFORM_BUFFER,buffer);
+        const float params[]={1,2,3,0};macro_data(GL_UNIFORM_BUFFER,sizeof(params),params,GL_STATIC_DRAW);
+        macro_binding(prog,macro_block(prog,"WaterBlock"),0);macro_base(GL_UNIFORM_BUFFER,0,buffer);
+        begin(GL_TRIANGLES);vertex(-1,-1);vertex(3,-1);vertex(-1,3);end();unsigned char px[4];pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,px);assert(px[0]==0&&px[1]==255&&px[2]==0);
+        LOAD(PFNGLDELETEBUFFERSPROC,macro_delete,"glDeleteBuffers");macro_base(GL_UNIFORM_BUFFER,0,0);macro_bind(GL_UNIFORM_BUFFER,0);macro_delete(1,&buffer);
+        use(0);delete_program(prog);delete_shader(a);delete_shader(b);
+    }
+    {
         const char* v="#version 150\nout vec4 gl_FrontColor;\nvoid main(){gl_Position=gl_Vertex;gl_FrontColor=vec4(1);}";
         const char* f="#version 150\nin vec4 gl_Color;\nuniform sampler1D samp;\nout vec4 gl_FragColor;\nvec4 helper(sampler1D s,vec2 p){return textureProj(s,p)+texture(s,p.x,0.0)+textureLod(s,p.x,0.0); }\nvoid main(){gl_FragColor=gl_Color*helper(samp,vec2(0.5,1.0))/3.0;}";
         GLuint a=create_shader(GL_VERTEX_SHADER),b=create_shader(GL_FRAGMENT_SHADER);

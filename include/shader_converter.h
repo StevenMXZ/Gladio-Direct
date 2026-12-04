@@ -27,6 +27,7 @@ typedef struct ShaderVariable {
     int groupId;
     int arraySize;
     bool isMember;
+    bool anonymousBlock;
     bool outOfScope;
     void* next;
     void* members;

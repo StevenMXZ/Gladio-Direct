@@ -4,16 +4,23 @@ find_package(Threads REQUIRED)
 find_path(GD_GLES_INCLUDE GLES3/gl32.h REQUIRED)
 find_path(GD_EGL_INCLUDE EGL/egl.h REQUIRED)
 find_path(GD_KHR_INCLUDE KHR/khrplatform.h REQUIRED)
+add_library(gladio_preprocessor OBJECT
+    third_party/ucpp/cpp.c third_party/ucpp/lexer.c third_party/ucpp/macro.c
+    third_party/ucpp/eval.c third_party/ucpp/assert.c third_party/ucpp/mem.c
+    third_party/ucpp/nhash.c third_party/ucpp/license.c)
+set_target_properties(gladio_preprocessor PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+target_compile_definitions(gladio_preprocessor PRIVATE UCPP_CONFIG)
 add_library(gladio_core OBJECT
     src/arrays.c src/arb_program.c src/attrib_stack.c src/compressed_texture.c
     src/gl_buffer.c src/gl_formats.c src/gl_framebuffer.c src/gl_query.c
     src/gl_renderer.c src/gl_texture.c src/gl_vao.c src/shader_converter.c
-    src/shader_material.c src/core.c src/gles_dispatch.c src/call_watch.c)
+    src/shader_preprocess.c src/shader_material.c src/core.c src/gles_dispatch.c src/call_watch.c)
 set_target_properties(gladio_core PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 target_compile_features(gladio_core PUBLIC c_std_11)
-target_compile_definitions(gladio_core PRIVATE _GNU_SOURCE)
+target_compile_definitions(gladio_core PRIVATE _GNU_SOURCE UCPP_CONFIG)
 target_include_directories(gladio_core PUBLIC include ${GD_GLES_INCLUDE} ${GD_EGL_INCLUDE} ${GD_KHR_INCLUDE})
 target_link_libraries(gladio_core PUBLIC Threads::Threads m)
+target_link_libraries(gladio_core INTERFACE $<TARGET_OBJECTS:gladio_preprocessor>)
 target_compile_options(gladio_core PRIVATE -Werror=implicit-function-declaration -Werror=incompatible-pointer-types)
 add_library(GL SHARED src/direct_debug.c src/direct_runtime.c src/direct_matrix.c src/direct_caps.c src/direct_pixels.c src/direct_gl.c src/direct_proc.c src/direct_glx.c src/x11_wire.c src/direct_objects.c src/direct_arrays.c src/direct_legacy.c src/direct_forward.c src/direct_aliases.c src/direct_stubs.c src/direct_lists.c src/direct_texgen.c)
 set_target_properties(GL PROPERTIES SOVERSION 1 C_VISIBILITY_PRESET hidden)
@@ -35,6 +42,12 @@ if(PROJECT_IS_TOP_LEVEL)
     include(CTest)
 endif()
 if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
+    add_executable(preprocess_test tests/preprocess_test.c src/shader_preprocess.c src/arrays.c)
+    target_include_directories(preprocess_test PRIVATE include)
+    target_compile_definitions(preprocess_test PRIVATE UCPP_CONFIG _GNU_SOURCE)
+    target_compile_options(preprocess_test PRIVATE -UNDEBUG)
+    target_link_libraries(preprocess_test PRIVATE Threads::Threads $<TARGET_OBJECTS:gladio_preprocessor>)
+    add_test(NAME desktop_preprocessing COMMAND preprocess_test)
     add_executable(dispatch_test tests/dispatch_test.c)
     target_include_directories(dispatch_test PRIVATE include ${GD_GLES_INCLUDE} ${GD_KHR_INCLUDE})
     target_link_libraries(dispatch_test PRIVATE gladio_core)

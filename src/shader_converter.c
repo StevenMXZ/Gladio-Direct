@@ -2,6 +2,7 @@
 #include "string_utils.h"
 #include "shader_material.h"
 #include "gl_context.h"
+#include "shader_preprocess.h"
 #include "gl_renderer.h"
 
 #if DEBUG_MODE
@@ -519,7 +520,10 @@ static void extractShaderDataTypes(ShaderCode* shaderCode, char* line) {
                         shaderCode->lastVariable->name = substr(line, nameStart, nameEnd-nameStart);
                     }
 
-                    if (!shaderCode->lastVariable->name) shaderCode->lastVariable->name = strdup(shaderCode->lastVariable->blockName);
+                    if (!shaderCode->lastVariable->name) {
+                        shaderCode->lastVariable->anonymousBlock = true;
+                        shaderCode->lastVariable->name = strdup(shaderCode->lastVariable->blockName);
+                    }
                     ArrayMap_put(&shaderCode->variables, shaderCode->lastVariable->name, shaderCode->lastVariable);
                     shaderCode->lastVariable = NULL;
                 }
@@ -1477,6 +1481,19 @@ static bool numeric_function_ranks(ShaderFunction* function,NumericValue* args,u
     }
     return true;
 }
+/* Anonymous interface blocks put their members in global GLSL scope.
+ * Borrow the existing member declaration; do not alias ownership in the map. */
+static ShaderVariable* numeric_variable(ShaderCode* code,const char* name) {
+    ShaderVariable* value=ArrayMap_get(&code->variables,name);
+    if(value)return value;
+    for(int i=0;i<code->variables.size;i++) {
+        ShaderVariable* block=code->variables.entries[i].value;
+        if(!block->anonymousBlock)continue;
+        for(ShaderVariable* member=block->members;member;member=member->members)
+            if(member->name&&!strcmp(member->name,name))return member;
+    }
+    return NULL;
+}
 static NumericValue numeric_expression(NumericParser *, int, unsigned);
 static NumericValue numeric_operand(NumericParser *p, unsigned depth) {
     NumericValue value = {p->start, p->end, GL_NONE};
@@ -1507,7 +1524,7 @@ static NumericValue numeric_operand(NumericParser *p, unsigned depth) {
         }
     } else {
         GLenum constructor = getGLTypeAsEnum(name);
-        ShaderVariable *variable = ArrayMap_get(&p->code->variables, name);
+        ShaderVariable *variable = numeric_variable(p->code,name);
         if (variable) {
             value.type = variable->type;
             value.array = variable->arraySize > 0;
@@ -2565,7 +2582,8 @@ void ShaderConverter_compileShader(GLuint shaderId) {
     GLX_CONTEXT_LOCK();
     ShaderObject* shader = SparseArray_get(currentRenderer->clientState.shaders, shaderId);
     if (shader) {
-        char* source = strdup(shader->source ? shader->source : "");
+        char* source = gd_shader_preprocess(shader->source ? shader->source : "",getGLExtensions(NULL));
+        if(!source)source=strdup("#version 330\n#error GLSL preprocessing failed\n");
         if (source) {
             free(shader->compiledSource); shader->compiledSource = source;
             parseCompiledSource(shader,NULL);
