@@ -38,6 +38,28 @@ int main(int argc, char** argv) {
     GDContext* ctx = gd_context_create(16,16,NULL); assert(ctx);
     assert(gd_context_make_current(ctx));
     {
+        /* Same struct and matrix interface as the captured native linker
+           failure. Force the compatibility retry on Mesa, then check pixels. */
+        const char* vs="#version 150\nstruct vertex {vec4 color;vec4 texcoord;mat2x4 color_xform;float depth_bias;};\n"
+            "out vertex v;\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);"
+            "gl_Position=vec4(p*2.-1.,0,1);v.color=vec4(0,1,0,1);v.texcoord=vec4(0.25);"
+            "v.color_xform=mat2x4(vec4(0,1,0,1),vec4(1,0,0,1));v.depth_bias=0.5;}\n";
+        const char* fs="#version 150\nstruct vertex {vec4 color;vec4 texcoord;mat2x4 color_xform;float depth_bias;};\n"
+            "in vertex v;\nout vec4 c;\nvec4 shade(in vertex v){return v.color+v.color_xform[1]*0.0;}\n"
+            "void main(){c=(v.texcoord.x==0.25&&v.depth_bias==0.5&&v.color_xform[0].y==1.0)?shade(v):vec4(1,0,0,1);}\n";
+        GLuint a=create_shader(GL_VERTEX_SHADER),b=create_shader(GL_FRAGMENT_SHADER);
+        source(a,1,&vs,NULL);compile(a);check_shader(a,get_shader,shader_log);
+        source(b,1,&fs,NULL);compile(b);check_shader(b,get_shader,shader_log);
+        GLuint prog=create_program();attach(prog,a);attach(prog,b);
+        setenv("GLADIO_TEST_ATLAS_VARYINGS","1",1);link(prog);unsetenv("GLADIO_TEST_ATLAS_VARYINGS");
+        GLint linked=0;get_program(prog,GL_LINK_STATUS,&linked);assert(linked);
+        LOAD(PFNGLDRAWARRAYSPROC,atlas_draw,"glDrawArrays");
+        use(prog);viewport(0,0,16,16);atlas_draw(GL_TRIANGLES,0,3);
+        unsigned char px[4];pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,px);
+        assert(px[1]>240&&px[0]<10&&px[2]<10);
+        use(0);delete_program(prog);delete_shader(a);delete_shader(b);
+    }
+    {
         /* Noita noise lookup: decimal points in an expression are not swizzles. */
         const char* vs="#version 120\nvoid main(){gl_Position=gl_Vertex;}";
         const char* fs="#version 120\nuniform sampler2D tex_noise;\n"
