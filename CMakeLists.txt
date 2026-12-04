@@ -84,6 +84,12 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
         add_test(NAME snorm_view_probe_profile COMMAND snorm_test $<TARGET_FILE:GL>)
         set_tests_properties(snorm_view_probe_profile PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_TEST_NO_RENDER_SNORM=1;GLADIO_PROFILE=1")
+        add_executable(struct_numeric_test tests/struct_numeric_test.c)
+        target_include_directories(struct_numeric_test PRIVATE include ${GD_GLES_INCLUDE} ${GD_KHR_INCLUDE})
+        target_link_libraries(struct_numeric_test PRIVATE GL Threads::Threads ${CMAKE_DL_LIBS})
+        target_compile_options(struct_numeric_test PRIVATE -UNDEBUG)
+        add_test(NAME struct_numeric_types COMMAND struct_numeric_test $<TARGET_FILE:GL> ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/mewgenics-filter.frag)
+        set_tests_properties(struct_numeric_types PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
         add_test(NAME desktop_debug_profile COMMAND debug_test $<TARGET_FILE:GL>)
         set_tests_properties(desktop_debug_profile PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_PROFILE=1")

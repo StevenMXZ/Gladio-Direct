@@ -35,6 +35,8 @@ typedef struct ShaderVariable {
 } ShaderVariable;
 
 typedef struct ShaderCode {
+    void* numericModel;
+    unsigned numericLine;
     ArrayList lines;
     ArrayMap variables;
     ArrayList functions;

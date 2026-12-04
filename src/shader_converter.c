@@ -11,6 +11,7 @@
 
 #define GL_VOID 0XFF01
 #define GL_INTERFACE_BLOCK 0XFF02
+#define GL_NUMERIC_STRUCT 0XFF03
 
 #define TYPE_QUALIFIER_NONE 0
 #define TYPE_QUALIFIER_CONST 1
@@ -1325,11 +1326,114 @@ static char* convertTextureLod(char* line) {
 /* Desktop GLSL permits mixed numeric expressions that ES overload resolution
    rejects. Infer operand types before inserting casts; indices, masks and shifts
    keep integer arithmetic. This pass never changes numeric literal spelling. */
+/* Numeric-only declarations: leave the source/interface serializer untouched.
+ * Records are owned by this model; field references borrow other record types. */
+typedef struct GDNumericRecord GDNumericRecord;
+typedef struct {
+    char *name;
+    GLenum type;
+    GDNumericRecord *record;
+    unsigned arrays;
+} GDNumericField;
+struct GDNumericRecord {
+    char *name;
+    int open, close, parent;
+    unsigned line, last, depth;
+    ArrayList fields;
+};
+typedef struct {
+    char *name;
+    GDNumericRecord *record;
+    unsigned first, last, depth, arrays;
+} GDNumericBinding;
+typedef struct {
+    ArrayList records, bindings;
+} GDNumericModel;
+typedef struct {
+    char text[128];
+    int parent, close, paren;
+    unsigned line;
+} GDNumericToken;
+static void numeric_free_model(GDNumericModel *m) {
+    if (!m)
+        return;
+    for (int i = 0; i < m->records.size; i++) {
+        GDNumericRecord *r = m->records.elements[i];
+        for (int j = 0; j < r->fields.size; j++) {
+            GDNumericField *f = r->fields.elements[j];
+            free(f->name);
+            free(f);
+        }
+        ArrayList_free(&r->fields, false);
+        free(r->name);
+        free(r);
+    }
+    for (int i = 0; i < m->bindings.size; i++) {
+        GDNumericBinding *b = m->bindings.elements[i];
+        free(b->name);
+        free(b);
+    }
+    ArrayList_free(&m->records, false);
+    ArrayList_free(&m->bindings, false);
+    free(m);
+}
+static unsigned numeric_scope_depth(GDNumericToken *t, int parent) {
+    unsigned n = 0;
+    for (; parent >= 0; parent = t[parent].parent)
+        n++;
+    return n;
+}
+static GDNumericRecord *numeric_record(GDNumericModel *m, const char *name, unsigned line,
+                                       unsigned depth) {
+    GDNumericRecord *best = NULL;
+    if (m)
+        for (int i = 0; i < m->records.size; i++) {
+            GDNumericRecord *r = m->records.elements[i];
+            if (r->name && !strcmp(name, r->name) && r->line <= line && line <= r->last &&
+                r->depth <= depth &&
+                (!best || r->depth > best->depth ||
+                 (r->depth == best->depth && r->line >= best->line)))
+                best = r;
+        }
+    return best;
+}
+static GDNumericBinding *numeric_binding(ShaderCode *code, const char *name) {
+    GDNumericModel *m = code->numericModel;
+    GDNumericBinding *best = NULL;
+    if (m)
+        for (int i = 0; i < m->bindings.size; i++) {
+            GDNumericBinding *b = m->bindings.elements[i];
+            if (b->name && !strcmp(b->name, name) && b->first <= code->numericLine &&
+                code->numericLine <= b->last &&
+                (!best || b->depth > best->depth ||
+                 (b->depth == best->depth && b->first >= best->first)))
+                best = b;
+        }
+    return best;
+}
+static bool numeric_identifier(const char *s) { return isalpha((unsigned char)*s) || *s == '_'; }
+static unsigned numeric_array_dims(GDNumericToken *t, int n, int at) {
+    unsigned dims = 0;
+    while (at < n && !strcmp(t[at].text, "[")) {
+        int nested = 1;
+        at++;
+        dims++;
+        while (at < n && nested) {
+            if (!strcmp(t[at].text, "["))
+                nested++;
+            if (!strcmp(t[at].text, "]"))
+                nested--;
+            at++;
+        }
+    }
+    return dims;
+}
 typedef struct {
     int begin, end;
     GLenum type;
     bool array;
     ShaderVariable* declaration;
+    GDNumericRecord* structure;
 } NumericValue;
 typedef struct {
     int begin, end;
@@ -1385,6 +1489,200 @@ static void numeric_next(NumericParser *p) {
     size_t n = MIN((size_t)(i - p->start), sizeof(p->token) - 1);
     memcpy(p->token, text + p->start, n);
     p->token[n] = 0;
+}
+static void numeric_add_binding(GDNumericModel *m, GDNumericToken *t, int n, int at, int scope,
+                                GDNumericRecord *record) {
+    if (at >= n || !numeric_identifier(t[at].text))
+        return;
+    GDNumericBinding *b = calloc(1, sizeof(*b));
+    if (!b)
+        return;
+    b->name = strdup(t[at].text);
+    b->record = record;
+    b->first = t[at].line;
+    b->last = scope < 0 ? UINT32_MAX : t[t[scope].close].line;
+    b->depth = numeric_scope_depth(t, scope);
+    b->arrays = numeric_array_dims(t, n, at + 1);
+    ArrayList_add(&m->bindings, b);
+}
+static GDNumericModel *numeric_build_model(const char *source) {
+    if (!strstr(source, "struct") || strlen(source) > 1024 * 1024)
+        return NULL;
+    GDNumericModel *m = calloc(1, sizeof(*m));
+    if (!m)
+        return NULL;
+    GDNumericToken *t = NULL;
+    int n = 0, capacity = 0, parent = -1, paren = 0;
+    unsigned line = 1;
+    int scanned = 0;
+    NumericParser p = {.line = (char *)source};
+    for (numeric_next(&p); p.token[0]; numeric_next(&p)) {
+        if (!strcmp(p.token, "#")) {
+            int at = p.cursor;
+            while (source[at]) {
+                if(source[at]=='/'&&source[at+1]=='*')goto fail;
+                if (source[at] == '\n' && !(at > 0 && source[at - 1] == '\\') &&
+                    !(at > 1 && source[at - 1] == '\r' && source[at - 2] == '\\')) {
+                    at++;
+                    break;
+                }
+                at++;
+            }
+            p.cursor = at;
+            continue;
+        }
+        if (!strcmp(p.token, "\"") || !strcmp(p.token, "'") || p.end - p.start >= 128 || n >= 50000)
+            goto fail;
+        while (scanned < p.start) {
+            if (source[scanned++] == '\n')
+                line++;
+        }
+        if (n == capacity) {
+            int next = capacity ? capacity * 2 : 256;
+            void *grown = realloc(t, next * sizeof(*t));
+            if (!grown)
+                goto fail;
+            t = grown;
+            capacity = next;
+        }
+        t[n] = (GDNumericToken){.parent = parent, .close = -1, .paren = paren, .line = line};
+        memcpy(t[n].text, p.token, sizeof(p.token));
+        if (!strcmp(p.token, "{")) {
+            if (numeric_scope_depth(t, parent) >= 128)
+                goto fail;
+            parent = n;
+        } else if (!strcmp(p.token, "}")) {
+            if (parent < 0)
+                goto fail;
+            t[parent].close = n;
+            parent = t[parent].parent;
+        } else if (!strcmp(p.token, "("))
+            paren++;
+        else if (!strcmp(p.token, ")")) {
+            if (paren <= 0)
+                goto fail;
+            paren--;
+        }
+        n++;
+    }
+    if (parent >= 0 || paren)
+        goto fail;
+    for (int i = 0; i + 2 < n; i++)
+        if (!strcmp(t[i].text, "struct") && numeric_identifier(t[i + 1].text) &&
+            !strcmp(t[i + 2].text, "{") && t[i + 2].close > i + 2) {
+            if(t[i].paren>0)goto fail;
+            if(t[i].parent>=0){
+                int previous=i-1;
+                while(previous>=0&&getTypeQualifierAsEnum(t[previous].text)!=TYPE_QUALIFIER_NONE)previous--;
+                if(previous>=0&&strcmp(t[previous].text,";")&&strcmp(t[previous].text,"{")&&strcmp(t[previous].text,"}"))goto fail;
+            }
+            GDNumericRecord *r = calloc(1, sizeof(*r));
+            if (!r)
+                goto fail;
+            r->name = strdup(t[i + 1].text);
+            r->open = i + 2;
+            r->close = t[i + 2].close;
+            r->parent = t[i].parent;
+            r->line = t[i].line;
+            r->last = r->parent < 0 ? UINT32_MAX : t[t[r->parent].close].line;
+            r->depth = numeric_scope_depth(t, r->parent);
+            ArrayList_add(&m->records, r);
+        }
+    for (int k = 0; k < m->records.size; k++) {
+        GDNumericRecord *r = m->records.elements[k];
+        for (int i = r->open + 1; i + 1 < r->close; i++) {
+            if (t[i].parent != r->open)
+                continue;
+            GLenum type = getGLTypeAsEnum(t[i].text);
+            GDNumericRecord *nested =
+                numeric_record(m, t[i].text, t[i].line, numeric_scope_depth(t, t[i].parent));
+            if (!type && !nested)
+                continue;
+            int at = i + 1;
+            if (!numeric_identifier(t[at].text))
+                continue;
+            for (;;) {
+                GDNumericField *f = calloc(1, sizeof(*f));
+                if (!f)
+                    goto fail;
+                f->name = strdup(t[at].text);
+                f->type = nested ? GL_NUMERIC_STRUCT : type;
+                f->record = nested;
+                f->arrays = numeric_array_dims(t, n, at + 1);
+                ArrayList_add(&r->fields, f);
+                int j = at + 1;
+                while (j < r->close && strcmp(t[j].text, ";") && strcmp(t[j].text, ","))
+                    j++;
+                if (j + 1 >= r->close || strcmp(t[j].text, ",") ||
+                    !numeric_identifier(t[j + 1].text))
+                    break;
+                at = j + 1;
+            }
+        }
+    }
+    for (int i = 0; i + 1 < n; i++) {
+        bool member = false;
+        for (int k = 0; k < m->records.size; k++) {
+            GDNumericRecord *r = m->records.elements[k];
+            if (i >= r->open && i <= r->close) {
+                member = true;
+                break;
+            }
+        }
+        if (member)
+            continue;
+        GDNumericRecord *record =
+            numeric_record(m, t[i].text, t[i].line, numeric_scope_depth(t, t[i].parent));
+        if (!record || !numeric_identifier(t[i + 1].text) ||
+            (i + 2 < n && !strcmp(t[i + 2].text, "(")))
+            continue;
+        int scope = t[i].parent;
+        bool parameter = scope < 0 && t[i].paren > 0;
+        if(scope>=0 && !parameter){
+            int previous=i-1;
+            while(previous>=0 && getTypeQualifierAsEnum(t[previous].text)!=TYPE_QUALIFIER_NONE)previous--;
+            if(previous>=0 && strcmp(t[previous].text,";") && strcmp(t[previous].text,"{") && strcmp(t[previous].text,"}"))goto fail;
+        }
+        /* A declaration in a for initializer has a non-brace lifetime. Keep
+           that unsupported grammar out of this conservative record model. */
+        if (scope >= 0 && t[i].paren > 0)
+            goto fail;
+        if (parameter) {
+            scope = -1;
+            for (int j = i + 2; j < n; j++)
+                if (!t[j].paren && t[j].parent < 0) {
+                    if (!strcmp(t[j].text, ";"))
+                        break;
+                    if (!strcmp(t[j].text, "{")) {
+                        scope = j;
+                        break;
+                    }
+                }
+            if (scope < 0)
+                continue;
+        }
+        numeric_add_binding(m, t, n, i + 1, scope, record);
+        if (!parameter)
+            for (int j = i + 2; j + 1 < n; j++) {
+                if (t[j].parent != t[i].parent || t[j].paren != t[i].paren)
+                    continue;
+                if (!strcmp(t[j].text, ";") || !strcmp(t[j].text, ")"))
+                    break;
+                if (!strcmp(t[j].text, ",") && numeric_identifier(t[j + 1].text))
+                    numeric_add_binding(m, t, n, j + 1, scope, record);
+            }
+    }
+    for (int k = 0; k < m->records.size; k++) {
+        GDNumericRecord *r = m->records.elements[k];
+        if (r->close + 1 < n && numeric_identifier(t[r->close + 1].text))
+            numeric_add_binding(m, t, n, r->close + 1, r->parent, r);
+    }
+    free(t);
+    return m;
+fail:
+    free(t);
+    numeric_free_model(m);
+    return NULL;
 }
 static bool numeric_float(GLenum type) { return type != GL_NONE && IS_GL_FLOAT_TYPE(type); }
 static bool numeric_int(GLenum type) {
@@ -1525,7 +1823,12 @@ static NumericValue numeric_operand(NumericParser *p, unsigned depth) {
     } else {
         GLenum constructor = getGLTypeAsEnum(name);
         ShaderVariable *variable = numeric_variable(p->code,name);
-        if (variable) {
+        GDNumericBinding* binding=numeric_binding(p->code,name);
+        if(binding && (!variable || variable->type==GL_INTERFACE_BLOCK || (unsigned)variable->scopeId<binding->depth)){
+            value.type=binding->arrays>1?GL_NONE:GL_NUMERIC_STRUCT;
+            value.structure=binding->record;value.array=binding->arrays==1;
+        }
+        else if (variable) {
             value.type = variable->type;
             value.array = variable->arraySize > 0;
             value.declaration = variable;
@@ -1664,8 +1967,22 @@ static NumericValue numeric_operand(NumericParser *p, unsigned depth) {
                     }
                 }
             }
+            GDNumericField* field=NULL;
+            if(value.type==GL_NUMERIC_STRUCT && value.structure){
+                for(int i=0;i<value.structure->fields.size;i++){
+                    GDNumericField* f=value.structure->fields.elements[i];
+                    if(f->name&&!strcmp(f->name,p->token)){field=f;break;}
+                }
+            }
             unsigned width = strlen(p->token);
-            if(member) {
+            if(field){
+                value.type=field->arrays>1?GL_NONE:field->type;
+                value.structure=field->record;value.array=field->arrays==1;value.declaration=NULL;
+            }
+            else if(value.type==GL_NUMERIC_STRUCT){
+                value.type=GL_NONE;value.structure=NULL;value.declaration=NULL;value.array=false;
+            }
+            else if(member) {
                 value.type=member->type;
                 value.array=member->arraySize>0;
                 value.declaration=member;
@@ -1823,8 +2140,11 @@ static char* desktop_profile_condition(ShaderCode* code,char* line) {
 }
 
 static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
+    shader->code.numericModel=numeric_build_model(code);
+    shader->code.numericLine=0;
     int preprocessorIfCount = 0;
     FOREACH_LINE(code, size,
+        shader->code.numericLine++;
         char* newLine = strdup(ltrim(line));
 
         bool skipLine = false;
@@ -1875,6 +2195,7 @@ static void iterateShaderSource(ShaderObject* shader, char* code, int size) {
         }
         else free(newLine);
     );
+    numeric_free_model(shader->code.numericModel);shader->code.numericModel=NULL;
 }
 
 static void insertCodeLine(ShaderObject* shader, int index, char* line) {
@@ -2183,6 +2504,7 @@ static void injectBuiltinVariables(ShaderProgram* program, ShaderObject* shader)
 }
 
 static void clearShaderCode(ShaderObject* shader) {
+    numeric_free_model(shader->code.numericModel);shader->code.numericModel=NULL;
     for (int i = 0; i < shader->code.functions.size; i++) {
         ShaderFunction* function = shader->code.functions.elements[i];
         IntArray_clear(&function->paramTypes);
@@ -2265,14 +2587,20 @@ static char* splitShaderBlocks(const char* source) {
     char* result = malloc(size * 3 + 1);
     if (!result) return NULL;
     size_t out = 0;
-    bool lineComment = false, blockComment = false, directive = false, lineStart = true;
+    bool lineComment = false, blockComment = false, directive = false, lineStart = true, quoted=false,escaped=false;
     for (size_t i = 0; i < size; ++i) {
         char c = source[i], next = source[i+1];
-        if (lineStart && c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+        if (!quoted && !lineComment && !blockComment && lineStart && c != ' ' && c != '\t' && c != '\r' && c != '\n' && !(c=='/'&&(next=='/'||next=='*'))) {
             directive = c == '#'; lineStart = false;
         }
-        if (!directive && !lineComment && !blockComment && c == '/' && next == '/') lineComment = true;
-        if (!directive && !lineComment && !blockComment && c == '/' && next == '*') {
+        if(!lineComment&&!blockComment&&(quoted||c=='"')){
+            result[out++]=c;
+            if(c=='"'&&!escaped)quoted=!quoted;
+            escaped=c=='\\'&&!escaped;
+            continue;
+        }
+        if (!lineComment && !blockComment && c == '/' && next == '/') lineComment = true;
+        if (!lineComment && !blockComment && c == '/' && next == '*') {
             blockComment = true; result[out++] = c; result[out++] = source[++i]; continue;
         }
         if (blockComment && c == '*' && next == '/') {
@@ -2282,10 +2610,11 @@ static char* splitShaderBlocks(const char* source) {
             if (out && result[out-1] != '\n') result[out++] = '\n';
         }
         result[out++] = c;
-        if (!directive && !lineComment && !blockComment && c == '{' && next != '\n') result[out++] = '\n';
+        if (!directive && !lineComment && !blockComment && (c == '{' || c == '}' || c == ';') && next != '\n') result[out++] = '\n';
         if (c == '\n') {
-            lineComment = false;
-            if (!directive || !i || source[i-1] != '\\') { directive = false; lineStart = true; }
+            bool continued=(i&&source[i-1]=='\\')||(i>1&&source[i-1]=='\r'&&source[i-2]=='\\');
+            if(!continued&&!blockComment){lineComment=false;directive=false;lineStart=true;}
+            else if(!continued&&!directive)lineStart=true;
         }
     }
     result[out] = 0;
