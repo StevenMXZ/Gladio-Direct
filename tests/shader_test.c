@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stddef.h>
 #include <string.h>
+#include <stdlib.h>
 #define LOAD(type, var, name) type var = (type)dlsym(library,name); assert(var)
 static void check_shader(GLuint id, PFNGLGETSHADERIVPROC get, PFNGLGETSHADERINFOLOGPROC log) {
     GLint ok; get(id,GL_COMPILE_STATUS,&ok);
@@ -106,7 +107,12 @@ int main(int argc, char** argv) {
             "if(mubFoamParams.r!=0 && mubFoamParams.g!=0 && mubFoamParams.b!=0 && hitDist==512.0)c=vec4(0,1,0,1);else c=vec4(1,0,0,1);}";
         GLuint a=create_shader(GL_VERTEX_SHADER),b=create_shader(GL_FRAGMENT_SHADER);
         source(a,1,&v,NULL);compile(a);check_shader(a,get_shader,shader_log);
-        source(b,1,&f,NULL);compile(b);check_shader(b,get_shader,shader_log);
+        char* windows=malloc(strlen(f)*2+1);assert(windows);size_t length=0;
+        for(const char* at=f;*at;at++){if(*at=='\n')windows[length++]='\r';windows[length++]=*at;}windows[length]=0;
+        const char* input=windows;source(b,1,&input,NULL);
+        char* roundtrip=malloc(length+1);assert(roundtrip);GLsizei written=0;
+        get_source(b,length+1,&written,roundtrip);assert(written==(GLsizei)length&&!memcmp(windows,roundtrip,length+1));
+        free(roundtrip);free(windows);compile(b);check_shader(b,get_shader,shader_log);
         GLuint prog=create_program();attach(prog,a);attach(prog,b);link(prog);GLint linked;get_program(prog,GL_LINK_STATUS,&linked);assert(linked);use(prog);
         LOAD(PFNGLGENBUFFERSPROC,macro_gen,"glGenBuffers");LOAD(PFNGLBINDBUFFERPROC,macro_bind,"glBindBuffer");
         LOAD(PFNGLBUFFERDATAPROC,macro_data,"glBufferData");LOAD(PFNGLBINDBUFFERBASEPROC,macro_base,"glBindBufferBase");

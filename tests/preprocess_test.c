@@ -46,6 +46,34 @@ int main(void) {
   snprintf(lineText, sizeof(lineText), "int line = %u;", line);
   assert(strstr(text, "int file = 0;") && strstr(text, lineText));
   free(text);
+  const char *continued =
+      "#version 330\n#define CSEL(x) \\\n((x) + \\\n2)\n#if CSEL(1) != "
+      "3\n#error bad continuation\n#endif\nint continuation=CSEL(3);\n";
+  const char *cases[] = {src, continued};
+  for (unsigned c = 0; c < 2; c++) {
+    const char *original = cases[c];
+    char *baseline = gd_shader_preprocess(original, "GL_ARB_sample_shading");
+    assert(baseline);
+    for (unsigned crlf = 0; crlf < 2; crlf++) {
+      char *windows = malloc(strlen(original) * 2 + 1);
+      assert(windows);
+      size_t out = 0;
+      for (const char *at = original; *at; at++) {
+        if (*at == '\n') {
+          windows[out++] = '\r';
+          if (crlf)
+            windows[out++] = '\n';
+        } else
+          windows[out++] = *at;
+      }
+      windows[out] = 0;
+      text = gd_shader_preprocess(windows, "GL_ARB_sample_shading");
+      assert(text && !strcmp(text, baseline));
+      free(text);
+      free(windows);
+    }
+    free(baseline);
+  }
   text = gd_shader_preprocess(
       "#version 300 es\n#if STATE || !defined(GL_ES)\n#error state "
       "leaked\n#endif\nvoid main(){}\n",

@@ -27,6 +27,25 @@ static bool tight_before(int t) {
 static bool tight_after(int t) { return t == LBRK || t == LPAR || t == DOT; }
 char *gd_shader_preprocess(const char *source, const char *extensions) {
   ArrayBuffer input = {0}, output = {0};
+  /* ucpp's memory-input path does not perform the same newline handling as
+     its file-input path. Canonicalize GLSL logical newlines before lexing. */
+  char *normalized = NULL;
+  if (strchr(source, '\r')) {
+    normalized = malloc(strlen(source) + 1);
+    if (!normalized)
+      return NULL;
+    size_t n = 0;
+    for (const char *at = source; *at; at++) {
+      if (*at == '\r') {
+        normalized[n++] = '\n';
+        if (at[1] == '\n')
+          at++;
+      } else
+        normalized[n++] = *at;
+    }
+    normalized[n] = 0;
+    source = normalized;
+  }
   int version = 110;
   bool compatibility = false, es = false;
   /* GLSL-only directives pass through a pragma token so conditional
@@ -62,6 +81,7 @@ char *gd_shader_preprocess(const char *source, const char *extensions) {
     ArrayBuffer_put(&input, '\n');
     line = *end ? end + 1 : end;
   }
+  free(normalized);
   ArrayBuffer_put(&input, 0);
   pthread_mutex_lock(&preprocessor_mutex);
   pthread_once(&lexer_once, init_cpp);
