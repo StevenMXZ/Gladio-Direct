@@ -86,6 +86,8 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
         set_tests_properties(snorm_view_probe_profile PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_TEST_NO_RENDER_SNORM=1;GLADIO_PROFILE=1")
         add_test(NAME mutable_compressed_atlas_decoded COMMAND compressed_atlas_test $<TARGET_FILE:GL>)
+        add_test(NAME mutable_compressed_atlas_driver_recovery COMMAND compressed_atlas_test $<TARGET_FILE:GL>)
+        set_tests_properties(mutable_compressed_atlas_driver_recovery PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_TEST_REJECT_BC_ARRAY=1")
         set_tests_properties(mutable_compressed_atlas_decoded PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_EMULATE_BCN=1")
         add_executable(struct_numeric_test tests/struct_numeric_test.c)
