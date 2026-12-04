@@ -3274,6 +3274,30 @@ static void linkShaderProgram(ShaderProgram* program) {
     }
     program->hasBuiltinUniforms=false;program->hasBuiltinColor=false;
     program->directUnsafe=false;program->profileAtlasExamined=false;
+    /* Distinguish an inactive sampler from a program which never reaches
+       the draw capture. This inspection is opt-in and happens at link only. */
+    if(currentRenderer->profile.enabled){
+        bool atlas=false;
+        for(int i=0;i<program->attachedShaders.size;i++){
+            ShaderObject* shader=program->attachedShaders.elements[i];
+            const char* source=shader->nativeSource;
+            if(source&&(strstr(source,"bitmap_atlas")||strstr(source,"gradient_atlas")))atlas=true;
+        }
+        if(atlas){
+            GLint count=0;glGetProgramiv(program->id,GL_ACTIVE_UNIFORMS,&count);
+            println("GladioAtlasLink program=%u gradient=%d bitmap=%d metadata=%d active_uniforms=%d",
+                    program->id,glGetUniformLocation(program->id,"gradient_atlas"),
+                    glGetUniformLocation(program->id,"bitmap_atlas"),
+                    glGetUniformLocation(program->id,"bitmap_atlas_info"),count);
+            for(GLint j=0;j<count;j++){
+                char name[256];GLsizei length=0;GLint size=0;GLenum type=0;
+                glGetActiveUniform(program->id,j,sizeof(name),&length,&size,&type,name);
+                if(length>0&&(strstr(name,"atlas")||type==GL_SAMPLER_2D_ARRAY||type==GL_SAMPLER_BUFFER))
+                    println("GladioAtlasUniform program=%u name=%s type=0x%x size=%d location=%d",
+                            program->id,name,type,size,glGetUniformLocation(program->id,name));
+            }
+        }
+    }
     /* Coordinate-dependent fragment inputs and derivatives need additional
        shader translation. Keep the conventional path for these programs. */
     for(int i=0;i<program->attachedShaders.size;i++){
