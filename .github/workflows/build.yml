@@ -1,0 +1,45 @@
+name: Gladio standalone
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri
+      - run: python3 tools/generate_dispatch.py && git diff --exit-code
+      - run: cmake -S . -B build/host -DGLADIO_GPU_TESTS=ON -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+      - run: cmake --build build/host -j2
+      - run: python3 tools/check_exports.py build/host/libGL.so.1
+      - run: ctest --test-dir build/host --output-on-failure
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+  android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"'
+      - run: cmake -S . -B build/android -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/29.0.14206865/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+      - run: cmake --build build/android -j2
+      - run: |
+          mkdir -p dist
+          cp build/android/libgladio.so dist/libGL.so.1
+          "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded dist/libGL.so.1
+          python3 tools/check_exports.py dist/libGL.so.1
+          git rev-parse HEAD > dist/commit.txt
+          cd dist && sha256sum libGL.so.1 > SHA256SUMS
+      - name: Publish private release
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "native-${GITHUB_RUN_ID}-r${GITHUB_RUN_ATTEMPT}" dist/libGL.so.1 dist/SHA256SUMS dist/commit.txt --target "$GITHUB_SHA" --title "Gladio Direct ARM64 ${GITHUB_SHA:0:8}" --prerelease --latest=false
