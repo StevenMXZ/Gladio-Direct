@@ -1163,6 +1163,8 @@ void gd_compressed_image_3d(GLenum target,GLint level,GLenum format,GLsizei w,GL
     GLint immutable=0;glGetTexParameteriv(target,GL_TEXTURE_IMMUTABLE_FORMAT,&immutable);
     if(immutable){gd_api_error(GL_INVALID_OPERATION);return;}
     bool decoded=!native_s3tc(format),hasData=data||GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER);
+    for(GDBCLevel* p=texture->bcLevels;p;p=p->next)
+        if(p->target==target&&p->format==format&&p->decoded)decoded=true;
     if(decoded) {
         GLint saved[7];unpack_dense(saved,false);
         glTexImage3D(target,level,GL_RGBA8,w,h,d,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
@@ -1176,6 +1178,40 @@ void gd_compressed_image_3d(GLenum target,GLint level,GLenum format,GLsizei w,GL
     if(hasData&&!gd_bc_update_layers(entry,0,0,0,w,h,d,data,GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER)!=NULL))gd_api_error(GL_OUT_OF_MEMORY);
     if(!level){texture->originFormat=format;texture->width=w;texture->height=h;}
 }
+/* A driver can advertise S3TC and still reject a valid array upload.
+ * Preserve the existing block shadow and convert every defined mip together
+ * (mixed native/decoded mip formats would make the texture incomplete). */
+static bool bc_recover_mutable_array(GLTexture* texture,GLenum target) {
+    if(!texture||target!=GL_TEXTURE_2D_ARRAY)return false;
+    GLint immutable=0;glGetTexParameteriv(target,GL_TEXTURE_IMMUTABLE_FORMAT,&immutable);
+    if(immutable)return false;
+    for(GDBCLevel* p=texture->bcLevels;p;p=p->next)
+        if(p->target!=target||p->format!=(GLenum)texture->originFormat)return false;
+    GLint saved[7];unpack_dense(saved,false);
+    bool ok=true;
+    for(GDBCLevel* p=texture->bcLevels;p&&ok;p=p->next){
+        if(p->decoded)continue;
+        bool hasBlocks=p->blocks||p->buffer;
+        void* data=hasBlocks?gd_bc_read(p):NULL;
+        if(hasBlocks&&!data){ok=false;break;}
+        glTexImage3D(target,p->level,GL_RGBA8,p->width,p->height,p->depth,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+        if(glGetError()!=GL_NO_ERROR)ok=false;
+        size_t slice=getCompressedImageSize(p->format,p->width,p->height,0);
+        for(int i=0;ok&&data&&i<p->depth;i++){
+            void* rgba=decompressTexImage2D(p->format,p->width,p->height,(char*)data+(size_t)i*slice,
+                                             p->height>=128?gd_decode_pool():NULL);
+            if(!rgba){ok=false;break;}
+            glTexSubImage3D(target,p->level,0,0,i,p->width,p->height,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+            free(rgba);ok=glGetError()==GL_NO_ERROR;
+        }
+        free(data);
+        if(ok)p->decoded=true;
+    }
+    unpack_dense(saved,true);
+    if(ok&&currentRenderer->profile.enabled)
+        println("GladioCompatibility texture=%u decoded_compressed_array=1",texture->name);
+    return ok;
+}
 void gd_compressed_subimage_3d(GLenum target,GLint level,GLint x,GLint y,GLint z,GLsizei w,GLsizei h,GLsizei d,GLenum format,GLsizei size,const void* data) {
     if(format<0x83f0||format>0x83f3){glCompressedTexSubImage3D(target,level,x,y,z,w,h,d,format,size,data);return;}
     if(!bc_volume_target(target)||!bc_volume_size(format,w,h,d,size,data))return;
@@ -1183,7 +1219,35 @@ void gd_compressed_subimage_3d(GLenum target,GLint level,GLint x,GLint y,GLint z
     if(!entry||entry->format!=format){gd_api_error(GL_INVALID_OPERATION);return;}
     if(x<0||y<0||z<0||x>entry->width||y>entry->height||z>entry->depth||w>entry->width-x||h>entry->height-y||d>entry->depth-z||x%4||y%4||(w%4&&x+w!=entry->width)||(h%4&&y+h!=entry->height)){gd_api_error(GL_INVALID_VALUE);return;}
     if(!data&&!GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER)){gd_api_error(GL_INVALID_OPERATION);return;}
-    if(entry->decoded) {if(!upload_decoded_volume(target,level,x,y,z,w,h,d,format,data))return;}
-    else glCompressedTexSubImage3D(target,level,x,y,z,w,h,d,format,size,data);
-    if(!gd_bc_update_layers(entry,x,y,z,w,h,d,data,GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER)!=NULL))gd_api_error(GL_OUT_OF_MEMORY);
+    bool pbo=GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER)!=NULL;
+    GLenum prior=glGetError();if(prior)gd_api_error(prior);
+    if(entry->decoded) {
+        if(!upload_decoded_volume(target,level,x,y,z,w,h,d,format,data)||!upload_ok())return;
+    } else {
+        GLenum failure=GL_NO_ERROR;
+#ifdef GLADIO_HOST_X11_TEST
+        if(getenv("GLADIO_TEST_REJECT_BC_ARRAY")&&target==GL_TEXTURE_2D_ARRAY)failure=GL_INVALID_VALUE;
+        else
+#endif
+        {
+            glCompressedTexSubImage3D(target,level,x,y,z,w,h,d,format,size,data);
+            failure=glGetError();
+        }
+        if(failure){
+            if(currentRenderer->profile.enabled)
+                println("GladioBCUploadFailed target=0x%x level=%d offset=%d,%d,%d size=%dx%dx%d format=0x%x bytes=%d error=0x%x",
+                    target,level,x,y,z,w,h,d,format,size,failure);
+            if(failure!=GL_INVALID_VALUE&&failure!=GL_INVALID_OPERATION){gd_api_error(failure);return;}
+            /* Preserve existing compressed contents and the requested
+               update before re-creating mutable levels. Never claim a
+               successful compressed upload on rejected native storage. */
+            GLTexture* texture=GLTexture_getBound(target);
+            GLint immutable=0;glGetTexParameteriv(target,GL_TEXTURE_IMMUTABLE_FORMAT,&immutable);
+            if(target!=GL_TEXTURE_2D_ARRAY||immutable){gd_api_error(failure);return;}
+            if(!gd_bc_update_layers(entry,x,y,z,w,h,d,data,pbo)){gd_api_error(GL_OUT_OF_MEMORY);return;}
+            if(!bc_recover_mutable_array(texture,target))gd_api_error(failure);
+            return;
+        }
+    }
+    if(!gd_bc_update_layers(entry,x,y,z,w,h,d,data,pbo))gd_api_error(GL_OUT_OF_MEMORY);
 }
