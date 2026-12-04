@@ -85,6 +85,45 @@ int main(void) {
   assert(!gd_shader_preprocess("#version 330\n#include \"not-a-real-file\"\n",
                                NULL));
   assert(!gd_shader_preprocess("#version 330\n#if 1\nint x;\n", NULL));
+  /* Shared desktop/D3D shader metadata must not leave a global argument
+   * tuple before a GLSL declaration. Keep the real shader interface. */
+  text = gd_shader_preprocess(
+      "#version 330\r\n"
+      "#if GL_core_profile\r\n"
+      "#define DESCRIPTORS_SRV_RANGE\r\n"
+      "#define DESCRIPTORS_UAV_RANGE  \r\n"
+      "#define DESCRIPTORS_CBV_RANGE\r\n"
+      "#define PUSH_CBV_DESCRIPTOR\r\n"
+      "#define PUSH_SRV_DESCRIPTOR\r\n"
+      "#define PUSH_UAV_DESCRIPTOR\r\n"
+      "#else\r\n"
+      "#define DESCRIPTORS_SRV_RANGE(type, baseRegister, numDescriptors) type\r\n"
+      "#endif\r\n"
+      "DESCRIPTORS_SRV_RANGE(TEX2D, 16, 2) out vec2 vTexCoord;\r\n"
+      "DESCRIPTORS_UAV_RANGE(TEX2D, 0, 1)\r\n"
+      "DESCRIPTORS_CBV_RANGE(3, 2)\r\n"
+      "PUSH_CBV_DESCRIPTOR(3)\r\n"
+      "PUSH_SRV_DESCRIPTOR(4)\r\n"
+      "PUSH_UAV_DESCRIPTOR(5)\r\n"
+      "void main(){vTexCoord=vec2(0.5);}\r\n",
+      NULL);
+  assert(text && strstr(text, "out vec2 vTexCoord;"));
+  assert(!strstr(text, "TEX2D") && !strstr(text, "(3, 2)") &&
+         !strstr(text, "(3)") && !strstr(text, "(4)") &&
+         !strstr(text, "(5)"));
+  free(text);
+  text = gd_shader_preprocess(
+      "#version 330\n"
+      "#define DESCRIPTORS_SRV_RANGE(a,b,c) c\n"
+      "#define PUSH_CBV_DESCRIPTOR 7\n"
+      "#define DESCRIPTORS_SRV_RANGE_OTHER 9\n"
+      "int a = DESCRIPTORS_SRV_RANGE(1,2,3);\n"
+      "int b = PUSH_CBV_DESCRIPTOR;\n"
+      "int c = DESCRIPTORS_SRV_RANGE_OTHER;\n",
+      NULL);
+  assert(text && strstr(text, "int a = 3;") &&
+         strstr(text, "int b = 7;") && strstr(text, "int c = 9;"));
+  free(text);
   pthread_t threads[4];
   for (long i = 0; i < 4; i++)
     assert(!pthread_create(&threads[i], NULL, run, (void *)i));

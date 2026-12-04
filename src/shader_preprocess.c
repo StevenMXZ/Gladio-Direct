@@ -20,6 +20,32 @@ static void put_text(ArrayBuffer *b, const char *text) {
 static bool word(const char *p, size_t n, const char *wanted) {
   return strlen(wanted) == n && !strncmp(p, wanted, n);
 }
+/* Teardown's shared D3D/GL header uses empty object-like macros for
+ * descriptor metadata on GL, leaving call arguments behind. Accept only
+ * the known empty definitions; real replacements and function-like macros
+ * must retain their original meaning. */
+static const char *empty_descriptor_parameters(const char *p, const char *end) {
+  while (p < end && isspace((unsigned char)*p))
+    p++;
+  const char *name = p;
+  while (p < end && (isalnum((unsigned char)*p) || *p == '_'))
+    p++;
+  size_t length = p - name;
+  while (p < end && isspace((unsigned char)*p))
+    p++;
+  if (p != end)
+    return NULL;
+  if (word(name, length, "DESCRIPTORS_SRV_RANGE") ||
+      word(name, length, "DESCRIPTORS_UAV_RANGE"))
+    return "(type, baseRegister, numDescriptors)";
+  if (word(name, length, "DESCRIPTORS_CBV_RANGE"))
+    return "(baseRegister, numDescriptors)";
+  if (word(name, length, "PUSH_CBV_DESCRIPTOR") ||
+      word(name, length, "PUSH_SRV_DESCRIPTOR") ||
+      word(name, length, "PUSH_UAV_DESCRIPTOR"))
+    return "(shaderRegister)";
+  return NULL;
+}
 static bool tight_before(int t) {
   return t == LBRK || t == RBRK || t == LPAR || t == RPAR || t == DOT ||
          t == SEMIC || t == COMMA;
@@ -74,6 +100,16 @@ char *gd_shader_preprocess(const char *source, const char *extensions) {
       } else if (word(name, p - name, "extension")) {
         put_text(&input, "#pragma GD_SHADER_EXTENSION");
         ArrayBuffer_putBytes(&input, p, end - p);
+      } else if (word(name, p - name, "define")) {
+        const char *args = empty_descriptor_parameters(p, end);
+        if (args) {
+          const char *tail = end;
+          while (tail > p && isspace((unsigned char)tail[-1]))
+            tail--;
+          ArrayBuffer_putBytes(&input, line, tail - line);
+          put_text(&input, args);
+        } else
+          ArrayBuffer_putBytes(&input, line, end - line);
       } else if (!word(name, p - name, "line"))
         ArrayBuffer_putBytes(&input, line, end - line);
     } else
