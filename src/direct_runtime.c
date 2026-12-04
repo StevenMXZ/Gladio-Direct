@@ -379,6 +379,11 @@ out:
 }
 static void collect_shared_locked(GDContext* c);
 static void dispose(GDContext* c) {
+    /* The caller has made c native-current. Match both frontend context
+       selectors before any renderer/object destruction; they must never
+       refer to the unrelated context temporarily suspended by EGL. */
+    pthread_setspecific(current_key,c);
+    currentRenderer=&c->renderer;
     gd_lists_discard(c->renderer.compilingList);
     ThreadPool_destroy(c->decodePool);
     if(c->initialized){ShaderConverter_useProgram(0);GLRenderer_destroy(&c->renderer);}
@@ -389,7 +394,8 @@ static void dispose(GDContext* c) {
     GDContext** slot=&contexts;while(*slot!=c)slot=&(*slot)->next;*slot=c->next;
     if(c->share->refs)collect_shared_locked(c);else { gd_lists_destroy(c->share->lists); free(c->share); }
     host_MakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
-    host_DestroySurface(display,c->surface);host_DestroyContext(display,c->egl);free(c);
+    host_DestroySurface(display,c->surface);host_DestroyContext(display,c->egl);
+    pthread_setspecific(current_key,NULL);currentRenderer=NULL;free(c);
 }
 unsigned gd_context_id(GDContext* c){pthread_mutex_lock(&runtime_mutex);unsigned id=lookup(c)?c->renderer.contextId:0;pthread_mutex_unlock(&runtime_mutex);return id;}
 GDContext* gd_context_current(void) { pthread_once(&key_once,make_key);return pthread_getspecific(current_key); }
@@ -733,13 +739,27 @@ int gd_context_make_current(GDContext* c){return gd_context_bind(c,NULL,NULL);}
 int gd_context_release(void){return gd_context_bind(NULL,NULL,NULL);}
 void gd_context_destroy(GDContext* c){
     pthread_once(&key_once,make_key);pthread_mutex_lock(&runtime_mutex);
-    if(lookup(c)){c->deleted=true;if(!c->owned&&host_BindAPI(EGL_OPENGL_ES_API)&&
-        host_MakeCurrent(display,c->surface,c->surface,c->egl)){
-        GDContext* old=pthread_getspecific(current_key);currentRenderer=&c->renderer;dispose(c);
-        currentRenderer=old?&old->renderer:NULL;
-        if(old&&!host_MakeCurrent(display,surface(old,old->draw),surface(old,old->read),old->egl)){
-            old->owned=false;pthread_setspecific(current_key,NULL);currentRenderer=NULL;}
-    }}pthread_mutex_unlock(&runtime_mutex);
+    if(lookup(c)){
+        c->deleted=true;
+        if(!c->owned){
+            GDContext* old=pthread_getspecific(current_key);
+            /* Apply pending named state and flush queued draws in their
+               owner before switching to a different native share group. */
+            if(old&&old->initialized){
+                gd_dsa_materialize(0);
+                GLRenderer_drawImmediate(&old->renderer);
+                glFlush();
+            }
+            if(host_BindAPI(EGL_OPENGL_ES_API)&&
+               host_MakeCurrent(display,c->surface,c->surface,c->egl)){
+                dispose(c);
+                if(old&&host_MakeCurrent(display,surface(old,old->draw),surface(old,old->read),old->egl)){
+                    pthread_setspecific(current_key,old);currentRenderer=&old->renderer;
+                }else if(old)old->owned=false;
+            }
+        }
+    }
+    pthread_mutex_unlock(&runtime_mutex);
 }
 static void thread_exit(void* value){pthread_setspecific(current_key,value);gd_glx_release_thread();}
 int gd_runtime_shutdown(void){

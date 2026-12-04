@@ -61,6 +61,24 @@ int main(int argc, char** argv) {
     read_pixels(16,12,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
     assert(pixel[0] < 10 && pixel[1] > 240);
     assert(get_error() == GL_NO_ERROR);
+    /* Destroy an unrelated initialized context while the original is
+       current. Its names and pending named operations must remain isolated. */
+    LOAD(PFNGLGENBUFFERSPROC,gen,"glGenBuffers");
+    LOAD(PFNGLBINDBUFFERPROC,bind,"glBindBuffer");
+    LOAD(PFNGLBUFFERDATAPROC,data,"glBufferData");
+    LOAD(PFNGLGETBUFFERPARAMETERIVPROC,buffer_param,"glGetBufferParameteriv");
+    void (*named_data)(GLuint,GLsizeiptr,const void*,GLenum)=dlsym(library,"glNamedBufferData");assert(named_data);
+    GLuint original=0,unrelated=0;gen(1,&original);bind(GL_ARRAY_BUFFER,original);
+    const unsigned char bytes[16]={1};data(GL_ARRAY_BUFFER,sizeof(bytes),bytes,GL_STATIC_DRAW);
+    GDContext* independent=gd_context_create(16,16,NULL);assert(independent&&gd_context_make_current(independent));
+    gen(1,&unrelated);bind(GL_ARRAY_BUFFER,unrelated);data(GL_ARRAY_BUFFER,4,bytes,GL_STATIC_DRAW);
+    assert(gd_context_make_current(a));
+    named_data(original,sizeof(bytes),bytes,GL_STATIC_DRAW);
+    gd_context_destroy(independent);
+    GLint buffer_size=0;buffer_param(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&buffer_size);
+    assert(buffer_size==sizeof(bytes)&&!get_error());
+    clear_color(0,1,0,1);clear(GL_COLOR_BUFFER_BIT);
+    read_pixels(16,12,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);assert(pixel[1]>240&&!get_error());
     /* Sharing must not depend on the creator context's lifetime. */
     GDContext* b = gd_context_create(16,16,a); assert(b);
     gd_context_destroy(a);
