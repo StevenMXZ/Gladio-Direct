@@ -292,7 +292,7 @@ int main(int argc,char** argv){
         unsigned char input[4*4*2*4];
         for(unsigned i=0;i<sizeof(input);i+=4){input[i]=37;input[i+1]=91;input[i+2]=203;input[i+3]=127;}
         image3(GL_TEXTURE_2D_ARRAY,0,0x83f3,4,4,2,0,GL_RGBA,GL_UNSIGNED_BYTE,input);
-        image3(GL_TEXTURE_2D_ARRAY,1,0x83f3,2,2,2,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+        image3(GL_TEXTURE_2D_ARRAY,1,GL_RGBA8,2,2,2,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
         bind_fb(GL_FRAMEBUFFER,fb);
         for(int z=0;z<2;z++) {
             layer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,atlas,0,z);assert(check_fb(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);

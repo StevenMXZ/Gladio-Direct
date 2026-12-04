@@ -69,7 +69,7 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
     if(GLADIO_GPU_TESTS)
         # The host wire fixture carries AHB descriptions, never Android handles.
         target_compile_definitions(GL PRIVATE GLADIO_HOST_X11_TEST=1)
-        foreach(pair "numeric_recovery;diagnostic_numeric_recovery" "dsa_lazy;dsa_materialization_boundaries" "snorm;snorm_render_fallback" "dsa;direct_dsa_contract" "debug;desktop_debug_contract" "swap_bytes;desktop_unpack_swap_bytes" "shadow;desktop_vertex_only" "godot;godot_storage_bootstrap" "provoking;desktop_provoking_vertex" "lists;desktop_display_lists" "legacy;legacy_lightmaps" "shader;direct_shaders" "runtime;direct_runtime" "objects;direct_objects" "shared;shared_lifetime" "capabilities;direct_capabilities")
+        foreach(pair "compressed_atlas;mutable_compressed_atlas" "numeric_recovery;diagnostic_numeric_recovery" "dsa_lazy;dsa_materialization_boundaries" "snorm;snorm_render_fallback" "dsa;direct_dsa_contract" "debug;desktop_debug_contract" "swap_bytes;desktop_unpack_swap_bytes" "shadow;desktop_vertex_only" "godot;godot_storage_bootstrap" "provoking;desktop_provoking_vertex" "lists;desktop_display_lists" "legacy;legacy_lightmaps" "shader;direct_shaders" "runtime;direct_runtime" "objects;direct_objects" "shared;shared_lifetime" "capabilities;direct_capabilities")
             list(GET pair 0 source)
             list(GET pair 1 name)
             add_executable(${source}_test tests/${source}_test.c)
@@ -84,6 +84,9 @@ if(BUILD_TESTING AND PROJECT_IS_TOP_LEVEL AND NOT ANDROID)
         add_test(NAME snorm_view_probe_profile COMMAND snorm_test $<TARGET_FILE:GL>)
         set_tests_properties(snorm_view_probe_profile PROPERTIES ENVIRONMENT
             "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_TEST_NO_RENDER_SNORM=1;GLADIO_PROFILE=1")
+        add_test(NAME mutable_compressed_atlas_decoded COMMAND compressed_atlas_test $<TARGET_FILE:GL>)
+        set_tests_properties(mutable_compressed_atlas_decoded PROPERTIES ENVIRONMENT
+            "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GLADIO_EMULATE_BCN=1")
         add_executable(struct_numeric_test tests/struct_numeric_test.c)
         target_include_directories(struct_numeric_test PRIVATE include ${GD_GLES_INCLUDE} ${GD_KHR_INCLUDE})
         target_link_libraries(struct_numeric_test PRIVATE GL Threads::Threads ${CMAKE_DL_LIBS})

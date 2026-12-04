@@ -648,6 +648,7 @@ API(void,glTexImage1D,(GLenum target,GLint level,GLint internal,GLsizei width,GL
 API(void,glTexSubImage1D,(GLenum target,GLint level,GLint x,GLsizei width,GLenum format,GLenum type,const void* pixels)){
     api_glTexSubImage2D(target,level,x,0,width,1,format,type,pixels);
 }
+static bool native_s3tc(GLenum format);
 static void profile_array_image(const char* call,GLenum target,GLint level,GLenum format,GLsizei w,GLsizei h,GLsizei d) {
     GLRenderer* r=currentRenderer;
     if(!r->profile.enabled || r->atlasImageDumps>=24 || target!=GL_TEXTURE_2D_ARRAY)return;
@@ -660,6 +661,19 @@ API(void,glTexImage3D,(GLenum target,GLint level,GLint internal,GLsizei w,GLsize
     if(w<0||h<0||d<0||level<0||level>30||border){gd_api_error(GL_INVALID_VALUE);return;}
     GLint immutable=0;glGetTexParameteriv(parseTexTarget(target),GL_TEXTURE_IMMUTABLE_FORMAT,&immutable);
     if(immutable){gd_api_error(GL_INVALID_OPERATION);return;}
+    /* Desktop applications may allocate a compressed array using TexImage
+       with NULL, then fill it using CompressedTexSubImage. Use the same
+       native/decode allocation and level descriptor as CompressedTexImage. */
+    bool byteColor=type==GL_UNSIGNED_BYTE && (format==GL_RGBA||format==GL_RGB||format==GL_BGRA||format==GL_BGR);
+    bool arrayTarget=target==GL_TEXTURE_2D_ARRAY||target==GL_TEXTURE_CUBE_MAP_ARRAY;
+    if(arrayTarget && isCompressedFormat(internal) && byteColor && !pixels && !GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER) && w>0 && h>0 && d>0) {
+        if(w>16384||h>16384){gd_api_error(GL_INVALID_VALUE);return;}
+        uint64_t bytes=(uint64_t)getCompressedImageSize(internal,w,h,0)*(uint64_t)d;
+        if(bytes>INT_MAX){gd_api_error(GL_OUT_OF_MEMORY);return;}
+        gd_compressed_image_3d(parseTexTarget(target),level,internal,w,h,d,border,(GLsizei)bytes,NULL);
+        profile_array_image("TexImage3D-BC",target,level,native_s3tc(internal)?internal:GL_RGBA8,w,h,d);
+        return;
+    }
     bool promoted=gd_snorm_storage(internal)!=internal;
     if(promoted) {if(!snorm_upload(w,h,d,true,&format,&type,pixels,saved,&staging))return;internal=GL_RGBA16F;}
     else if(format==GL_BGR||format==GL_BGRA) {

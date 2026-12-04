@@ -228,11 +228,12 @@ API(void,glGetCompressedTexImage,(GLenum target,GLint level,void* data)){
     if(!gd_api_state_change())return;
     if(level<0||level>30){gd_api_error(GL_INVALID_VALUE);return;}
     GLenum native=parseTexTarget(target);
-    if(native!=GL_TEXTURE_2D&&(native<GL_TEXTURE_CUBE_MAP_POSITIVE_X||native>GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)){gd_api_error(GL_INVALID_ENUM);return;}
+    bool volume=native==GL_TEXTURE_3D||native==GL_TEXTURE_2D_ARRAY||native==GL_TEXTURE_CUBE_MAP_ARRAY;
+    if(native!=GL_TEXTURE_2D&&!volume&&(native<GL_TEXTURE_CUBE_MAP_POSITIVE_X||native>GL_TEXTURE_CUBE_MAP_NEGATIVE_Z)){gd_api_error(GL_INVALID_ENUM);return;}
     GLTexture* t=GLTexture_getBound(target);
     GDBCLevel* bc=gd_bc_level(t,native,level);
     if(bc&&bc->native){
-        size_t size=getCompressedImageSize(bc->format,bc->width,bc->height,0);
+        size_t size=(size_t)getCompressedImageSize(bc->format,bc->width,bc->height,0)*(size_t)MAX(1,bc->depth);
         GLBuffer* pbo=GLBuffer_getBound(GL_PIXEL_PACK_BUFFER);
         if(pbo){
             if((uintptr_t)data>(uint64_t)pbo->size||size>(uint64_t)pbo->size-(uintptr_t)data||!gd_bc_read_pbo(bc,pbo->id,(GLintptr)data))gd_api_error(GL_INVALID_OPERATION);
@@ -243,6 +244,7 @@ API(void,glGetCompressedTexImage,(GLenum target,GLint level,void* data)){
         }
         return;
     }
+    if(volume){gd_api_error(GL_INVALID_OPERATION);return;}
     if(!t||(t->originFormat!=GL_COMPRESSED_RGB_S3TC_DXT1_EXT&&t->originFormat!=GL_COMPRESSED_RGBA_S3TC_DXT1_EXT&&t->originFormat!=GL_COMPRESSED_RGBA_S3TC_DXT5_EXT)){gd_api_error(GL_INVALID_OPERATION);return;}
     int size=0;void* pixels=GLRenderer_getCompressedTexImage(currentRenderer,parseTexTarget(target),level,&size);
     if(pixels){GLBuffer* pbo=GLBuffer_getBound(GL_PIXEL_PACK_BUFFER);if(pbo)glBufferSubData(GL_PIXEL_PACK_BUFFER,(GLintptr)data,size,pixels);else if(data)memcpy(data,pixels,size);else gd_api_error(GL_INVALID_OPERATION);free(pixels);}
