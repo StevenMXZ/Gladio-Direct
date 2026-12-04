@@ -72,6 +72,25 @@ int main(int argc,char** argv) {
     unsigned char copy[32];get_blocks(GL_TEXTURE_2D_ARRAY,0,copy);
     assert(!memcmp(copy,blocks,16)&&!memcmp(copy+16,green,16)&&!error());
     get_blocks(GL_TEXTURE_2D_ARRAY,1,copy);assert(!memcmp(copy,blocks,32)&&!error());
+    /* Partial rectangle in a larger mip, preserving untouched blocks.
+       The driver-recovery test forces the native 3D upload to fail here. */
+    GLuint larger;gen(1,&larger);bind(GL_TEXTURE_2D_ARRAY,larger);
+    param(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+    param(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAX_LEVEL,0);
+    image(GL_TEXTURE_2D_ARRAY,0,0x83f3,8,8,2,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+    unsigned char full[128];
+    for(int i=0;i<8;i++)memcpy(full+i*16,blocks,16);
+    sub(GL_TEXTURE_2D_ARRAY,0,0,0,0,8,8,2,0x83f3,sizeof(full),full);assert(!error());
+    sub(GL_TEXTURE_2D_ARRAY,0,4,4,1,4,4,1,0x83f3,16,green);assert(!error());
+    unsigned char larger_copy[128];get_blocks(GL_TEXTURE_2D_ARRAY,0,larger_copy);
+    memcpy(full+112,green,16);assert(!memcmp(larger_copy,full,sizeof(full))&&!error());
+    uniform(layer_location,1);uniform(mip_location,0);draw(GL_TRIANGLES,0,3);
+    read(4,4,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+    assert(pixel[0]==0&&pixel[1]==255&&pixel[2]==0&&pixel[3]==255&&!error());
+    uniform(layer_location,0);draw(GL_TRIANGLES,0,3);
+    read(4,4,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+    assert(pixel[0]==255&&pixel[1]==0&&pixel[2]==0&&pixel[3]==255&&!error());
+    delete_textures(1,&larger);bind(GL_TEXTURE_2D_ARRAY,texture);
     /* Reject incompatible formats and misaligned updates without erasing data. */
     sub(GL_TEXTURE_2D_ARRAY,0,0,0,0,4,4,1,0x83f1,8,blocks);assert(error()==GL_INVALID_OPERATION);
     sub(GL_TEXTURE_2D_ARRAY,0,1,0,0,3,4,1,0x83f3,16,green);assert(error()==GL_INVALID_VALUE);

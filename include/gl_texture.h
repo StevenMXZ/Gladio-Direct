@@ -9,7 +9,7 @@
 typedef struct GDBCLevel {
     GLenum target,format;
     GLint level,width,height,depth;
-    bool native,decoded;
+    bool native,decoded,copyUpload;
     unsigned char* blocks;
     GLuint buffer;
     struct GDBCLevel* next;

@@ -147,6 +147,7 @@ typedef struct GLState {
 
 typedef struct GDHostExtensions {
     PFNGLBUFFERSTORAGEEXTPROC bufferStorage;
+    PFNGLCOPYIMAGESUBDATAPROC copyImage;
     void (*clipControl)(GLenum,GLenum);
     PFNGLBEGINQUERYEXTPROC beginQuery;
     PFNGLENDQUERYEXTPROC endQuery;
@@ -213,6 +214,7 @@ typedef struct GLRenderer {
     uint8_t genericKind[MAX_GENERIC_VERTEX_ATTRIBS];
     GLuint streamBuffers[MAX_GENERIC_VERTEX_ATTRIBS];
     uint8_t hostS3TC;
+    GLuint bcUploadScratch;
     bool hostAnisotropy,hostColorFloat,hostColorHalfFloat,hostBGRA,hostRenderSnorm,snormFallbackReported;
     bool nativeBGRAUpload;
     GDHostExtensions host;
