@@ -1342,6 +1342,9 @@ typedef struct {
     char token[128];
     NumericCast *casts;
     unsigned count, capacity;
+    const char* repairOp;
+    unsigned repairMatches;
+    NumericValue repairRhs;
 } NumericParser;
 
 static void numeric_next(NumericParser *p) {
@@ -1690,8 +1693,13 @@ static NumericValue numeric_expression(NumericParser *p, int minimum, unsigned d
     int precedence;
     while (depth < 64 && (precedence = numeric_precedence(p->token)) >= minimum && precedence) {
         bool conditional = precedence == 2;
+        bool reported=p->repairOp&&!strcmp(p->repairOp,p->token);
         numeric_next(p);
         NumericValue rhs = numeric_expression(p, precedence == 1 ? 1 : precedence + 1, depth + 1);
+        if(reported && (lhs.type==GL_FLOAT || lhs.type==GL_NONE) &&
+           (rhs.type==GL_INT || rhs.type==GL_NONE) && !rhs.array){
+            p->repairMatches++;p->repairRhs=rhs;
+        }
         if (conditional) {
             if (strcmp(p->token, ":"))
                 break;
@@ -2214,6 +2222,7 @@ static void destroyShaderObject(GLClientState* clientState, ShaderObject* shader
     free(shader->source);
     free(shader->compiledSource);
     free(shader->nativeSource);
+    free(shader->nativeSourceInput);
     free(shader);
 }
 
@@ -2422,6 +2431,112 @@ void ShaderConverter_detachShader(GLuint programId, GLuint shaderId) {
     GLX_CONTEXT_UNLOCK();
 }
 
+/* Driver diagnostics can establish scalar types even when a user-defined
+ * structure is outside our declaration model. Repair only a unique operand
+ * on that exact line/operator, never a global literal or division rewrite. */
+typedef struct {unsigned line;char op[3];} NumericDiagnostic;
+static bool diagnostic_scalar(const char* row,const char* end,const char* marker,const char* type){
+    const char* p=strstr(row,marker);if(!p||p>=end)return false;
+    p=strchr(p,'\'');if(!p||p>=end)return false;p++;
+    for(unsigned i=0;i<2;i++){
+        if(!strncmp(p,"const ",6))p+=6;
+        else if(!strncmp(p,"highp ",6))p+=6;
+        else if(!strncmp(p,"mediump ",8))p+=8;
+        else if(!strncmp(p,"lowp ",5))p+=5;
+    }
+    size_t n=strlen(type);return p+n<end&&!strncmp(p,type,n)&&p[n]=='\'';
+}
+static char* repair_numeric_diagnostics(const char* source,const char* log){
+    if(strlen(source)>1024*1024)return NULL;
+    NumericParser directive={.line=(char*)source};
+    for(numeric_next(&directive);directive.token[0];numeric_next(&directive)){
+        if(strcmp(directive.token,"#"))continue;
+        numeric_next(&directive);if(!strcmp(directive.token,"line"))return NULL;
+    }
+    NumericDiagnostic rules[16];unsigned count=0;
+    for(const char* row=log;*row && count<ARRAY_SIZE(rules);){
+        const char* end=strchr(row,'\n');if(!end)end=row+strlen(row);
+        const char* error=strstr(row,"ERROR: 0:");
+        if(error&&error<end&&diagnostic_scalar(row,end,"left-hand operand of type","float")&&
+           diagnostic_scalar(row,end,"right operand of type","int")){
+            char* next;unsigned long line=strtoul(error+9,&next,10);
+            const char* quote=strchr(next,'\'');
+            if(line>0&&line<100000&&quote&&quote<end){
+                const char* close=strchr(quote+1,'\'');size_t n=close?(size_t)(close-quote-1):0;
+                if(n>0&&n<=2&&close<end){
+                    char op[3]={0};memcpy(op,quote+1,n);
+                    if(!strcmp(op,">=")||!strcmp(op,"<=")||!strcmp(op,">")||!strcmp(op,"<")||
+                       !strcmp(op,"==")||!strcmp(op,"!=")||!strcmp(op,"/")||!strcmp(op,"*")||
+                       !strcmp(op,"+")||!strcmp(op,"-")){
+                        bool duplicate=false;for(unsigned i=0;i<count;i++)duplicate|=rules[i].line==line&&!strcmp(rules[i].op,op);
+                        if(!duplicate){rules[count].line=(unsigned)line;memcpy(rules[count++].op,op,3);}
+                    }
+                }
+            }
+        }
+        row=*end?end+1:end;
+    }
+    if(!count)return NULL;
+    ShaderObject scratch={0};NumericCast edits[16];unsigned editsCount=0,line=1;
+    for(const char* at=source;*at;line++){
+        const char* end=strchr(at,'\n');if(!end)end=at+strlen(at);
+        char* text=strndup(at,end-at);
+        if(!text){clearShaderCode(&scratch);return NULL;}
+        extractShaderDataTypes(&scratch.code,text);
+        const char* first=text;while(isspace((unsigned char)*first))first++;
+        for(unsigned i=0;i<count;i++)if(rules[i].line==line && *first!='#'){
+            NumericParser p={.code=&scratch.code,.line=text,.repairOp=rules[i].op};
+            numeric_next(&p);
+            while(p.token[0]){int before=p.cursor;numeric_expression(&p,1,0);if(before==p.cursor)numeric_next(&p);}
+            if(p.repairMatches==1&&p.repairRhs.end>p.repairRhs.begin){
+                NumericCast e={.begin=(int)(at-source)+p.repairRhs.begin,.end=(int)(at-source)+p.repairRhs.end,.type=GL_FLOAT};
+                bool duplicate=false;for(unsigned k=0;k<editsCount;k++)duplicate|=edits[k].begin==e.begin&&edits[k].end==e.end;
+                if(!duplicate)edits[editsCount++]=e;
+            }
+        }
+        removeVariablesOutOfScope(&scratch.code);
+        ArrayList_add(&scratch.code.lines,text);
+        at=*end?end+1:end;
+    }
+    clearShaderCode(&scratch);
+    if(!editsCount)return NULL;
+    ArrayBuffer result={0};size_t length=strlen(source);
+    for(size_t i=0;i<=length;i++){
+        for(unsigned k=0;k<editsCount;k++)if(edits[k].end==(int)i)ArrayBuffer_put(&result,')');
+        for(unsigned k=0;k<editsCount;k++)if(edits[k].begin==(int)i)ArrayBuffer_putBytes(&result,"float(",6);
+        ArrayBuffer_put(&result,source[i]);
+    }
+    return result.buffer;
+}
+#if !defined(__ANDROID__)
+__attribute__((visibility("default"))) char* gd_test_numeric_repair(const char* source,const char* log){
+    return repair_numeric_diagnostics(source,log);
+}
+#endif
+static bool retry_numeric_diagnostics(ShaderObject* shader,const char* source,const char* initialLog){
+    char log[2048];snprintf(log,sizeof(log),"%s",initialLog);
+    const char* current=source;char* owned=NULL;
+    for(unsigned attempt=0;attempt<2;attempt++){
+        char* retry=repair_numeric_diagnostics(current,log);if(!retry)break;
+        free(owned);owned=retry;current=retry;
+        glShaderSource(shader->id,1,&current,NULL);
+        uint64_t start=gd_profile_start(&currentRenderer->profile);
+        glCompileShader(shader->id);gd_profile_end(&currentRenderer->profile,GD_COMPILE,start,strlen(current));
+        GLint ok=0;glGetShaderiv(shader->id,GL_COMPILE_STATUS,&ok);
+        if(ok){
+            free(shader->nativeSourceInput);shader->nativeSourceInput=shader->nativeSource;
+            shader->nativeSource=strdup(current);
+            println("GladioShaderRecovery shader=%u reason=scalar-float-int attempt=%u",shader->id,attempt+1);
+            free(owned);return true;
+        }
+        glGetShaderInfoLog(shader->id,sizeof(log),NULL,log);
+    }
+    if(!owned)return false;
+    free(owned);
+    glShaderSource(shader->id,1,&source,NULL);glCompileShader(shader->id);
+    return false;
+}
+
 /* Unknown types, such as user-defined structure members, can prevent the
  * numeric pass from resolving this overload. Retry only a diagnostic that
  * names min itself, leaving working shaders and application overloads alone. */
@@ -2513,6 +2628,22 @@ static bool retry_min_overload(ShaderObject* shader, const char* source, const c
     return ok!=0;
 }
 
+/* Capture declarations automatically when bounded diagnostics were not
+ * enough to recover a shader. Failure-only and capped per context. */
+static void report_failed_shader_sources(ShaderObject* shader,const char* native){
+    if(!currentRenderer->profile.enabled || currentRenderer->shaderFailureDumps>=2)return;
+    currentRenderer->shaderFailureDumps++;
+    const char* sources[]={shader->source?shader->source:"",native};
+    const char* kinds[]={"desktop","translated"};
+    for(unsigned k=0;k<2;k++){
+        const char* at=sources[k];unsigned limit=k?128:64;
+        for(unsigned line=1;*at&&line<=limit;line++){
+            const char* end=strchr(at,'\n');if(!end)end=at+strlen(at);
+            println("GladioShaderSource shader=%u kind=%s line=%u text=%.*s",shader->id,kinds[k],line,(int)MIN(end-at,512),at);
+            at=*end?end+1:end;
+        }
+    }
+}
 static void compileShaderObject(ShaderProgram* program, ShaderObject* shader) {
     ArrayBuffer shaderSource = {0};
     ShaderConverter_getShaderSource(shader, &shaderSource);
@@ -2521,10 +2652,12 @@ static void compileShaderObject(ShaderProgram* program, ShaderObject* shader) {
     printShaderLines(shader->type, shader->id, program->id, shaderSource.buffer, strlen(shaderSource.buffer));
 #endif
 
-    if(shader->nativeSource&&strcmp(shader->nativeSource,shaderSource.buffer)==0){
+    const char* cachedInput=shader->nativeSourceInput?shader->nativeSourceInput:shader->nativeSource;
+    if(cachedInput&&strcmp(cachedInput,shaderSource.buffer)==0){
         ArrayBuffer_free(&shaderSource);
         return;
     }
+    free(shader->nativeSourceInput);shader->nativeSourceInput=NULL;
     free(shader->nativeSource);
     shader->nativeSource=strdup(shaderSource.buffer);
     glShaderSource(shader->id, 1, (const GLchar* const*)&shaderSource.buffer, NULL);
@@ -2536,9 +2669,11 @@ static void compileShaderObject(ShaderProgram* program, ShaderObject* shader) {
     if (!compileStatus) {
         char log[2048] = {0};
         glGetShaderInfoLog(shader->id, sizeof(log), NULL, log);
-        compileStatus=retry_min_overload(shader,shaderSource.buffer,log);
+        compileStatus=retry_numeric_diagnostics(shader,shaderSource.buffer,log);
+        if(!compileStatus)compileStatus=retry_min_overload(shader,shaderSource.buffer,log);
         if (!compileStatus) {
             println("gladio: shader %u compile failed: %s", shader->id, log);
+            report_failed_shader_sources(shader,shaderSource.buffer);
             if (getenv("GLADIO_SHADER_DEBUG")) println("gladio: translated shader %u:\n%s", shader->id, shaderSource.buffer);
             else {
                 /* Bounded context around compiler-reported line numbers. */

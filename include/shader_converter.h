@@ -57,6 +57,7 @@ typedef struct ShaderObject {
     char* source;
     char* compiledSource;
     char* nativeSource;
+    char* nativeSourceInput;
     bool standaloneNative;
     bool deleted;
     char compileStatus;
