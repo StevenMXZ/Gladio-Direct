@@ -880,6 +880,8 @@ static char* implicitConvertIntToFloat(ShaderCode* shaderCode, char* line) {
     return line;
 }
 
+static GLenum textureCoordinateType(ShaderCode* code, char* expression);
+
 static void checkBuiltinTextureFunctionParams(ShaderCode* shaderCode, char* line, int* index, uint8_t minComponentCount, IntArray* ranges, ArrayList* subwords) {
     int offset = *index;
     int paramCount = ranges->size / 2;
@@ -892,26 +894,21 @@ static void checkBuiltinTextureFunctionParams(ShaderCode* shaderCode, char* line
         char oldChar = line[end];
         line[end] = '\0';
 
-        uint8_t componentCount = 0;
-        char* dot = strchr(name, '.');
-        if (dot) {
-            componentCount = strlen(dot + 1);
-        }
-        else {
-            ShaderVariable* variable = ArrayMap_get(&shaderCode->variables, name);
-            if (variable) componentCount = getGLTypeComponentCount(variable->type);
-        }
-
+        /* Parse the complete expression: a decimal point is not a swizzle,
+         * and fields/calls/operators can change the coordinate shape. */
+        GLenum type = textureCoordinateType(shaderCode, name);
+        uint8_t componentCount = type == GL_NONE ? 0 : getGLTypeComponentCount(type);
         if (componentCount != 0 && componentCount < minComponentCount) {
-            char text[256];
-            sprintf(text, "vec%d(%s, 0.0)", minComponentCount, name);
-
-            Subword* subword = calloc(1, sizeof(Subword));
-            subword->word = strdup(text);
-            subword->start = start;
-            subword->end = end;
-            ArrayList_add(subwords, subword);
-            *index = end;
+            char* text = NULL;
+            const char* padding = minComponentCount - componentCount == 2 ? ", 0.0, 0.0" : ", 0.0";
+            if (asprintf(&text, "vec%d(%s%s)", minComponentCount, name, padding) >= 0) {
+                Subword* subword = calloc(1, sizeof(Subword));
+                subword->word = text;
+                subword->start = start;
+                subword->end = end;
+                ArrayList_add(subwords, subword);
+                *index = end;
+            }
         }
         line[end] = oldChar;
     }
@@ -1719,6 +1716,14 @@ static NumericValue numeric_expression(NumericParser *p, int minimum, unsigned d
         lhs.end = rhs.end;
     }
     return lhs;
+}
+static GLenum textureCoordinateType(ShaderCode* code, char* expression) {
+    /* Zero cast capacity makes this a read-only type query. Unknown or partial
+     * expressions stay unchanged for the native compiler to validate. */
+    NumericParser parser = {.code = code, .line = expression};
+    numeric_next(&parser);
+    NumericValue value = numeric_expression(&parser, 1, 0);
+    return parser.token[0] ? GL_NONE : value.type;
 }
 static char *convertNumericExpressions(ShaderCode *code, char *line) {
     if (line[0] == '#' || !line[0])

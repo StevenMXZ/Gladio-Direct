@@ -38,6 +38,28 @@ int main(int argc, char** argv) {
     GDContext* ctx = gd_context_create(16,16,NULL); assert(ctx);
     assert(gd_context_make_current(ctx));
     {
+        /* Noita noise lookup: decimal points in an expression are not swizzles. */
+        const char* vs="#version 120\nvoid main(){gl_Position=gl_Vertex;}";
+        const char* fs="#version 120\nuniform sampler2D tex_noise;\n"
+            "vec4 unpack_noise(vec4 n){return n;}\n"
+            "void main(){vec2 tex_coord=vec2(0.75,0.25);vec2 noise_scale=vec2(1);float noise_time=0.0;"
+            "gl_FragColor=unpack_noise(texture2D(tex_noise,tex_coord * noise_scale + noise_time * 10.0));}";
+        GLuint a=create_shader(GL_VERTEX_SHADER),b=create_shader(GL_FRAGMENT_SHADER);
+        source(a,1,&vs,NULL);compile(a);check_shader(a,get_shader,shader_log);
+        source(b,1,&fs,NULL);compile(b);check_shader(b,get_shader,shader_log);
+        GLuint prog=create_program();attach(prog,a);attach(prog,b);link(prog);
+        GLint linked;get_program(prog,GL_LINK_STATUS,&linked);assert(linked);
+        LOAD(PFNGLGENTEXTURESPROC,gen,"glGenTextures");LOAD(PFNGLBINDTEXTUREPROC,bind,"glBindTexture");
+        LOAD(PFNGLTEXIMAGE2DPROC,image,"glTexImage2D");LOAD(PFNGLTEXPARAMETERIPROC,param,"glTexParameteri");
+        LOAD(PFNGLDELETETEXTURESPROC,remove_texture,"glDeleteTextures");
+        GLuint tex;gen(1,&tex);bind(GL_TEXTURE_2D,tex);param(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);param(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        unsigned char colors[]={255,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255};
+        image(GL_TEXTURE_2D,0,GL_RGBA8,2,2,0,GL_RGBA,GL_UNSIGNED_BYTE,colors);
+        use(prog);viewport(0,0,16,16);begin(GL_TRIANGLES);vertex(-1,-1);vertex(3,-1);vertex(-1,3);end();
+        unsigned char px[4];pixels(8,6,1,1,GL_RGBA,GL_UNSIGNED_BYTE,px);assert(px[0]==0&&px[1]==255&&px[2]==0);
+        use(0);remove_texture(1,&tex);delete_program(prog);delete_shader(a);delete_shader(b);
+    }
+    {
         const char* uint_function="#version 330\nfloat flagToSNorm(uint flags)\n{\nreturn flags / 127.0f;\n}\nout vec4 c;\nvoid main(){c=vec4(flagToSNorm(127u));}\n";
         GLuint f=create_shader(GL_FRAGMENT_SHADER);source(f,1,&uint_function,NULL);compile(f);check_shader(f,get_shader,shader_log);delete_shader(f);
     }
