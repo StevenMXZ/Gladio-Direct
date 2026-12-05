@@ -509,8 +509,39 @@ static void profile_atlas_bindings(GLRenderer* r) {
         GLint nativeProgram=0,uniformCount=0;
         glGetIntegerv(GL_CURRENT_PROGRAM,&nativeProgram);
         glGetProgramiv(p->id,GL_ACTIVE_UNIFORMS,&uniformCount);
-        println("GladioDrawProgram program=%u native_program=%d fbo=%u active_uniforms=%d recovered=%d direct_unsafe=%d",
-                p->id,nativeProgram,r->clientState.framebuffer[1],uniformCount,p->atlasRecovered?1:0,p->directUnsafe?1:0);
+        GLint blend=glIsEnabled(GL_BLEND),srcRgb=0,dstRgb=0,srcA=0,dstA=0,eqRgb=0;
+        glGetIntegerv(GL_BLEND_SRC_RGB,&srcRgb);glGetIntegerv(GL_BLEND_DST_RGB,&dstRgb);
+        glGetIntegerv(GL_BLEND_SRC_ALPHA,&srcA);glGetIntegerv(GL_BLEND_DST_ALPHA,&dstA);
+        glGetIntegerv(GL_BLEND_EQUATION_RGB,&eqRgb);
+        println("GladioDrawProgram program=%u native_program=%d fbo=%u active_uniforms=%d recovered=%d direct_unsafe=%d blend=%d src=0x%x/0x%x dst=0x%x/0x%x eq=0x%x",
+                p->id,nativeProgram,r->clientState.framebuffer[1],uniformCount,p->atlasRecovered?1:0,p->directUnsafe?1:0,
+                blend,srcRgb,srcA,dstRgb,dstA,eqRgb);
+        bool dumpSource=false;
+        if(r->shaderFailureDumps<4){
+            GLint hasMeta=glGetUniformLocation(p->id,"bitmap_atlas_info");
+            GLint hasBitmap=glGetUniformLocation(p->id,"bitmap_atlas");
+            GLint hasFramebuf=glGetUniformLocation(p->id,"framebuf");
+            if((hasMeta>=0&&hasBitmap<0)||hasFramebuf>=0)dumpSource=true;
+        }
+        if(dumpSource){
+            r->shaderFailureDumps++;
+            for(int s=0;s<p->attachedShaders.size;s++){
+                ShaderObject* sh=p->attachedShaders.elements[s];
+                const char* sources[]={sh->source,sh->nativeSource};
+                const char* kinds[]={"desktop","translated"};
+                for(unsigned k=0;k<2;k++){
+                    const char* line=sources[k]?sources[k]:"";
+                    for(unsigned number=1;*line&&number<=160;number++){
+                        const char* end=strchr(line,'\n');
+                        size_t length=end?(size_t)(end-line):strlen(line);
+                        println("GladioDrawSource program=%u shader=%u stage=0x%x kind=%s line=%u: %.*s",
+                                p->id,sh->id,sh->type,kinds[k],number,(int)MIN(length,512),line);
+                        if(!end)break;
+                        line=end+1;
+                    }
+                }
+            }
+        }
         for(GLint j=0;j<uniformCount&&j<64;j++){
             char name[128];GLsizei len=0;GLint size=0;GLenum type=0;
             glGetActiveUniform(p->id,j,sizeof(name),&len,&size,&type,name);
