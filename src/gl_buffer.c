@@ -57,6 +57,7 @@ void GLBuffer_delete(GLuint id) {
             if (clientState->defaultVAO.buffer[i] == buffer) clientState->defaultVAO.buffer[i] = NULL;
         }
 
+        if (currentRenderer->legacyFastEBO == buffer->id) currentRenderer->legacyFastEBO = 0;
         unmapBuffer(buffer);
         MEMFREE(buffer);
         SparseArray_remove(clientState->buffers, id);

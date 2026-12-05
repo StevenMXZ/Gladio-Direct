@@ -1112,9 +1112,12 @@ API(void,glBlitFramebuffer,(GLint srcX0,GLint srcY0,GLint srcX1,GLint srcY1,
     uint64_t profile=gd_profile_start(&currentRenderer->profile);
     int srcHeight=gd_context_direct_height(GL_READ_FRAMEBUFFER),dstHeight=gd_context_direct_height(GL_DRAW_FRAMEBUFFER);
     bool handled=gd_context_resolve_direct_msaa(srcX0,srcY0,srcX1,srcY1,dstX0,dstY0,dstX1,dstY1,mask,filter);
-    if(!handled)
+    if(!handled) {
+        int ndy0=gd_clip_y(dstHeight,dstY0,0), ndy1=gd_clip_y(dstHeight,dstY1,0);
+        gd_context_invalidate_direct_blit(dstX0,ndy0,dstX1,ndy1,mask);
         glBlitFramebuffer(srcX0,gd_clip_y(srcHeight,srcY0,0),srcX1,gd_clip_y(srcHeight,srcY1,0),
-                          dstX0,gd_clip_y(dstHeight,dstY0,0),dstX1,gd_clip_y(dstHeight,dstY1,0),mask,filter);
+                          dstX0,ndy0,dstX1,ndy1,mask,filter);
+    }
     GLuint target=gd_default_framebuffer(GL_DRAW_FRAMEBUFFER);
     if(target&&(mask&GL_COLOR_BUFFER_BIT)&&currentRenderer->clientState.framebuffer[1]==target)
         currentRenderer->defaultBlitPending=true;

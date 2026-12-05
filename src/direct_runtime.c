@@ -731,12 +731,17 @@ int gd_context_bind(GDContext* c,GDTarget* draw,GDTarget* read) {
         GLint oldDraw=GL_COLOR_ATTACHMENT0,oldRead=GL_COLOR_ATTACHMENT0;
         if(preserveDraw)glGetIntegerv(GL_DRAW_BUFFER0,&oldDraw);
         if(preserveRead)glGetIntegerv(GL_READ_BUFFER,&oldRead);
+        bool rotatedDirect = c->draw && draw && c->draw->direct && draw->direct && c->draw != draw;
         if(draw)++draw->refs;if(read)++read->refs;
         target_unref(c->draw);target_unref(c->read);c->draw=draw;c->read=read;
         GLClientState* s=&c->renderer.clientState;
         if(s->framebuffer[1]==c->default_draw){glBindFramebuffer(GL_DRAW_FRAMEBUFFER,df);s->framebuffer[1]=df;s->framebuffer[0]=df;}
         if(s->framebuffer[2]==c->default_read){glBindFramebuffer(GL_READ_FRAMEBUFFER,rf);s->framebuffer[2]=rf;}
         c->default_draw=df;c->default_read=rf;c->renderer.displayBuffer=df;
+        if(rotatedDirect && df && s->framebuffer[1]==df) {
+            const GLenum colorAtt = GL_COLOR_ATTACHMENT0;
+            glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, 1, &colorAtt);
+        }
         if(preserveDraw){GLenum value=oldDraw==GL_NONE?GL_NONE:df?GL_COLOR_ATTACHMENT0:GL_BACK;glDrawBuffers(1,&value);}
         if(preserveRead)glReadBuffer(oldRead==GL_NONE?GL_NONE:rf?GL_COLOR_ATTACHMENT0:GL_BACK);
         update_clip(c);
@@ -1049,6 +1054,21 @@ bool gd_context_resolve_direct_msaa(int sx0,int sy0,int sx1,int sy1,
     }
     if(result&&!c->renderer.apiError)c->renderer.apiError=result;
     return true;
+}
+void gd_context_invalidate_direct_blit(int dx0,int dy0,int dx1,int dy1,unsigned mask) {
+    GDContext* c=gd_context_current();
+    if(!c||!c->draw||!c->default_draw)return;
+    if(c->renderer.clientState.framebuffer[1]!=c->default_draw)return;
+    if(c->renderer.clientState.framebuffer[2]==c->default_draw)return;
+    if(glIsEnabled(GL_SCISSOR_TEST))return;
+    if(MIN(dx0,dx1)>0||MAX(dx0,dx1)<(int)c->draw->width||
+       MIN(dy0,dy1)>0||MAX(dy0,dy1)<(int)c->draw->height)return;
+    GLenum attachments[3];
+    GLsizei count=0;
+    if(mask&GL_COLOR_BUFFER_BIT)attachments[count++]=GL_COLOR_ATTACHMENT0;
+    if(mask&GL_DEPTH_BUFFER_BIT)attachments[count++]=GL_DEPTH_ATTACHMENT;
+    if(mask&GL_STENCIL_BUFFER_BIT)attachments[count++]=GL_STENCIL_ATTACHMENT;
+    if(count)glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER,count,attachments);
 }
 
 /* Preserve logical color, depth and stencil when leaving direct rendering. */

@@ -224,7 +224,7 @@ typedef struct GLRenderer {
     int clipHeight; /* zero for ordinary lower-left draw targets */
     short displaySize[2];
     GLuint displayBuffer;
-    GLuint legacyFastVAO;
+    GLuint legacyFastVAO, legacyFastEBO;
     uint32_t legacyFastEnabled;
     GLuint bufferIds[VERTEX_ATTRIB_COUNT+1];
     bool conditionalActive, conditionalPass;

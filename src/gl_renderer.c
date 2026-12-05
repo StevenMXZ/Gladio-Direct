@@ -702,12 +702,18 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     unsigned numArrays=GENERIC_VERTEX_ARRAY_INDEX;
     if(s->program){
         GLRenderer_bindProgram(r,s->program->id);
-        ShaderConverter_updateBoundProgram();
+        if(!genericOnly || s->program->hasBuiltinAttributes || s->program->hasBuiltinUniforms)
+            ShaderConverter_updateBoundProgram();
         if(!genericOnly)
             memcpy(locations,s->program->location.attributes,GENERIC_VERTEX_ARRAY_INDEX*sizeof(GLint));
         uint32_t mask=genericOnly?s->program->genericInputMask:s->program->genericFastMask;
-        if(mask)numArrays=VERTEX_ATTRIB_COUNT;
-        for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++)
+        if(mask){
+            unsigned highBit = 32u - (unsigned)__builtin_clz(mask);
+            numArrays = GENERIC_VERTEX_ARRAY_INDEX + MIN(highBit, (unsigned)MAX_GENERIC_VERTEX_ATTRIBS);
+        }else if(genericOnly){
+            numArrays = startArray;
+        }
+        for(unsigned i=0;i<numArrays-GENERIC_VERTEX_ARRAY_INDEX;i++)
             locations[GENERIC_VERTEX_ARRAY_INDEX+i]=(mask&(1u<<i))?(GLint)i:-1;
     }else{
         uint8_t textures = 0;
@@ -1036,6 +1042,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     r->legacyFastEnabled = enabled;
     if (quads && r->batchSmallUploads && r->streamDisabled &&
         (client || first == 0) && bind_quad_indices(r, (unsigned)count)) {
+        r->legacyFastEBO = r->quadIndexBuffer;
         glDrawElements(GL_TRIANGLES, count / 4 * 6, GL_UNSIGNED_INT, (const void *)0);
     } else if (quads) {
         size_t bytes = (size_t)(count / 4) * 6 * sizeof(uint32_t);
@@ -1054,19 +1061,28 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             const uint32_t quad[] = {v, v + 1, v + 2, v + 3, v, v + 2};
             memcpy(output + q * 6, quad, sizeof(quad));
         }
-        size_t offset = GLRenderer_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, bytes, output).offset;
-        glDrawElements(GL_TRIANGLES, count / 4 * 6, GL_UNSIGNED_INT, (const void *)(uintptr_t)offset);
+        GDStreamUpload upload = GLRenderer_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, bytes, output);
+        r->legacyFastEBO = upload.buffer;
+        glDrawElements(GL_TRIANGLES, count / 4 * 6, GL_UNSIGNED_INT, (const void *)(uintptr_t)upload.offset);
     } else if (compact)
         glDrawArrays(mode, 0, count);
     else if (type) {
         if (ebo) {
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo->id);
+            if (r->legacyFastEBO != ebo->id) {
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo->id);
+                r->legacyFastEBO = ebo->id;
+            }
         } else if (combineIndices) {
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, vertexBuffer);
+            if (r->legacyFastEBO != vertexBuffer) {
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, vertexBuffer);
+                r->legacyFastEBO = vertexBuffer;
+            }
             indices = (const void *)(uintptr_t)combinedIndexOffset;
-        } else
-            indices = (const void *)(uintptr_t)GLRenderer_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, indexBytes,
-                                                                 indices).offset;
+        } else {
+            GDStreamUpload upload = GLRenderer_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, indexBytes, indices);
+            r->legacyFastEBO = upload.buffer;
+            indices = (const void *)(uintptr_t)upload.offset;
+        }
         if(ebo && client && begin)
             glDrawElementsInstancedBaseVertex(mode,count,type,indices,1,-(GLint)begin);
         else
