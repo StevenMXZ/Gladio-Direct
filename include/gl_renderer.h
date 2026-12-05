@@ -215,7 +215,7 @@ typedef struct GLRenderer {
     GLuint streamBuffers[MAX_GENERIC_VERTEX_ATTRIBS];
     uint8_t hostS3TC;
     GLuint bcUploadScratch;
-    bool hostAnisotropy,hostColorFloat,hostColorHalfFloat,hostBGRA,hostRenderSnorm,snormFallbackReported;
+    bool hostAnisotropy,hostColorFloat,hostColorHalfFloat,hostFloatLinear,hostBGRA,hostRenderSnorm,snormFallbackReported,floatFallbackReported;
     bool nativeBGRAUpload;
     GDHostExtensions host;
     char* extensions;

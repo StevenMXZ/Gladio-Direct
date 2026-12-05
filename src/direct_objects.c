@@ -203,6 +203,28 @@ GLenum gd_snorm_storage(GLenum format) {
     }
     return format;
 }
+/* GLES 3.2 without OES_texture_float_linear treats linearly filtered 32-bit
+ * float textures as incomplete (e.g. ANGLE on Xclipse 960). Half-float storage
+ * is guaranteed linear-filterable in core GLES 3.0+ and accepts GL_FLOAT
+ * uploads natively. */
+static GLenum gd_float_storage(GLenum format) {
+    if (currentRenderer->hostFloatLinear)
+        return format;
+    GLenum physical = format;
+    switch (format) {
+    case GL_RGBA32F: physical = GL_RGBA16F; break;
+    case GL_RGB32F:  physical = GL_RGB16F;  break;
+    case GL_RG32F:   physical = GL_RG16F;   break;
+    case GL_R32F:    physical = GL_R16F;    break;
+    default: return format;
+    }
+    if (!currentRenderer->floatFallbackReported) {
+        currentRenderer->floatFallbackReported = true;
+        println("GladioFormatFallback logical=0x%x physical=0x%x reason=missing-OES_texture_float_linear precision=demoted",
+                format, physical);
+    }
+    return physical;
+}
 static void unpack_dense(GLint saved[7], bool restore);
 
 /* GL_UNPACK_SWAP_BYTES reverses components or packed words, not whole texels. */
@@ -591,6 +613,7 @@ API(void, glTexImage2D,
     } else if (!prepare_upload(width, height, &internal, &format, &type, pixels, saved, &staging))
         return;
     convertTexImageFormat(native, &internal, &format, &type, NULL, 0);
+    internal = (GLint)gd_float_storage((GLenum)internal);
     glTexImage2D(native, level, internal, width, height, 0, format, type, staging ? staging : pixels);
     if (staging) {
         unpack_dense(saved, true);
@@ -689,6 +712,7 @@ API(void,glTexImage3D,(GLenum target,GLint level,GLint internal,GLsizei w,GLsize
         if(!convert_bgr(w,h,d,true,&format,&type,pixels,saved,&staging))return;
     } else if(!swap_unpack(w,h,d,true,format,type,pixels,saved,&staging))return;
     convertTexImageFormat(parseTexTarget(target),&internal,&format,&type,NULL,0);
+    internal = (GLint)gd_float_storage((GLenum)internal);
     glTexImage3D(parseTexTarget(target),level,internal,w,h,d,border,format,type,staging?staging:pixels);
     if(staging){unpack_dense(saved,true);free(staging);}
     gd_bc_forget(GLTexture_getBound(target),parseTexTarget(target),level);
@@ -927,14 +951,14 @@ API(void, glTexStorage2D, (GLenum target, GLsizei levels, GLenum internal, GLsiz
     bool bc = isCompressedFormat(internal);
     bool direct = bc && native_s3tc(internal);
     upload_ok();
-    glTexStorage2D(native, levels, bc && !direct ? GL_RGBA8 : gd_snorm_storage(internal), w, h);
+    GLenum storage = bc && !direct ? GL_RGBA8 : gd_float_storage(gd_snorm_storage(internal));
+    glTexStorage2D(native, levels, storage, w, h);
     if (!upload_ok())
         return;
     if (currentRenderer->profile.enabled && currentRenderer->texAllocDumps < 32) {
         currentRenderer->texAllocDumps++;
         println("GladioTexAlloc call=TexStorage2D texture=%u target=0x%x size=%dx%d levels=%d orig=0x%x native=0x%x",
-                GLTexture_getBindingId(target), native, w, h, levels, internal,
-                bc && !direct ? GL_RGBA8 : gd_snorm_storage(internal));
+                GLTexture_getBindingId(target), native, w, h, levels, internal, storage);
     }
     GLTexture* t = GLTexture_getBound(target);
     if (!t)
@@ -1163,8 +1187,9 @@ void gd_texture_storage_3d(GLenum target,GLsizei levels,GLenum format,GLsizei w,
     GLint immutable=0;glGetTexParameteriv(target,GL_TEXTURE_IMMUTABLE_FORMAT,&immutable);
     if(immutable){gd_api_error(GL_INVALID_OPERATION);return;}
     bool bc=format>=0x83f0&&format<=0x83f3,decoded=bc&&!native_s3tc(format);
-    glTexStorage3D(target,levels,decoded?GL_RGBA8:gd_snorm_storage(format),w,h,d);
-    profile_array_image("TexStorage3D",target,0,decoded?GL_RGBA8:gd_snorm_storage(format),w,h,d);
+    GLenum storage=decoded?GL_RGBA8:gd_float_storage(gd_snorm_storage(format));
+    glTexStorage3D(target,levels,storage,w,h,d);
+    profile_array_image("TexStorage3D",target,0,storage,w,h,d);
     if(!upload_ok())return;
     texture->width=w;texture->height=h;texture->originFormat=format;
     if(gd_snorm_storage(format)!=format)for(int i=0;i<levels;i++)gd_snorm_define(texture,target,i,true);

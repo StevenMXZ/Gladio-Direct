@@ -583,6 +583,8 @@ static void detect_host_capabilities(GLRenderer* renderer) {
             renderer->hostColorFloat = true;
         else if (strcmp(name, "GL_EXT_color_buffer_half_float") == 0)
             renderer->hostColorHalfFloat = true;
+        else if (strcmp(name, "GL_OES_texture_float_linear") == 0)
+            renderer->hostFloatLinear = true;
         else if (strcmp(name, "GL_EXT_clip_control") == 0)
             host->clipControl = (void (*)(GLenum,GLenum))resolve_gles("glClipControlEXT", NULL);
         else if (strcmp(name, "GL_EXT_provoking_vertex") == 0)
@@ -604,6 +606,7 @@ static void detect_host_capabilities(GLRenderer* renderer) {
 #ifdef GLADIO_HOST_X11_TEST
     /* Fault injection is compiled only into the host test build. */
     if (getenv("GLADIO_TEST_NO_RENDER_SNORM")) renderer->hostRenderSnorm = false;
+    if (getenv("GLADIO_TEST_NO_FLOAT_LINEAR")) renderer->hostFloatLinear = false;
 #endif
     if(!renderer->hostRenderSnorm)probe_snorm_view(textureView);
     if (disjointTimerQuery) {
