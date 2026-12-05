@@ -109,6 +109,34 @@ int main(int argc, char** argv) {
     format(GL_RENDERBUFFER, GL_RGBA8, GL_SAMPLES, 1, &value);
     assert(value > 0);
 
+    assert(has_extension(list, "GL_ARB_texture_storage"));
+    {
+        void (*tex_storage_1d)(GLenum, GLsizei, GLenum, GLsizei) = dlsym(library, "glTexStorage1D");
+        LOAD(PFNGLTEXSTORAGE2DPROC, tex_storage_2d, "glTexStorage2D");
+        LOAD(PFNGLGENTEXTURESPROC, gen_textures, "glGenTextures");
+        LOAD(PFNGLBINDTEXTUREPROC, bind_texture, "glBindTexture");
+        LOAD(PFNGLTEXSUBIMAGE2DPROC, tex_sub_image_2d, "glTexSubImage2D");
+        LOAD(PFNGLDELETETEXTURESPROC, delete_textures, "glDeleteTextures");
+        assert(tex_storage_1d);
+        GLuint storage_tex[2] = {0};
+        gen_textures(2, storage_tex);
+        bind_texture(0x0DE0 /* GL_TEXTURE_1D */, storage_tex[0]);
+        tex_storage_1d(0x0DE0, 2, GL_RGBA8, 4);
+        assert(error() == GL_NO_ERROR);
+        bind_texture(GL_TEXTURE_CUBE_MAP, storage_tex[1]);
+        tex_storage_2d(GL_TEXTURE_CUBE_MAP, 3, GL_RGBA32F, 4, 4);
+        assert(error() == GL_NO_ERROR);
+        float cube_data[4 * 4 * 4] = {0};
+        for (int face = 0; face < 6; face++) {
+            for (int mip = 0; mip < 3; mip++) {
+                int s = 4 >> mip;
+                tex_sub_image_2d(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, mip, 0, 0, s, s, GL_RGBA, GL_FLOAT, cube_data);
+                assert(error() == GL_NO_ERROR);
+            }
+        }
+        delete_textures(2, storage_tex);
+    }
+
     assert(has_extension(list, "GL_ARB_draw_buffers_blend"));
     LOAD(PFNGLBLENDFUNCIPROC, blend_func, "glBlendFunciARB");
     LOAD(PFNGLBLENDEQUATIONSEPARATEIPROC, blend_equation, "glBlendEquationSeparateiARB");

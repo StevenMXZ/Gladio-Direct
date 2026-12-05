@@ -596,13 +596,6 @@ API(void, glTexImage2D,
         unpack_dense(saved, true);
         free(staging);
     }
-    if (currentRenderer->profile.enabled && native >= GL_TEXTURE_CUBE_MAP_POSITIVE_X &&
-        native <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z && currentRenderer->cubeTraceDumps < 64) {
-        currentRenderer->cubeTraceDumps++;
-        println("GladioCubeTrace call=TexImage2D texture=%u target=0x%x level=%d size=%dx%d orig=0x%x native=0x%x format=0x%x type=0x%x data=%d",
-                GLTexture_getBindingId(target), native, level, width, height, original, internal, format, type,
-                (pixels != NULL || GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER) != NULL) ? 1 : 0);
-    }
     if (currentRenderer->profile.enabled && currentRenderer->texAllocDumps < 32 && level == 0) {
         currentRenderer->texAllocDumps++;
         println("GladioTexAlloc call=TexImage2D texture=%u target=0x%x size=%dx%d orig=0x%x native=0x%x format=0x%x type=0x%x data=%d",
@@ -650,14 +643,7 @@ API(void, glTexSubImage2D,
         if(!snorm_upload(w,h,1,false,&format,&type,data,saved,&staging))return;
     } else if (!prepare_upload(w,h,NULL,&format,&type,data,saved,&staging))
         return;
-    GLenum native = parseTexTarget(target);
-    glTexSubImage2D(native, level, x, y, w, h, subimage_format(format), type, staging ? staging : data);
-    if (currentRenderer->profile.enabled && native >= GL_TEXTURE_CUBE_MAP_POSITIVE_X &&
-        native <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z && currentRenderer->cubeTraceDumps < 64) {
-        currentRenderer->cubeTraceDumps++;
-        println("GladioCubeTrace call=TexSubImage2D texture=%u target=0x%x level=%d rect=%d,%d,%dx%d format=0x%x type=0x%x",
-                GLTexture_getBindingId(target), native, level, x, y, w, h, format, type);
-    }
+    glTexSubImage2D(parseTexTarget(target), level, x, y, w, h, subimage_format(format), type, staging ? staging : data);
     gd_profile_end(&currentRenderer->profile,GD_UPLOAD,profile,payload);
     if (staging) {
         unpack_dense(saved, true);
@@ -971,6 +957,15 @@ API(void, glTexStorage2D, (GLenum target, GLsizei levels, GLenum internal, GLsiz
                 gd_bc_define(t, native, i, internal, MAX(1, w >> i), MAX(1, h >> i), direct);
         }
 }
+API(void, glTexStorage1D, (GLenum target, GLsizei levels, GLenum internal, GLsizei w)) {
+    if (!gd_api_state_change())
+        return;
+    if (target != GL_TEXTURE_1D) {
+        gd_api_error(GL_INVALID_ENUM);
+        return;
+    }
+    api_glTexStorage2D(target, levels, internal, w, 1);
+}
 API(void,glGenFramebuffers,(GLsizei n,GLuint* ids)){if(gd_api_state_change())glGenFramebuffers(n,ids);}
 API(void,glBindFramebuffer,(GLenum target,GLuint id)){
     if(!gd_api_state_change())return;if(target!=GL_FRAMEBUFFER&&target!=GL_READ_FRAMEBUFFER&&target!=GL_DRAW_FRAMEBUFFER){gd_api_error(GL_INVALID_ENUM);return;}
@@ -1004,22 +999,13 @@ API(void,glFramebufferTexture,(GLenum target,GLenum attachment,GLuint id,GLint l
 API(void,glFramebufferTexture2D,(GLenum target,GLenum attachment,GLenum textarget,GLuint id,GLint level)){
     if(!gd_api_state_change())return;
     gd_invalidate_resolve_metadata();GLTexture* t=id?GLTexture_get(id):NULL;
-    GLenum native=parseTexTarget(textarget);
-    if(currentRenderer->profile.enabled && t && t->type==GL_TEXTURE_CUBE_MAP && currentRenderer->cubeTraceDumps < 64) {
-        currentRenderer->cubeTraceDumps++;
-        println("GladioCubeTrace call=FboTex2D texture=%u target=0x%x textarget=0x%x level=%d", id, target, native, level);
-    }
-    glFramebufferTexture2D(target,attachment,native,t?t->id:0,level);
+    glFramebufferTexture2D(target,attachment,parseTexTarget(textarget),t?t->id:0,level);
 }
 API(void,glFramebufferTextureLayer,(GLenum target,GLenum attachment,GLuint id,GLint level,GLint layer)){
     if(!gd_api_state_change())return;
     gd_invalidate_resolve_metadata();GLTexture* t=id?GLTexture_get(id):NULL;
     if(t&&t->type==GL_TEXTURE_CUBE_MAP) {
         if(layer<0||layer>=6){gd_api_error(GL_INVALID_VALUE);return;}
-        if(currentRenderer->profile.enabled && currentRenderer->cubeTraceDumps < 64) {
-            currentRenderer->cubeTraceDumps++;
-            println("GladioCubeTrace call=FboTexLayer texture=%u target=0x%x level=%d layer=%d", id, target, level, layer);
-        }
         glFramebufferTexture2D(target,attachment,GL_TEXTURE_CUBE_MAP_POSITIVE_X+layer,t->id,level);
     } else glFramebufferTextureLayer(target,attachment,t?t->id:0,level,layer);
 }

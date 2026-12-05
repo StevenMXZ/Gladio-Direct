@@ -71,6 +71,7 @@ static const char* extensions[] = {"GL_ARB_multitexture",
                                    "GL_KHR_debug",
                                    "GL_ARB_occlusion_query",
                                    "GL_ARB_occlusion_query2",
+                                   "GL_ARB_texture_storage",
                                    "GL_ARB_ES2_compatibility"};
 typedef struct {
     const char* name;
