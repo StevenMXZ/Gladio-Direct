@@ -3228,8 +3228,11 @@ done:
     /* Do not leave a failed compatibility link replacing the original
        driver's status or log. Attached desktop shader objects stay intact. */
     if(attached&&!linked)glLinkProgram(program->id);
-    if(linked&&currentRenderer->profile.enabled)
-        println("GladioCompatibility program=%u flattened_atlas_varyings=1",program->id);
+    if(linked){
+        while(glGetError()!=GL_NO_ERROR){}
+        if(currentRenderer->profile.enabled)
+            println("GladioCompatibility program=%u flattened_atlas_varyings=1",program->id);
+    }
     return linked;
 }
 

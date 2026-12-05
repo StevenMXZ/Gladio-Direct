@@ -596,6 +596,12 @@ API(void, glTexImage2D,
         unpack_dense(saved, true);
         free(staging);
     }
+    if (currentRenderer->profile.enabled && currentRenderer->texAllocDumps < 32 && level == 0) {
+        currentRenderer->texAllocDumps++;
+        println("GladioTexAlloc call=TexImage2D texture=%u target=0x%x size=%dx%d orig=0x%x native=0x%x format=0x%x type=0x%x data=%d",
+                GLTexture_getBindingId(target), native, width, height, original, internal, format, type,
+                (pixels != NULL || GLBuffer_getBound(GL_PIXEL_UNPACK_BUFFER) != NULL) ? 1 : 0);
+    }
     gd_bc_forget(GLTexture_getBound(target), native, level);
     gd_snorm_define(GLTexture_getBound(target),native,level,promoted);
     texture_size(target, level, original, width, height);
@@ -924,6 +930,12 @@ API(void, glTexStorage2D, (GLenum target, GLsizei levels, GLenum internal, GLsiz
     glTexStorage2D(native, levels, bc && !direct ? GL_RGBA8 : gd_snorm_storage(internal), w, h);
     if (!upload_ok())
         return;
+    if (currentRenderer->profile.enabled && currentRenderer->texAllocDumps < 32) {
+        currentRenderer->texAllocDumps++;
+        println("GladioTexAlloc call=TexStorage2D texture=%u target=0x%x size=%dx%d levels=%d orig=0x%x native=0x%x",
+                GLTexture_getBindingId(target), native, w, h, levels, internal,
+                bc && !direct ? GL_RGBA8 : gd_snorm_storage(internal));
+    }
     GLTexture* t = GLTexture_getBound(target);
     if (!t)
         return;

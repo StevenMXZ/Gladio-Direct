@@ -17,7 +17,19 @@ add_library(gladio_core OBJECT
     src/shader_preprocess.c src/shader_material.c src/core.c src/gles_dispatch.c src/call_watch.c)
 set_target_properties(gladio_core PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 target_compile_features(gladio_core PUBLIC c_std_11)
-target_compile_definitions(gladio_core PRIVATE _GNU_SOURCE UCPP_CONFIG)
+set(GLADIO_GIT_REV "unknown")
+find_package(Git QUIET)
+if(Git_FOUND)
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        OUTPUT_VARIABLE _gladio_git_rev
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+    if(_gladio_git_rev)
+        set(GLADIO_GIT_REV "${_gladio_git_rev}")
+    endif()
+endif()
+target_compile_definitions(gladio_core PRIVATE _GNU_SOURCE UCPP_CONFIG GLADIO_GIT_REV="${GLADIO_GIT_REV}")
 target_include_directories(gladio_core PUBLIC include ${GD_GLES_INCLUDE} ${GD_EGL_INCLUDE} ${GD_KHR_INCLUDE})
 target_link_libraries(gladio_core PUBLIC Threads::Threads m)
 target_link_libraries(gladio_core INTERFACE $<TARGET_OBJECTS:gladio_preprocessor>)

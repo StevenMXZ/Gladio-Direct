@@ -236,7 +236,7 @@ typedef struct GLRenderer {
     GLint textureUnitCount, fragmentTextureUnits;
     bool startupPresented;
     unsigned incompleteDiagnostics;
-    unsigned driverErrorMessages, apiErrorMessages, errorOriginMessages,shaderFailureDumps,linkFailureDumps,atlasBufferDumps,atlasProgramDumps,atlasImageDumps;
+    unsigned driverErrorMessages, apiErrorMessages, errorOriginMessages,shaderFailureDumps,linkFailureDumps,atlasBufferDumps,atlasProgramDumps,atlasImageDumps,drawProgramDumps,texAllocDumps;
     uint32_t driverErrorHashes[16];
     size_t streamCapacity[VERTEX_ATTRIB_COUNT+1], streamOffset[VERTEX_ATTRIB_COUNT+1];
     bool streamDisabled, batchSmallUploads, programApplied;

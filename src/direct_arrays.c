@@ -482,18 +482,92 @@ static void draw_first_vertex(GLenum mode,int first,int count,GLenum type,const 
     GLBuffer_bind(GL_ELEMENT_ARRAY_BUFFER,saved);
     free(output);
 }
-/* Bounded, opt-in metadata capture for atlas rendering. No pixel or buffer
-   readback and no changes to application texture bindings or sampler state. */
+static bool sampler_uniform_target(GLenum type,GLenum* target,GLenum* binding,GLenum* levelTarget) {
+    switch(type){
+    case GL_SAMPLER_2D:case GL_INT_SAMPLER_2D:case GL_UNSIGNED_INT_SAMPLER_2D:case GL_SAMPLER_2D_SHADOW:
+        *target=GL_TEXTURE_2D;*binding=GL_TEXTURE_BINDING_2D;*levelTarget=GL_TEXTURE_2D;return true;
+    case GL_SAMPLER_2D_ARRAY:case GL_INT_SAMPLER_2D_ARRAY:case GL_UNSIGNED_INT_SAMPLER_2D_ARRAY:case GL_SAMPLER_2D_ARRAY_SHADOW:
+        *target=GL_TEXTURE_2D_ARRAY;*binding=GL_TEXTURE_BINDING_2D_ARRAY;*levelTarget=GL_TEXTURE_2D_ARRAY;return true;
+    case GL_SAMPLER_3D:case GL_INT_SAMPLER_3D:case GL_UNSIGNED_INT_SAMPLER_3D:
+        *target=GL_TEXTURE_3D;*binding=GL_TEXTURE_BINDING_3D;*levelTarget=GL_TEXTURE_3D;return true;
+    case GL_SAMPLER_CUBE:case GL_INT_SAMPLER_CUBE:case GL_UNSIGNED_INT_SAMPLER_CUBE:case GL_SAMPLER_CUBE_SHADOW:
+        *target=GL_TEXTURE_CUBE_MAP;*binding=GL_TEXTURE_BINDING_CUBE_MAP;*levelTarget=GL_TEXTURE_CUBE_MAP_POSITIVE_X;return true;
+    case GL_SAMPLER_BUFFER:case GL_INT_SAMPLER_BUFFER:case GL_UNSIGNED_INT_SAMPLER_BUFFER:
+        *target=GL_TEXTURE_BUFFER;*binding=GL_TEXTURE_BINDING_BUFFER;*levelTarget=GL_TEXTURE_BUFFER;return true;
+    default:return false;
+    }
+}
+/* Bounded, opt-in metadata capture for live drawn programs and atlas bindings.
+   No pixel or buffer readback and no changes to application texture bindings. */
 static void profile_atlas_bindings(GLRenderer* r) {
     ShaderProgram* p=r->clientState.program;
     if(!r->profile.enabled || !p || p->profileAtlasExamined)return;
     p->profileAtlasExamined=true;
-    if(r->atlasProgramDumps>=16)return;
+    GLint active;glGetIntegerv(GL_ACTIVE_TEXTURE,&active);
+    if(r->drawProgramDumps<24){
+        r->drawProgramDumps++;
+        GLint nativeProgram=0,uniformCount=0;
+        glGetIntegerv(GL_CURRENT_PROGRAM,&nativeProgram);
+        glGetProgramiv(p->id,GL_ACTIVE_UNIFORMS,&uniformCount);
+        println("GladioDrawProgram program=%u native_program=%d fbo=%u active_uniforms=%d recovered=%d direct_unsafe=%d",
+                p->id,nativeProgram,r->clientState.framebuffer[1],uniformCount,p->atlasRecovered?1:0,p->directUnsafe?1:0);
+        for(GLint j=0;j<uniformCount&&j<64;j++){
+            char name[128];GLsizei len=0;GLint size=0;GLenum type=0;
+            glGetActiveUniform(p->id,j,sizeof(name),&len,&size,&type,name);
+            GLenum target=0,binding=0,levelTarget=0;
+            if(len<=0||!sampler_uniform_target(type,&target,&binding,&levelTarget))continue;
+            GLint loc=glGetUniformLocation(p->id,name),unit=-1;
+            if(loc>=0)glGetUniformiv(p->id,loc,&unit);
+            if(unit<0||unit>=MAX_TEXTURE_BINDINGS){
+                println("GladioDrawSampler program=%u name=%s type=0x%x unit=%d outside=1",p->id,name,type,unit);
+                continue;
+            }
+            glActiveTexture(GL_TEXTURE0+unit);
+            GLint tex=0;glGetIntegerv(binding,&tex);
+            GLTexture* logical=r->clientState.texture[unit][indexOfGLTarget(target)];
+            if(!tex){
+                println("GladioDrawSampler program=%u name=%s type=0x%x unit=%d logical=%u native=0",
+                        p->id,name,type,unit,logical?logical->name:0);
+                continue;
+            }
+            if(target==GL_TEXTURE_BUFFER){
+                GLint buf=0,bytes=0,fmt=0,texels=0;
+                glGetTexLevelParameteriv(GL_TEXTURE_BUFFER,0,GL_TEXTURE_BUFFER_DATA_STORE_BINDING,&buf);
+                glGetTexLevelParameteriv(GL_TEXTURE_BUFFER,0,GL_TEXTURE_BUFFER_SIZE,&bytes);
+                glGetTexLevelParameteriv(GL_TEXTURE_BUFFER,0,GL_TEXTURE_INTERNAL_FORMAT,&fmt);
+                glGetTexLevelParameteriv(GL_TEXTURE_BUFFER,0,GL_TEXTURE_WIDTH,&texels);
+                println("GladioDrawSampler program=%u name=%s type=0x%x unit=%d logical=%u native=%d buf=%d bytes=%d format=0x%x texels=%d",
+                        p->id,name,type,unit,logical?logical->name:0,tex,buf,bytes,fmt,texels);
+                continue;
+            }
+            GLint base=0,max=0,min=0,mag=0,w=0,h=0,d=1,fmt=0,sampler=0,sw[4]={0};
+            glGetTexParameteriv(target,GL_TEXTURE_BASE_LEVEL,&base);
+            glGetTexParameteriv(target,GL_TEXTURE_MAX_LEVEL,&max);
+            glGetTexParameteriv(target,GL_TEXTURE_MIN_FILTER,&min);
+            glGetTexParameteriv(target,GL_TEXTURE_MAG_FILTER,&mag);
+            glGetTexParameteriv(target,GL_TEXTURE_SWIZZLE_R,&sw[0]);
+            glGetTexParameteriv(target,GL_TEXTURE_SWIZZLE_G,&sw[1]);
+            glGetTexParameteriv(target,GL_TEXTURE_SWIZZLE_B,&sw[2]);
+            glGetTexParameteriv(target,GL_TEXTURE_SWIZZLE_A,&sw[3]);
+            glGetIntegerv(GL_SAMPLER_BINDING,&sampler);
+            if(sampler){
+                glGetSamplerParameteriv(sampler,GL_TEXTURE_MIN_FILTER,&min);
+                glGetSamplerParameteriv(sampler,GL_TEXTURE_MAG_FILTER,&mag);
+            }
+            glGetTexLevelParameteriv(levelTarget,base,GL_TEXTURE_WIDTH,&w);
+            glGetTexLevelParameteriv(levelTarget,base,GL_TEXTURE_HEIGHT,&h);
+            glGetTexLevelParameteriv(levelTarget,base,GL_TEXTURE_INTERNAL_FORMAT,&fmt);
+            if(target==GL_TEXTURE_2D_ARRAY||target==GL_TEXTURE_3D)
+                glGetTexLevelParameteriv(levelTarget,base,GL_TEXTURE_DEPTH,&d);
+            println("GladioDrawSampler program=%u name=%s type=0x%x unit=%d logical=%u native=%d size=%dx%dx%d format=0x%x min=0x%x mag=0x%x base=%d max=%d swizzle=0x%x,0x%x,0x%x,0x%x sampler=%d",
+                    p->id,name,type,unit,logical?logical->name:0,tex,w,h,d,fmt,min,mag,base,max,sw[0],sw[1],sw[2],sw[3],sampler);
+        }
+    }
+    if(r->atlasProgramDumps>=16){glActiveTexture(active);return;}
     bool captured=false;
     const char* names[]={"gradient_atlas","bitmap_atlas","bitmap_atlas_info"};
     const GLenum targets[]={GL_TEXTURE_2D,GL_TEXTURE_2D_ARRAY,GL_TEXTURE_BUFFER};
     const GLenum bindings[]={GL_TEXTURE_BINDING_2D,GL_TEXTURE_BINDING_2D_ARRAY,GL_TEXTURE_BINDING_BUFFER};
-    GLint active;glGetIntegerv(GL_ACTIVE_TEXTURE,&active);
     for(unsigned i=0;i<3;i++) {
         GLint location=glGetUniformLocation(p->id,names[i]),unit=0;
         if(location<0)continue;
