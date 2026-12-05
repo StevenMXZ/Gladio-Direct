@@ -3227,7 +3227,6 @@ done:
     program->atlasRecovered=linked;
     /* Do not leave a failed compatibility link replacing the original
        driver's status or log. Attached desktop shader objects stay intact. */
-    if(attached&&!linked)glLinkProgram(program->id);
     if(linked){
         while(glGetError()!=GL_NO_ERROR){}
         if(currentRenderer->profile.enabled)
@@ -3238,24 +3237,18 @@ done:
 
 static void linkShaderProgram(ShaderProgram* program) {
     uint64_t profile=gd_profile_start(&currentRenderer->profile);
-    glLinkProgram(program->id);
-    gd_profile_end(&currentRenderer->profile,GD_LINK,profile,0);
-    GLint linked;glGetProgramiv(program->id,GL_LINK_STATUS,&linked);
-    bool retry=false;
-    if(!linked){
-        char log[2048]={0};glGetProgramInfoLog(program->id,sizeof(log),NULL,log);
-        retry=strstr(log,"input v not declared in output from previous stage")!=NULL;
-    }
+    GLint linked=0;
+    bool recovered=retry_atlas_varyings(program);
 #ifdef GLADIO_HOST_X11_TEST
-    bool forceAtlas=getenv("GLADIO_TEST_ATLAS_VARYINGS")!=NULL;
-    retry|=forceAtlas;
+    if(getenv("GLADIO_TEST_ATLAS_VARYINGS")&&!recovered)abort();
 #endif
-    if(retry){
-        bool recovered=retry_atlas_varyings(program);
-#ifdef GLADIO_HOST_X11_TEST
-        if(forceAtlas&&!recovered)abort();
-#endif
-        if(recovered)linked=1;
+    if(recovered){
+        linked=1;
+        gd_profile_end(&currentRenderer->profile,GD_LINK,profile,0);
+    }else{
+        glLinkProgram(program->id);
+        gd_profile_end(&currentRenderer->profile,GD_LINK,profile,0);
+        glGetProgramiv(program->id,GL_LINK_STATUS,&linked);
     }
     if(!linked) {
         char log[2048]={0};glGetProgramInfoLog(program->id,sizeof(log),NULL,log);
