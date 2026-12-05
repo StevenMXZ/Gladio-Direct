@@ -3324,6 +3324,15 @@ static void linkShaderProgram(ShaderProgram* program) {
         if(shader->type!=GL_VERTEX_SHADER&&shader->type!=GL_FRAGMENT_SHADER)program->directUnsafe=true;
         for(unsigned j=0;j<ARRAY_SIZE(names);j++)
             if(strstr(source,names[j])||strstr(original,names[j]))program->directUnsafe=true;
+        if(currentRenderer->profile.enabled && shader->type==GL_FRAGMENT_SHADER &&
+           currentRenderer->sunShaderDumps < 4 &&
+           (strstr(source,"uCubeMap") || strstr(source,"uSun") || strstr(source,"raycastShadowVolumeSparse"))) {
+            currentRenderer->sunShaderDumps++;
+            size_t slen = strlen(source);
+            size_t cap = slen > 8192 ? 8192 : slen;
+            println("GladioSunShader program=%u stage=fs bytes=%zu\n%.*s\nGladioSunShaderEnd program=%u",
+                    program->id, slen, (int)cap, source, program->id);
+        }
     }
     memset(&program->location,0xff,sizeof(program->location));
 

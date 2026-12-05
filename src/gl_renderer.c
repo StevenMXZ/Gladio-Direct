@@ -811,6 +811,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     }
     if (extent > INT_MAX || indexBytes > INT_MAX)
         return reject_legacy(r, GD_BOUNDS);
+    GLBuffer *boundBufs[VERTEX_ATTRIB_COUNT] = {0};
     for (unsigned i = startArray; i < numArrays; i++) {
         GLVertexAttrib *a = &arrays[i];
         if (!a->state || locations[i] < 0)
@@ -825,6 +826,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             uint64_t start = (uintptr_t)a->pointer + offset;
             if (!b || start > (uint64_t)b->size || bytes > (uint64_t)b->size - start)
                 return reject_legacy(r, GD_BOUNDS);
+            boundBufs[i] = b;
         }
     }
     // Sparse legacy indices can span a very large client allocation. Gather
@@ -971,7 +973,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             GLVertexAttrib desired = *a;
             desired.boundArrayBuffer = buffer;
             desired.pointer = (void *)ptr;
-            GLBuffer *object = a->boundArrayBuffer ? SparseArray_get(s->buffers, a->boundArrayBuffer) : NULL;
+            GLBuffer *object = boundBufs[i];
             uint64_t generation = object ? object->generation : 0;
             GLVertexAttrib *old = &r->fastAttributes[loc];
             if (r->fastGenerations[loc] != generation || old->boundArrayBuffer != buffer ||
