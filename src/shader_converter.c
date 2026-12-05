@@ -3319,6 +3319,33 @@ static void linkShaderProgram(ShaderProgram* program) {
                             program->id,name,type,size,glGetUniformLocation(program->id,name));
             }
         }
+        bool dumpProgram=false;
+        if(currentRenderer->shaderFailureDumps<4){
+            GLint metaLoc=glGetUniformLocation(program->id,"bitmap_atlas_info");
+            GLint bmpLoc=glGetUniformLocation(program->id,"bitmap_atlas");
+            GLint fbLoc=glGetUniformLocation(program->id,"framebuf");
+            GLint dustLoc=glGetUniformLocation(program->id,"dust");
+            if((metaLoc>=0&&bmpLoc<0)||(fbLoc>=0&&dustLoc>=0))dumpProgram=true;
+        }
+        if(dumpProgram){
+            currentRenderer->shaderFailureDumps++;
+            for(int i=0;i<program->attachedShaders.size;i++){
+                ShaderObject* shader=program->attachedShaders.elements[i];
+                const char* sources[]={shader->source,shader->nativeSource};
+                const char* kinds[]={"desktop","translated"};
+                for(unsigned k=0;k<2;k++){
+                    const char* line=sources[k]?sources[k]:"";
+                    for(unsigned number=1;*line&&number<=160;number++){
+                        const char* end=strchr(line,'\n');
+                        size_t length=end?(size_t)(end-line):strlen(line);
+                        println("GladioProgramSource program=%u shader=%u stage=0x%x kind=%s line=%u: %.*s",
+                                program->id,shader->id,shader->type,kinds[k],number,(int)MIN(length,512),line);
+                        if(!end)break;
+                        line=end+1;
+                    }
+                }
+            }
+        }
     }
     /* Coordinate-dependent fragment inputs and derivatives need additional
        shader translation. Keep the conventional path for these programs. */
