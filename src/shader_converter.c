@@ -3312,25 +3312,6 @@ static void linkShaderProgram(ShaderProgram* program) {
                             program->id,name,type,size,glGetUniformLocation(program->id,name));
             }
         }
-        if(currentRenderer->shaderFailureDumps<2 &&
-           glGetUniformLocation(program->id,"bitmap_atlas_info")>=0 &&
-           glGetUniformLocation(program->id,"bitmap_atlas")<0){
-            currentRenderer->shaderFailureDumps++;
-            for(int i=0;i<program->attachedShaders.size;i++){
-                ShaderObject* shader=program->attachedShaders.elements[i];
-                if(shader->type!=GL_FRAGMENT_SHADER||!shader->nativeSource)continue;
-                const char* line=shader->nativeSource;
-                for(unsigned number=1;*line&&number<=140;number++){
-                    const char* end=strchr(line,'\n');
-                    size_t length=end?(size_t)(end-line):strlen(line);
-                    if(number>=85)
-                        println("GladioProgramSource program=%u line=%u: %.*s",
-                                program->id,number,(int)MIN(length,512),line);
-                    if(!end)break;
-                    line=end+1;
-                }
-            }
-        }
     }
     /* Coordinate-dependent fragment inputs and derivatives need additional
        shader translation. Keep the conventional path for these programs. */

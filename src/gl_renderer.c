@@ -697,22 +697,8 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     GLVertexAttrib *arrays = s->vao->attribs;
     if (!genericOnly && !arrays[POSITION_ARRAY_INDEX].state)
         return reject_legacy(r, GD_LAYOUT);
-    uint8_t textures = 0;
-    for (unsigned i = 0; i < MAX_TEXTURES; i++)
-        if (r->state.enabledTextures[i])
-            textures = i + 1;
-    MaterialOptions options = {r->state.lighting,
-                               r->state.alphaTest.enabled,
-                               r->state.fog.enabled,
-                               false,
-                               true,
-                               textures,
-                               NULL,
-                               NULL,
-                               r->state.colorSum,
-                               r->state.fogCoordSource == GL_FOG_COORDINATE};
     GLint locations[VERTEX_ATTRIB_COUNT];
-    for(unsigned i=0;i<VERTEX_ATTRIB_COUNT;i++)locations[i]=-1;
+    unsigned startArray=genericOnly?GENERIC_VERTEX_ARRAY_INDEX:0;
     unsigned numArrays=GENERIC_VERTEX_ARRAY_INDEX;
     if(s->program){
         GLRenderer_bindProgram(r,s->program->id);
@@ -722,16 +708,30 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         uint32_t mask=genericOnly?s->program->genericInputMask:s->program->genericFastMask;
         if(mask)numArrays=VERTEX_ATTRIB_COUNT;
         for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++)
-            if(mask&(1u<<i))locations[GENERIC_VERTEX_ARRAY_INDEX+i]=(GLint)i;
+            locations[GENERIC_VERTEX_ARRAY_INDEX+i]=(mask&(1u<<i))?(GLint)i:-1;
     }else{
+        uint8_t textures = 0;
+        for (unsigned i = 0; i < MAX_TEXTURES; i++)
+            if (r->state.enabledTextures[i])
+                textures = i + 1;
+        MaterialOptions options = {r->state.lighting,
+                                   r->state.alphaTest.enabled,
+                                   r->state.fog.enabled,
+                                   false,
+                                   true,
+                                   textures,
+                                   NULL,
+                                   NULL,
+                                   r->state.colorSum,
+                                   r->state.fogCoordSource == GL_FOG_COORDINATE};
         ShaderMaterial* material=setCurrentMaterial(r,&options);
         if(!material)return reject_legacy(r,GD_MATERIAL);
         memcpy(locations,material->location.attributes,GENERIC_VERTEX_ARRAY_INDEX*sizeof(GLint));
     }
     bool client = false, hasVBO = false;
-    for (unsigned i = 0; i < numArrays; i++) {
+    for (unsigned i = startArray; i < numArrays; i++) {
         GLVertexAttrib *a = &arrays[i];
-        if (i >= TEXCOORD_ARRAY_INDEX && i < GENERIC_VERTEX_ARRAY_INDEX) {
+        if (!genericOnly && i >= TEXCOORD_ARRAY_INDEX && i < GENERIC_VERTEX_ARRAY_INDEX) {
             GLTexture *t = s->texture[i - TEXCOORD_ARRAY_INDEX][indexOfGLTarget(GL_TEXTURE_2D)];
             if (r->state.enabledTextures[i - TEXCOORD_ARRAY_INDEX] && a->state && t && t->normalizeCoords)
                 return reject_legacy(r, GD_LAYOUT);
@@ -811,7 +811,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     }
     if (extent > INT_MAX || indexBytes > INT_MAX)
         return reject_legacy(r, GD_BOUNDS);
-    for (unsigned i = 0; i < numArrays; i++) {
+    for (unsigned i = startArray; i < numArrays; i++) {
         GLVertexAttrib *a = &arrays[i];
         if (!a->state || locations[i] < 0)
             continue;
@@ -866,7 +866,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     unsigned groupCount = 0;
     size_t total = 0;
     uint32_t grouped = 0;
-    for (unsigned i = 0; i < numArrays; i++) {
+    if (client) for (unsigned i = startArray; i < numArrays; i++) {
         GLVertexAttrib *a = &arrays[i];
         if (!a->state || a->boundArrayBuffer || (grouped & (1u << i)) || locations[i] < 0)
             continue;
@@ -958,7 +958,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     /* Every upload route above leaves this stream bound. Avoid rebinding it
        immediately for the first attribute; VBO groups still select their own. */
     GLuint arrayBinding = total ? vertexBuffer : UINT32_MAX;
-    for (unsigned i = 0; i < numArrays; i++) {
+    for (unsigned i = startArray; i < numArrays; i++) {
         GLint loc = locations[i];
         if (loc < 0 || loc >= 32)
             continue;
@@ -1071,7 +1071,10 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             glDrawElements(mode, count, type, indices);
     } else
         glDrawArrays(mode, client ? 0 : first, count);
-    restore_legacy_bindings(r);
+    if (arrayBinding != UINT32_MAX)
+        restore_legacy_bindings(r);
+    else
+        glBindVertexArray(r->clientState.vao->name);
     return true;
 }
 

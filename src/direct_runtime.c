@@ -1019,8 +1019,10 @@ bool gd_context_resolve_direct_msaa(int sx0,int sy0,int sx1,int sy1,
         else c->resolveWidth=c->resolveHeight=c->resolveFormat=0;
         glBindRenderbuffer(GL_RENDERBUFFER,oldRb);
     }
+    const GLenum colorAttachment=GL_COLOR_ATTACHMENT0;
     if(!result){
         if(scissor)glDisable(GL_SCISSOR_TEST);
+        glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER,1,&colorAttachment);
         glBlitFramebuffer(x0,y0,x1,y1,x0,y0,x1,y1,GL_COLOR_BUFFER_BIT,GL_NEAREST);
         result=glGetError();
         if(scissor)glEnable(GL_SCISSOR_TEST);
@@ -1030,6 +1032,7 @@ bool gd_context_resolve_direct_msaa(int sx0,int sy0,int sx1,int sy1,
         glBindFramebuffer(GL_READ_FRAMEBUFFER,c->resolveFbo);
         glBlitFramebuffer(sx0,sy0,sx1,sy1,dx0,dy0,dx1,dy1,GL_COLOR_BUFFER_BIT,filter);
         result=glGetError();
+        glInvalidateFramebuffer(GL_READ_FRAMEBUFFER,1,&colorAttachment);
         glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
     }
     if(c->renderer.profile.enabled&&c->resolveMessages<8){
