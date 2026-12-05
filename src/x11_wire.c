@@ -12,7 +12,7 @@
 #include <stdatomic.h>
 
 enum { SYNC_CREATE_FENCE = 14, SYNC_TRIGGER_FENCE = 15, SYNC_RESET_FENCE = 16, SYNC_DESTROY_FENCE = 17 };
-enum { MAX_PRESENT_FENCES = 3 };
+enum { MAX_PRESENT_FENCES = 4 };
 typedef struct {
     uint32_t id;
     void* egl;

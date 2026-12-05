@@ -1030,6 +1030,11 @@ bool gd_context_resolve_direct_msaa(int sx0,int sy0,int sx1,int sy1,
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
     if(!result){
         glBindFramebuffer(GL_READ_FRAMEBUFFER,c->resolveFbo);
+        if(!scissor && draw==(GLint)c->default_draw && c->draw &&
+           MIN(dx0,dx1)<=0 && MAX(dx0,dx1)>=(int)c->draw->width &&
+           MIN(dy0,dy1)<=0 && MAX(dy0,dy1)>=(int)c->draw->height) {
+            glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER,1,&colorAttachment);
+        }
         glBlitFramebuffer(sx0,sy0,sx1,sy1,dx0,dy0,dx1,dy1,GL_COLOR_BUFFER_BIT,filter);
         result=glGetError();
         glInvalidateFramebuffer(GL_READ_FRAMEBUFFER,1,&colorAttachment);
@@ -1037,8 +1042,10 @@ bool gd_context_resolve_direct_msaa(int sx0,int sy0,int sx1,int sy1,
     }
     if(c->renderer.profile.enabled&&c->resolveMessages<8){
         c->resolveMessages++;
-        println("GladioMSAA read=%d draw=%d samples=%d format=0x%x src=%d,%d,%d,%d dst=%d,%d,%d,%d result=0x%x",
-            read,draw,samples,format,sx0,sy0,sx1,sy1,dx0,dy0,dx1,dy1,result);
+        GLint rkind=0;
+        glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,&rkind);
+        println("GladioMSAA read=%d draw=%d kind=0x%x samples=%d format=0x%x src=%d,%d,%d,%d dst=%d,%d,%d,%d result=0x%x",
+            read,draw,rkind,samples,format,sx0,sy0,sx1,sy1,dx0,dy0,dx1,dy1,result);
     }
     if(result&&!c->renderer.apiError)c->renderer.apiError=result;
     return true;
