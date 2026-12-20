@@ -511,6 +511,7 @@ uint32_t gd_wire_create_fence(GDWire* w, uint32_t window) {
     unsigned char req[16] = {w->sync, SYNC_CREATE_FENCE};
     w32(req + 4, window);
     w32(req + 8, id);
+    req[12] = 1; /* initially_triggered = true */
     return send_request(w, req, sizeof(req), -1) && gd_wire_barrier(w) ? id : 0;
 }
 void gd_wire_destroy_fence(GDWire* w, uint32_t id) {
