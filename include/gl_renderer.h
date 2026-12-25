@@ -165,7 +165,7 @@ typedef struct GDHostExtensions {
 } GDHostExtensions;
 
 /* Per-slot immutable upload store, with disjoint fenced pages. */
-enum { GD_STREAM_PAGES = 4, GD_STREAM_PAGE_BYTES = 256 * 1024 };
+enum { GD_STREAM_PAGES = 4, GD_STREAM_PAGE_BYTES = 1024 * 1024 };
 typedef struct GDPersistentStream {
     GLuint name;
     unsigned char* map;
@@ -226,6 +226,8 @@ typedef struct GLRenderer {
     GLuint displayBuffer;
     GLuint legacyFastVAO;
     uint32_t legacyFastEnabled;
+    uint32_t nonZeroDivisorMask;
+    struct { GLsizei width, height; GLint internalFormat; } proxyTex2D[31];
     GLuint bufferIds[VERTEX_ATTRIB_COUNT+1];
     bool conditionalActive, conditionalPass;
     GLuint conditionalQuery;

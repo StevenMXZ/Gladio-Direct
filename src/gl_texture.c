@@ -22,17 +22,21 @@ GLuint GLTexture_create() {
 }
 
 GLTexture* GLTexture_getBound(GLenum target) {
+    uint8_t idx = indexOfGLTarget(target);
+    if (idx >= MAX_TEXTURE_TARGETS) return NULL;
     uint8_t activeTexture = currentRenderer->clientState.activeTexture;
-    return currentRenderer->clientState.texture[activeTexture][indexOfGLTarget(target)];
+    return currentRenderer->clientState.texture[activeTexture][idx];
 }
 
 void GLTexture_bind(GLenum target, GLuint id) {
     GLenum logicalTarget=target;
     bool isTextureRect = target == GL_TEXTURE_RECTANGLE;
     target = parseTexTarget(target);
+    uint8_t idx = indexOfGLTarget(target);
+    if (idx >= MAX_TEXTURE_TARGETS) return;
     uint8_t activeTexture = currentRenderer->clientState.activeTexture;
     if (id == 0) {
-        GLX_CONTEXT_LOCK();currentRenderer->clientState.texture[activeTexture][indexOfGLTarget(target)] = NULL;GLX_CONTEXT_UNLOCK();
+        GLX_CONTEXT_LOCK();currentRenderer->clientState.texture[activeTexture][idx] = NULL;GLX_CONTEXT_UNLOCK();
         glBindTexture(target, 0);
         return;
     }
@@ -43,7 +47,7 @@ void GLTexture_bind(GLenum target, GLuint id) {
     texture->logicalTarget=logicalTarget;
     texture->normalizeCoords = isTextureRect;
     texture->bound = true;
-    currentRenderer->clientState.texture[activeTexture][indexOfGLTarget(target)] = texture;
+    currentRenderer->clientState.texture[activeTexture][idx] = texture;
     GLX_CONTEXT_UNLOCK();
     glBindTexture(target, texture->id);
 }
@@ -81,10 +85,13 @@ void GLTexture_delete(GLuint id) {
 GLuint GLTexture_getBindingId(GLenum target) {
     GLX_CONTEXT_LOCK();
     GLuint bindingId = 0;
-    GLClientState* clientState = &currentRenderer->clientState;
-    GLTexture* texture = clientState->texture[clientState->activeTexture][indexOfGLTarget(target)];
-    if (texture) {
-        bindingId = texture->name;
+    uint8_t idx = indexOfGLTarget(target);
+    if (idx < MAX_TEXTURE_TARGETS) {
+        GLClientState* clientState = &currentRenderer->clientState;
+        GLTexture* texture = clientState->texture[clientState->activeTexture][idx];
+        if (texture) {
+            bindingId = texture->name;
+        }
     }
     GLX_CONTEXT_UNLOCK();
     return bindingId;

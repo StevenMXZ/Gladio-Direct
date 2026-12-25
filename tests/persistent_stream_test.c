@@ -69,9 +69,11 @@ int main(void) {
     assert(gd_load_gles(resolve,NULL,NULL));
     GLRenderer r;
     static unsigned char data[64*1024];
+    const unsigned perPage = GD_STREAM_PAGE_BYTES / sizeof(data);
+    const unsigned totalChunks = GD_STREAM_PAGES * perPage;
     init(&r);
     errorCode=GL_INVALID_ENUM;
-    for(unsigned i=0;i<16;i++) {
+    for(unsigned i=0;i<totalChunks;i++) {
         memset(data,i+1,sizeof(data));
         GDStreamUpload upload=GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,sizeof(data),data);
         size_t offset=upload.offset;
@@ -79,13 +81,13 @@ int main(void) {
         assert(offset==i*sizeof(data)&&bound==8 && r.bufferIds[1]==7);
         assert(!memcmp(memory+offset,data,sizeof(data)));
     }
-    assert(r.apiError==GL_INVALID_ENUM&&stores==1&&maps==1&&fences==3&&!writes);
+    assert(r.apiError==GL_INVALID_ENUM&&stores==1&&maps==1&&fences==GD_STREAM_PAGES-1&&!writes);
     /* A full, busy ring must not overwrite any in-flight page or block. */
     memset(data,99,sizeof(data));
     assert(!GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,sizeof(data),data).offset);
-    assert(r.bufferIds[1]==7&&writes==1&&fences==4&&waits==1&&memory[0]==1);
+    assert(r.bufferIds[1]==7&&writes==1&&fences==GD_STREAM_PAGES&&waits==1&&memory[0]==1);
     assert(!GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,31,data).offset);
-    assert(writes==2&&fences==4&&memory[0]==1);
+    assert(writes==2&&fences==GD_STREAM_PAGES&&memory[0]==1);
     ready=true;
     assert(!GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,31,data).offset);
     assert(bound==8 && r.bufferIds[1]==7&&memory[0]==99&&syncDeletes==1);
@@ -96,7 +98,7 @@ int main(void) {
     assert(r.bufferIds[1]==7&&writes==3);
     assert(GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,16,data).offset==64&&bound==8 && r.bufferIds[1]==7);
     GLRenderer_destroyPersistentStreams(&r);
-    assert(r.bufferIds[1]==7&&deletes==1&&unmaps==1&&syncDeletes==4);
+    assert(r.bufferIds[1]==7&&deletes==1&&unmaps==1&&syncDeletes==GD_STREAM_PAGES);
     /* Unsupported extension never allocates an immutable store. */
     init(&r);r.host.bufferStorage=NULL;
     assert(!GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,16,data).offset&&r.bufferIds[1]==7&&stores==1);
@@ -110,11 +112,11 @@ int main(void) {
     GLRenderer_destroyPersistentStreams(&r);failMap=false;
     /* A failed fence or wait must never authorize a page reuse. */
     init(&r);failFence=true;
-    for(unsigned i=0;i<4;i++)GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,sizeof(data),data);
+    for(unsigned i=0;i<perPage;i++)GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,sizeof(data),data);
     assert(!GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,16,data).offset&&r.bufferIds[1]==7&&r.persistent[1].disabled);
     GLRenderer_destroyPersistentStreams(&r);failFence=false;
     init(&r);failWait=true;
-    for(unsigned i=0;i<16;i++)GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,sizeof(data),data);
+    for(unsigned i=0;i<totalChunks;i++)GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,sizeof(data),data);
     assert(!GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,16,data).offset&&r.bufferIds[1]==7&&r.persistent[1].disabled);
     GLRenderer_destroyPersistentStreams(&r);
     return 0;

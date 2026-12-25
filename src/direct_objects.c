@@ -558,6 +558,30 @@ API(void, glTexImage2D,
     if (!gd_api_state_change())
         return;
     gd_invalidate_resolve_metadata();
+    if (target == GL_PROXY_TEXTURE_2D) {
+        if (width < 0 || height < 0 || level < 0 || level > 30 || border) {
+            if (level >= 0 && level <= 30) {
+                currentRenderer->proxyTex2D[level].width = 0;
+                currentRenderer->proxyTex2D[level].height = 0;
+                currentRenderer->proxyTex2D[level].internalFormat = 0;
+            }
+            gd_api_error(GL_INVALID_VALUE);
+            return;
+        }
+        GLint maxSize = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
+        GLint maxDim = level < 31 ? (maxSize >> level) : 0;
+        if (maxDim > 0 && width <= maxDim && height <= maxDim) {
+            currentRenderer->proxyTex2D[level].width = width;
+            currentRenderer->proxyTex2D[level].height = height;
+            currentRenderer->proxyTex2D[level].internalFormat = internal;
+        } else {
+            currentRenderer->proxyTex2D[level].width = 0;
+            currentRenderer->proxyTex2D[level].height = 0;
+            currentRenderer->proxyTex2D[level].internalFormat = 0;
+        }
+        return;
+    }
     if (!tex_target(target)) {
         gd_api_error(GL_INVALID_ENUM);
         return;

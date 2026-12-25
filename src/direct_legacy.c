@@ -146,6 +146,8 @@ API(void,glGetDoublev,(GLenum pname,GLdouble* params)){
         case GL_VIEWPORT:case GL_SCISSOR_BOX:{
             GLint v[4];glGetIntegerv(pname,v);v[1]=gd_clip_y(currentRenderer->clipHeight,v[1],v[3]);
             for(int i=0;i<4;i++)params[i]=v[i];break;}
+        case GL_UNPACK_LSB_FIRST:case GL_PACK_LSB_FIRST:case GL_PACK_SWAP_BYTES:params[0]=0.0;break;
+        case GL_POLYGON_MODE:params[0]=params[1]=(GLdouble)currentRenderer->state.polygonMode;break;
         default:glGetFloatv(pname,values);params[0]=values[0];break;}
 }
 API(GLboolean,glIsEnabled,(GLenum cap)){
@@ -251,8 +253,27 @@ API(void,glGetCompressedTexImage,(GLenum target,GLint level,void* data)){
     else gd_api_error(GL_INVALID_OPERATION);
 }
 static void texture_level_parameter(GLenum target,GLint level,GLenum pname,GLint* value){
-    GLenum native=parseTexTarget(target);
     if(level<0||level>30){gd_api_error(GL_INVALID_VALUE);return;}
+    if(target==GL_PROXY_TEXTURE_2D){
+        GLsizei w=currentRenderer->proxyTex2D[level].width;
+        GLsizei h=currentRenderer->proxyTex2D[level].height;
+        GLint fmt=currentRenderer->proxyTex2D[level].internalFormat;
+        switch(pname){
+        case GL_TEXTURE_WIDTH:*value=w;return;
+        case GL_TEXTURE_HEIGHT:*value=h;return;
+        case GL_TEXTURE_DEPTH:*value=w>0&&h>0?1:0;return;
+        case GL_TEXTURE_INTERNAL_FORMAT:*value=fmt;return;
+        case GL_TEXTURE_COMPRESSED:*value=GL_FALSE;return;
+        case GL_TEXTURE_RED_SIZE:case GL_TEXTURE_GREEN_SIZE:
+        case GL_TEXTURE_BLUE_SIZE:case GL_TEXTURE_ALPHA_SIZE:
+            *value=(w>0&&h>0)?8:0;return;
+        case GL_TEXTURE_RED_TYPE:case GL_TEXTURE_GREEN_TYPE:
+        case GL_TEXTURE_BLUE_TYPE:case GL_TEXTURE_ALPHA_TYPE:
+            *value=(w>0&&h>0)?GL_UNSIGNED_NORMALIZED:GL_NONE;return;
+        default:*value=0;return;
+        }
+    }
+    GLenum native=parseTexTarget(target);
     if(gd_snorm_level(GLTexture_getBound(target),native,level)) {
         if(pname==GL_TEXTURE_INTERNAL_FORMAT){*value=GL_RGBA8_SNORM;return;}
         if(pname>=GL_TEXTURE_RED_TYPE && pname<=GL_TEXTURE_ALPHA_TYPE){*value=GL_SIGNED_NORMALIZED;return;}

@@ -229,7 +229,7 @@ int main(int argc, char **argv) {
         }
         vertex(2,GL_FLOAT,sizeof(padded[0]),padded[0].pos);
         color(4,GL_UNSIGNED_BYTE,sizeof(padded[0]),padded[0].rgba);
-        for(unsigned i=0;i<650;i++) {
+        for(unsigned i=0;i<1500;i++) {
             for(unsigned j=0;j<3;j++) {
                 padded[j].rgba[0]=(i&1)?255:0;
                 padded[j].rgba[1]=(i&1)?0:255;
@@ -237,7 +237,7 @@ int main(int argc, char **argv) {
                 padded[j].rgba[3]=255;
             }
             draw(GL_TRIANGLES,3,GL_UNSIGNED_SHORT,simple);
-            if(i%79==0 || i==649) {
+            if(i%79==0 || i==1499) {
                 pixel(read,(i&1)?255:0,(i&1)?0:255,0,255);
                 assert(!error());
             }

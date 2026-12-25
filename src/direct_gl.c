@@ -335,6 +335,8 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
             glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,attachment,size,params);
             return;
         }
+        case GL_UNPACK_LSB_FIRST:case GL_PACK_LSB_FIRST:case GL_PACK_SWAP_BYTES:*params=0;return;
+        case GL_POLYGON_MODE:params[0]=params[1]=(GLint)currentRenderer->state.polygonMode;return;
         case GL_DRAW_FRAMEBUFFER_BINDING:glGetIntegerv(pname,params);if((GLuint)*params==gd_default_framebuffer(GL_DRAW_FRAMEBUFFER))*params=0;return;
         case GL_READ_FRAMEBUFFER_BINDING:glGetIntegerv(pname,params);if((GLuint)*params==gd_default_framebuffer(GL_READ_FRAMEBUFFER))*params=0;return;
         default: glGetIntegerv(pname, params); return;
@@ -345,6 +347,8 @@ API(void,glGetBooleanv,(GLenum pname,GLboolean* params)){
     if(currentRenderer && pname==GL_UNPACK_SWAP_BYTES){*params=currentRenderer->unpackSwapBytes;return;}
     if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q){*params=!!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));return;}
     switch(pname){
+    case GL_UNPACK_LSB_FIRST:case GL_PACK_LSB_FIRST:case GL_PACK_SWAP_BYTES:*params=GL_FALSE;return;
+    case GL_POLYGON_MODE:params[0]=params[1]=GL_TRUE;return;
     case GL_TEXTURE_1D: case GL_TEXTURE_2D: case GL_TEXTURE_3D:
     case GL_TEXTURE_CUBE_MAP: case GL_TEXTURE_RECTANGLE:
         *params = !!(currentRenderer->state.enabledTextures[currentRenderer->clientState.activeTexture] & getTexTargetFlag(pname)); return;
@@ -373,6 +377,8 @@ API(void, glGetFloatv, (GLenum pname, GLfloat* params)) {
     if(currentRenderer && pname==GL_UNPACK_SWAP_BYTES){*params=currentRenderer->unpackSwapBytes;return;}
     if(pname>=GL_TEXTURE_GEN_S&&pname<=GL_TEXTURE_GEN_Q){*params=!!(currentRenderer->state.texGen[currentRenderer->clientState.activeTexture].enabled&(1u<<(pname-GL_TEXTURE_GEN_S)));return;}
     switch (pname) {
+        case GL_UNPACK_LSB_FIRST:case GL_PACK_LSB_FIRST:case GL_PACK_SWAP_BYTES:*params=0.0f;return;
+        case GL_POLYGON_MODE:params[0]=params[1]=(GLfloat)currentRenderer->state.polygonMode;return;
         case GL_TEXTURE_1D: case GL_TEXTURE_2D: case GL_TEXTURE_3D:
         case GL_TEXTURE_CUBE_MAP: case GL_TEXTURE_RECTANGLE:
             *params = !!(currentRenderer->state.enabledTextures[currentRenderer->clientState.activeTexture] & getTexTargetFlag(pname)); return;

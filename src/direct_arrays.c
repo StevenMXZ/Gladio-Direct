@@ -332,6 +332,7 @@ static void native_attributes(unsigned vertices,unsigned instances){
     GLClientState* s=&currentRenderer->clientState;GLBuffer* binding=GLBuffer_getBound(GL_ARRAY_BUFFER);
     for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++){
         GLVertexAttrib* a=attribute(GENERIC_VERTEX_ARRAY_INDEX+i);glVertexAttribDivisor(i,a->divisor);
+        if(a->divisor)currentRenderer->nonZeroDivisorMask|=(1u<<i);else currentRenderer->nonZeroDivisorMask&=~(1u<<i);
         if(a->state){glEnableVertexAttribArray(i);GLuint buffer=a->boundArrayBuffer;const void* ptr=a->pointer;
             if(!buffer){size_t n=a->divisor?(instances+a->divisor-1)/a->divisor:vertices;size_t bytes=n?(n-1)*a->stride+type_size(a->type)*a->size:0;
                 unsigned slot=GENERIC_VERTEX_ARRAY_INDEX+i+1;
@@ -343,6 +344,7 @@ static void native_attributes(unsigned vertices,unsigned instances){
                 if(a->integer)glVertexAttribIFormat(i,a->size,a->type,0);
                 else glVertexAttribFormat(i,a->size,a->type,a->normalized,0);
                 glVertexAttribBinding(i,i);glVertexBindingDivisor(i,a->divisor);
+                if(a->divisor)currentRenderer->nonZeroDivisorMask|=(1u<<i);else currentRenderer->nonZeroDivisorMask&=~(1u<<i);
             } else if(a->integer)glVertexAttribIPointer(i,a->size,a->type,a->stride,ptr);
             else glVertexAttribPointer(i,a->size,a->type,a->normalized,a->stride,ptr);
         }else{glDisableVertexAttribArray(i);

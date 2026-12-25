@@ -190,8 +190,9 @@ static void persistent_fail(GLRenderer* r, GDPersistentStream* s) {
     if (r->profile.enabled) ++r->profile.persistentFailures;
 }
 
-static bool persistent_upload(GLRenderer* r, GLenum target, unsigned slot,
-                              size_t bytes, const void* data, GDStreamUpload* result) {
+static bool persistent_upload_bound(GLRenderer* r, GLenum target, unsigned slot,
+                                    size_t bytes, const void* data, GDStreamUpload* result,
+                                    GLuint* boundBuffer) {
     GDPersistentStream* s = &r->persistent[slot];
     if (!r->persistentStreams || !r->host.bufferStorage || s->disabled ||
         !data || !bytes || bytes > 64u * 1024u)
@@ -207,6 +208,7 @@ static bool persistent_upload(GLRenderer* r, GLenum target, unsigned slot,
             return false;
         }
         glBindBuffer(target, s->name);
+        if (boundBuffer) *boundBuffer = s->name;
         const GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT_EXT |
                                  GL_MAP_COHERENT_BIT_EXT;
         const size_t capacity = GD_STREAM_PAGES * GD_STREAM_PAGE_BYTES;
@@ -221,6 +223,7 @@ static bool persistent_upload(GLRenderer* r, GLenum target, unsigned slot,
             glDeleteBuffers(1, &s->name);
             s->name = 0;
             s->map = NULL;
+            if (boundBuffer) *boundBuffer = UINT32_MAX;
             persistent_fail(r, s);
             return false;
         }
@@ -265,10 +268,18 @@ static bool persistent_upload(GLRenderer* r, GLenum target, unsigned slot,
      * issued GL commands without a per-draw map, unmap or flush. */
     memcpy(s->map + absolute, data, bytes);
     s->offset = offset + bytes;
-    glBindBuffer(target, s->name);
+    if (!boundBuffer || *boundBuffer != s->name) {
+        glBindBuffer(target, s->name);
+        if (boundBuffer) *boundBuffer = s->name;
+    }
     *result = (GDStreamUpload){s->name, absolute};
     if (r->profile.enabled) ++r->profile.persistentUploads;
     return true;
+}
+
+static bool persistent_upload(GLRenderer* r, GLenum target, unsigned slot,
+                              size_t bytes, const void* data, GDStreamUpload* result) {
+    return persistent_upload_bound(r, target, slot, bytes, data, result, NULL);
 }
 
 void GLRenderer_destroyPersistentStreams(GLRenderer* r) {
@@ -285,6 +296,30 @@ void GLRenderer_destroyPersistentStreams(GLRenderer* r) {
         }
         memset(s, 0, sizeof(*s));
     }
+}
+
+static GDStreamUpload stream_array_bound(GLRenderer* r, unsigned fallbackSlot, size_t bytes,
+                                         const void* data, GLuint* boundArray) {
+    uint64_t start = gd_profile_start(&r->profile);
+    GDStreamUpload upload;
+    if (persistent_upload_bound(r, GL_ARRAY_BUFFER, 1, bytes, data, &upload, boundArray)) {
+        gd_profile_end(&r->profile, GD_STREAM, start, bytes);
+        return upload;
+    }
+    size_t offset;
+    if (r->streamDisabled) {
+        glBindBuffer(GL_ARRAY_BUFFER, r->bufferIds[fallbackSlot]);
+        glBufferData(GL_ARRAY_BUFFER, bytes, data, GL_STREAM_DRAW);
+        r->streamCapacity[fallbackSlot] = r->streamOffset[fallbackSlot] = 0;
+        if (r->profile.enabled) ++r->profile.orphans;
+        offset = 0;
+    } else {
+        offset = reserve_stream(r, GL_ARRAY_BUFFER, fallbackSlot, bytes);
+        glBufferSubData(GL_ARRAY_BUFFER, offset, bytes, data);
+    }
+    if (boundArray) *boundArray = r->bufferIds[fallbackSlot];
+    gd_profile_end(&r->profile, GD_STREAM, start, bytes);
+    return (GDStreamUpload){r->bufferIds[fallbackSlot], offset};
 }
 
 GDStreamUpload GLRenderer_stream(GLRenderer *r, GLenum target, unsigned slot, size_t bytes, const void *data) {
@@ -363,11 +398,11 @@ void GLRenderer_profileReport(GLRenderer *r) {
     p->enabled = true;
 }
 
-static void bindVertexBuffer(GLRenderer* renderer, GLuint bufferId, GLint location, int itemSize, int size, const void* data) {
+static void bindVertexBuffer(GLRenderer* renderer, GLuint bufferId, GLint location, int itemSize, int size, const void* data, GLuint* boundArray) {
     unsigned slot=0;
     while(slot<ARRAY_SIZE(renderer->bufferIds)&&renderer->bufferIds[slot]!=bufferId)++slot;
     if(slot==ARRAY_SIZE(renderer->bufferIds))return;
-    GDStreamUpload upload=GLRenderer_stream(renderer,GL_ARRAY_BUFFER,slot,size,data);
+    GDStreamUpload upload=stream_array_bound(renderer,slot,size,data,boundArray);
     GLRenderer_enableVertexAttribute(renderer, location);
     glVertexAttribPointer(location, itemSize, GL_FLOAT, GL_FALSE, 0, (void*)(uintptr_t)upload.offset);
 }
@@ -384,15 +419,16 @@ static void normalizeTexCoords(GLTexture* texture, ArrayBuffer* texCoords) {
 
 static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
     Geometry* geometry = &renderer->geometry;
+    GLuint boundArray = UINT32_MAX;
     renderer->immediateIndexOffset=GLRenderer_stream(renderer,GL_ELEMENT_ARRAY_BUFFER,0,geometry->indices.size,geometry->indices.buffer).offset;
 
     if (attribLocations[POSITION_ARRAY_INDEX] != -1) {
-        bindVertexBuffer(renderer, renderer->bufferIds[1], attribLocations[POSITION_ARRAY_INDEX], 4, geometry->vertices.size, geometry->vertices.buffer);
+        bindVertexBuffer(renderer, renderer->bufferIds[1], attribLocations[POSITION_ARRAY_INDEX], 4, geometry->vertices.size, geometry->vertices.buffer, &boundArray);
     }
 
     if (attribLocations[COLOR_ARRAY_INDEX] != -1) {
         if (geometry->colors.size > 0) {
-            bindVertexBuffer(renderer, renderer->bufferIds[2], attribLocations[COLOR_ARRAY_INDEX], 4, geometry->colors.size, geometry->colors.buffer);
+            bindVertexBuffer(renderer, renderer->bufferIds[2], attribLocations[COLOR_ARRAY_INDEX], 4, geometry->colors.size, geometry->colors.buffer, &boundArray);
         }
         else {
             GLRenderer_disableVertexAttribute(renderer, attribLocations[COLOR_ARRAY_INDEX]);
@@ -402,7 +438,7 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
 
     if (attribLocations[NORMAL_ARRAY_INDEX] != -1) {
         if (geometry->normals.size > 0) {
-            bindVertexBuffer(renderer, renderer->bufferIds[3], attribLocations[NORMAL_ARRAY_INDEX], 3, geometry->normals.size, geometry->normals.buffer);
+            bindVertexBuffer(renderer, renderer->bufferIds[3], attribLocations[NORMAL_ARRAY_INDEX], 3, geometry->normals.size, geometry->normals.buffer, &boundArray);
         }
         else {
             // current normal for the whole batch (glNormal without a normal array)
@@ -416,7 +452,7 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
     if (secondary != -1) {
         if (geometry->secondaryColors.size)
             bindVertexBuffer(renderer, renderer->bufferIds[SECONDARY_COLOR_ARRAY_INDEX+1], secondary, 4,
-                             geometry->secondaryColors.size, geometry->secondaryColors.buffer);
+                             geometry->secondaryColors.size, geometry->secondaryColors.buffer, &boundArray);
         else {
             GLRenderer_disableVertexAttribute(renderer, secondary);
             glVertexAttrib4fv(secondary, renderer->state.secondaryColor);
@@ -425,7 +461,7 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
     if (fog != -1) {
         if (geometry->fogCoords.size)
             bindVertexBuffer(renderer, renderer->bufferIds[FOG_COORD_ARRAY_INDEX+1], fog, 1,
-                             geometry->fogCoords.size, geometry->fogCoords.buffer);
+                             geometry->fogCoords.size, geometry->fogCoords.buffer, &boundArray);
         else {
             GLRenderer_disableVertexAttribute(renderer, fog);
             glVertexAttrib4f(fog, renderer->state.fogCoord, 0, 0, 1);
@@ -436,7 +472,7 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
         if (attribLocations[j] != -1 && geometry->texCoords[i].size > 0) {
             GLTexture* texture = renderer->clientState.texture[i][indexOfGLTarget(GL_TEXTURE_2D)];
             if (texture && texture->normalizeCoords) normalizeTexCoords(texture, &geometry->texCoords[i]);
-            bindVertexBuffer(renderer, renderer->bufferIds[j+1], attribLocations[j], 4, geometry->texCoords[i].size, geometry->texCoords[i].buffer);
+            bindVertexBuffer(renderer, renderer->bufferIds[j+1], attribLocations[j], 4, geometry->texCoords[i].size, geometry->texCoords[i].buffer, &boundArray);
         }
         else if (attribLocations[j] != -1) {
             // current texture coordinate for the whole batch (glTexCoord/glMultiTexCoord without an array)
@@ -983,6 +1019,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
                     if(a->integer)glVertexAttribIFormat(loc,a->size,a->type,0);
                     else glVertexAttribFormat(loc,a->size,a->type,a->normalized && a->type!=GL_FLOAT,0);
                     glVertexAttribBinding(loc,loc);glVertexBindingDivisor(loc,a->divisor);
+                    if(a->divisor)r->nonZeroDivisorMask|=bit;else r->nonZeroDivisorMask&=~bit;
                 } else if(a->integer)
                     glVertexAttribIPointer(loc,a->size,a->type,a->stride,ptr);
                 else
@@ -1076,7 +1113,10 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
     if (!renderer || ArrayDeque_isEmpty(&renderer->meshes)) return;
     renderer->fastConstantMask=0;
     GLClientState* clientState = &renderer->clientState;
-    for (int i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++) glVertexAttribDivisor(i,0);
+    uint32_t divisors = renderer->nonZeroDivisorMask;
+    for (int i = 0; divisors; i++, divisors >>= 1)
+        if (divisors & 1u) glVertexAttribDivisor(i, 0);
+    renderer->nonZeroDivisorMask = 0;
 
     ShaderMaterial* material = NULL;
     if (!clientState->program && !ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB)) {
@@ -2067,8 +2107,9 @@ void GLRenderer_drawPixels(GLRenderer* renderer, GLsizei width, GLsizei height, 
     MaterialOptions options = {renderer->state.lighting, false, false, false, false, 1, NULL, NULL};
     ShaderMaterial* material = setCurrentMaterial(renderer, &options);
     if(!material)return;
-    bindVertexBuffer(renderer, renderer->bufferIds[2], material->location.attributes[POSITION_ARRAY_INDEX], 4, raster->quad.vertices.size, raster->quad.vertices.buffer);
-    bindVertexBuffer(renderer, renderer->bufferIds[4], material->location.attributes[TEXCOORD_ARRAY_INDEX], 4, raster->quad.texCoords.size, raster->quad.texCoords.buffer);
+    GLuint boundArray = UINT32_MAX;
+    bindVertexBuffer(renderer, renderer->bufferIds[2], material->location.attributes[POSITION_ARRAY_INDEX], 4, raster->quad.vertices.size, raster->quad.vertices.buffer, &boundArray);
+    bindVertexBuffer(renderer, renderer->bufferIds[4], material->location.attributes[TEXCOORD_ARRAY_INDEX], 4, raster->quad.texCoords.size, raster->quad.texCoords.buffer, &boundArray);
 
     glBindBuffer(GL_ARRAY_BUFFER, renderer->bufferIds[3]);
     GLRenderer_disableVertexAttribute(renderer, material->location.attributes[COLOR_ARRAY_INDEX]);

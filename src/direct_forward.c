@@ -323,7 +323,19 @@ API(void,glGetVertexAttribPointerv,(GLuint index,GLenum pname,void **pointer)){
 }
 API(void,glHint,(GLenum target,GLenum mode)){
     if(!gd_api_state_change()){return;}
-    glHint(target,mode);
+    if(mode!=GL_NICEST&&mode!=GL_FASTEST&&mode!=GL_DONT_CARE){gd_api_error(GL_INVALID_ENUM);return;}
+    switch(target){
+    case GL_FOG_HINT:
+    case GL_LINE_SMOOTH_HINT:
+    case GL_PERSPECTIVE_CORRECTION_HINT:
+    case GL_POINT_SMOOTH_HINT:
+    case GL_POLYGON_SMOOTH_HINT:
+    case GL_TEXTURE_COMPRESSION_HINT:
+        return;
+    default:
+        glHint(target,mode);
+        return;
+    }
 }
 API(GLboolean,glIsEnabledi,(GLenum target,GLuint index)){
     if(!gd_api_state_change()){return 0;}
