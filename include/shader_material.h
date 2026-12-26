@@ -58,6 +58,17 @@ typedef struct ShaderMaterial {
     unsigned char texgenState[MAX_TEXTURES][160];
     MaterialOptions key;
     struct {uint8_t size;unsigned char bytes[80];} fixedUniforms[3+MAX_TEXTURES+3];
+    bool lightValid, materialValid;
+    struct {
+        bool enabled;
+        float ambient[3], diffuse[3], specular[3], position[4], attenuation[3], spotCutoffExponent[2], spotDirection[3];
+    } lightState[MAX_LIGHTS];
+    float lightModelAmbientState[3];
+    bool cmEnabledState, twoSideState;
+    GLenum cmFaceState, cmModeState;
+    struct {
+        float ambient[3], diffuse[3], specular[4], emission[3], alpha;
+    } materialState[2];
 
     struct {
         int attributes[VERTEX_ATTRIB_COUNT];

@@ -680,11 +680,57 @@ void ShaderMaterial_destroy(ShaderMaterial* material) {
 }
 
 static void setLightUniforms(GLRenderer* renderer, ShaderMaterial* material) {
+    bool changed = !material->lightValid;
     int numLights = 0;
-    for (int i = 0, j; i < MAX_LIGHTS; i++) {
+    for (int i = 0; i < MAX_LIGHTS; i++) {
+        GLLight* light = &renderer->lights[i];
+        if (material->lightState[i].enabled != light->enabled) {
+            changed = true;
+            material->lightState[i].enabled = light->enabled;
+        }
+        if (light->enabled) {
+            if (memcmp(material->lightState[i].ambient, light->ambient, 3 * sizeof(float)) != 0 ||
+                memcmp(material->lightState[i].diffuse, light->diffuse, 3 * sizeof(float)) != 0 ||
+                memcmp(material->lightState[i].specular, light->specular, 3 * sizeof(float)) != 0 ||
+                memcmp(material->lightState[i].position, light->position, 4 * sizeof(float)) != 0 ||
+                memcmp(material->lightState[i].attenuation, light->attenuation, 3 * sizeof(float)) != 0 ||
+                memcmp(material->lightState[i].spotCutoffExponent, light->spotCutoffExponent, 2 * sizeof(float)) != 0 ||
+                memcmp(material->lightState[i].spotDirection, light->spotDirection, 3 * sizeof(float)) != 0) {
+                changed = true;
+                memcpy(material->lightState[i].ambient, light->ambient, 3 * sizeof(float));
+                memcpy(material->lightState[i].diffuse, light->diffuse, 3 * sizeof(float));
+                memcpy(material->lightState[i].specular, light->specular, 3 * sizeof(float));
+                memcpy(material->lightState[i].position, light->position, 4 * sizeof(float));
+                memcpy(material->lightState[i].attenuation, light->attenuation, 3 * sizeof(float));
+                memcpy(material->lightState[i].spotCutoffExponent, light->spotCutoffExponent, 2 * sizeof(float));
+                memcpy(material->lightState[i].spotDirection, light->spotDirection, 3 * sizeof(float));
+            }
+            numLights++;
+        }
+    }
+    if (memcmp(material->lightModelAmbientState, renderer->state.lightModelAmbient, 3 * sizeof(float)) != 0) {
+        changed = true;
+        memcpy(material->lightModelAmbientState, renderer->state.lightModelAmbient, 3 * sizeof(float));
+    }
+    if (material->cmEnabledState != renderer->state.colorMaterial.enabled ||
+        material->cmFaceState != renderer->state.colorMaterial.face ||
+        material->cmModeState != renderer->state.colorMaterial.mode) {
+        changed = true;
+        material->cmEnabledState = renderer->state.colorMaterial.enabled;
+        material->cmFaceState = renderer->state.colorMaterial.face;
+        material->cmModeState = renderer->state.colorMaterial.mode;
+    }
+    if (material->twoSideState != renderer->state.lightModelTwoSide) {
+        changed = true;
+        material->twoSideState = renderer->state.lightModelTwoSide;
+    }
+    if (!changed) return;
+    material->lightValid = true;
+
+    int j = 0;
+    for (int i = 0; i < MAX_LIGHTS; i++) {
         GLLight* light = &renderer->lights[i];
         if (light->enabled) {
-            j = numLights;
             glUniform3fv(material->location.lights[j][0], 1, (const GLfloat*)light->ambient);
             glUniform3fv(material->location.lights[j][1], 1, (const GLfloat*)light->diffuse);
             glUniform3fv(material->location.lights[j][2], 1, (const GLfloat*)light->specular);
@@ -692,7 +738,7 @@ static void setLightUniforms(GLRenderer* renderer, ShaderMaterial* material) {
             glUniform3fv(material->location.lights[j][4], 1, (const GLfloat*)light->attenuation);
             glUniform2fv(material->location.lights[j][5], 1, (const GLfloat*)light->spotCutoffExponent);
             glUniform3fv(material->location.lights[j][6], 1, (const GLfloat*)light->spotDirection);
-            numLights++;
+            j++;
         }
     }
     glUniform1i(material->location.numLights, numLights);
@@ -718,6 +764,24 @@ static void setLightUniforms(GLRenderer* renderer, ShaderMaterial* material) {
 static void setMaterialUniforms(GLRenderer* renderer, ShaderMaterial* material) {
     if (!renderer->materials) return;
     GLMaterial* materials = renderer->materials;
+
+    bool changed = !material->materialValid;
+    for (int i = 0; i < 2; i++) {
+        if (memcmp(material->materialState[i].ambient, materials[i].ambient, 3 * sizeof(float)) != 0 ||
+            memcmp(material->materialState[i].diffuse, materials[i].diffuse, 3 * sizeof(float)) != 0 ||
+            memcmp(material->materialState[i].specular, materials[i].specular, 4 * sizeof(float)) != 0 ||
+            memcmp(material->materialState[i].emission, materials[i].emission, 3 * sizeof(float)) != 0 ||
+            material->materialState[i].alpha != materials[i].alpha) {
+            changed = true;
+            memcpy(material->materialState[i].ambient, materials[i].ambient, 3 * sizeof(float));
+            memcpy(material->materialState[i].diffuse, materials[i].diffuse, 3 * sizeof(float));
+            memcpy(material->materialState[i].specular, materials[i].specular, 4 * sizeof(float));
+            memcpy(material->materialState[i].emission, materials[i].emission, 3 * sizeof(float));
+            material->materialState[i].alpha = materials[i].alpha;
+        }
+    }
+    if (!changed) return;
+    material->materialValid = true;
 
     for (int i = 0; i < 2; i++) {
         glUniform3fv(material->location.materials[i][0], 1, (const GLfloat*)materials[i].ambient);
