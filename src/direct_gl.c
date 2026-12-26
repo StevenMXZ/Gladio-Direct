@@ -51,7 +51,7 @@ API(void, glViewport, (GLint x, GLint y, GLsizei w, GLsizei h)) { if (state_chan
 API(void, glScissor, (GLint x, GLint y, GLsizei w, GLsizei h)) { if (state_change()) glScissor(x,gd_clip_y(currentRenderer->clipHeight,y,h),w,h); }
 API(void, glColorMask, (GLboolean r, GLboolean g, GLboolean b, GLboolean a)) { if (state_change()) glColorMask(r,g,b,a); }
 API(void, glDepthMask, (GLboolean value)) {
-    if (gd_list_record(GD_LIST_glDepthMask, (double[]){value ? 1 : 0}, 1)) return;
+    if (GD_LIST_RECORD(GD_LIST_glDepthMask, (double[]){value ? 1 : 0}, 1)) return;
     bool flag = value != 0;
     if (currentRenderer && !currentRenderer->activeMesh &&
         currentRenderer->depthMaskKnown && currentRenderer->depthMask == flag)
@@ -66,7 +66,7 @@ API(void, glDepthFunc, (GLenum func)) { if (state_change()) glDepthFunc(func); }
 API(void, glClearDepth, (double value)) { if (state_change()) glClearDepthf((GLfloat)value); }
 API(void, glDepthRange, (double near, double far)) { if (state_change()) glDepthRangef((GLfloat)near, (GLfloat)far); }
 API(void, glBlendFunc, (GLenum src, GLenum dst)) {
-    if (gd_list_record(GD_LIST_glBlendFunc, (double[]){src, dst}, 2)) return;
+    if (GD_LIST_RECORD(GD_LIST_glBlendFunc, (double[]){src, dst}, 2)) return;
     if (currentRenderer && !currentRenderer->activeMesh &&
         currentRenderer->blendFuncKnown &&
         currentRenderer->blendSrc == src && currentRenderer->blendDst == dst)
@@ -132,18 +132,15 @@ static bool cap_unchanged(GLenum cap, bool state) {
            !!(currentRenderer->capabilitiesEnabled & bit) == state;
 }
 API(void, glEnable, (GLenum cap)) {
-    if(gd_list_record(GD_LIST_glEnable,(double[]){cap},1))return;
+    if(GD_LIST_RECORD(GD_LIST_glEnable,(double[]){cap},1))return;
     if (cap_unchanged(cap, true)) return;
     if (state_change()) GLRenderer_setCapabilityState(currentRenderer, cap, true, -1);
 }
 API(void, glDisable, (GLenum cap)) {
-    if(gd_list_record(GD_LIST_glDisable,(double[]){cap},1))return;
+    if(GD_LIST_RECORD(GD_LIST_glDisable,(double[]){cap},1))return;
     if (cap_unchanged(cap, false)) return;
     if (state_change()) GLRenderer_setCapabilityState(currentRenderer, cap, false, -1);
 }
-#define GD_LIST_RECORD(op, ...) \
-    (currentRenderer && currentRenderer->compilingList && !currentRenderer->listReplayDepth && \
-     gd_list_record((op), __VA_ARGS__))
 API(void, glBegin, (GLenum mode)) {
     if(GD_LIST_RECORD(GD_LIST_glBegin,(double[]){mode},1))return;
 

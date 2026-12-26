@@ -3,20 +3,20 @@
 #include "attrib_stack.h"
 API(void,glAlphaFunc,(GLenum func,GLclampf ref)){
     GLclampf clamped=MAX(0,MIN(1,ref));
-    if(gd_list_record(GD_LIST_glAlphaFunc,(double[]){func,clamped},2))return;
+    if(GD_LIST_RECORD(GD_LIST_glAlphaFunc,(double[]){func,clamped},2))return;
     if(currentRenderer&&!currentRenderer->activeMesh&&func>=GL_NEVER&&func<=GL_ALWAYS&&
        currentRenderer->state.alphaTest.func==func&&currentRenderer->state.alphaTest.ref==clamped)return;
     if(!gd_api_state_change())return;if(func<GL_NEVER||func>GL_ALWAYS){gd_api_error(GL_INVALID_ENUM);return;}
     currentRenderer->state.alphaTest.func=func;currentRenderer->state.alphaTest.ref=clamped;
 }
 API(void,glShadeModel,(GLenum mode)){
-    if(gd_list_record(GD_LIST_glShadeModel,(double[]){mode},1))return;
+    if(GD_LIST_RECORD(GD_LIST_glShadeModel,(double[]){mode},1))return;
 if(gd_api_state_change()){if(mode!=GL_FLAT&&mode!=GL_SMOOTH){gd_api_error(GL_INVALID_ENUM);return;}currentRenderer->state.shadeModel=mode;}}
 API(void,glPolygonMode,(GLenum face,GLenum mode)){
     if(!gd_api_state_change())return;if((face!=GL_FRONT&&face!=GL_BACK&&face!=GL_FRONT_AND_BACK)||(mode!=GL_FILL&&mode!=GL_LINE&&mode!=GL_POINT)){gd_api_error(GL_INVALID_ENUM);return;}currentRenderer->state.polygonMode=mode;
 }
 API(void,glColorMaterial,(GLenum face,GLenum mode)){
-    if(gd_list_record(GD_LIST_glColorMaterial,(double[]){face,mode},2))return;
+    if(GD_LIST_RECORD(GD_LIST_glColorMaterial,(double[]){face,mode},2))return;
     if(currentRenderer&&!currentRenderer->activeMesh&&currentRenderer->state.colorMaterial.face==face&&currentRenderer->state.colorMaterial.mode==mode)return;
     if(gd_api_state_change()){currentRenderer->state.colorMaterial.face=face;currentRenderer->state.colorMaterial.mode=mode;}
 }
@@ -134,7 +134,7 @@ API(void,glTexEnvf,(GLenum target,GLenum pname,GLfloat p)){if(pname==GL_TEXTURE_
 API(void,glTexEnvi,(GLenum target,GLenum pname,GLint p)){api_glTexEnvf(target,pname,p);}
 API(void,glTexEnviv,(GLenum target,GLenum pname,const GLint* p)){float f[4];int count=pname==GL_TEXTURE_ENV_COLOR?4:1;for(int i=0;i<count;i++)f[i]=pname==GL_TEXTURE_ENV_COLOR?(float)p[i]/INT_MAX:p[i];api_glTexEnvfv(target,pname,f);}
 API(void,glTexCoord4f,(GLfloat s,GLfloat t,GLfloat r,GLfloat q)){
-    if(gd_list_record(GD_LIST_glTexCoord2f,(double[]){s,t},2))return;
+    if(GD_LIST_RECORD(GD_LIST_glTexCoord2f,(double[]){s,t},2))return;
     if(gd_api_ready()){const float v[]={s,t,r,q};GLRenderer_setCurrentAttrib(currentRenderer,TEXCOORD_ARRAY_INDEX,v);}
 }
 API(void,glMultiTexCoord4f,(GLenum unit,GLfloat s,GLfloat t,GLfloat r,GLfloat q)){

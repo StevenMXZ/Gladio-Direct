@@ -460,7 +460,7 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
         offIdx = total;
         total += geometry->indices.size;
 
-        if (total > 0 && total <= 1024u * 1024u) {
+        if (total > 0 && total <= GD_STREAM_PAGE_BYTES / 2) {
             if (renderer->immediateStateDirty && renderer->immediateBoundBuffer)
                 boundArray = renderer->immediateBoundBuffer;
             uint64_t streamStart = gd_profile_start(&renderer->profile);
@@ -1385,7 +1385,7 @@ static bool can_pretransform_modelview(GLRenderer* r) {
 
 void GLRenderer_beginImmediate(GLRenderer* renderer, GLenum mode) {
     if (renderer->activeMesh) return;
-    if (renderer->geometry.vertices.position >= 8192 && !ArrayDeque_isEmpty(&renderer->meshes))
+    if (renderer->geometry.vertices.position >= 16384 && !ArrayDeque_isEmpty(&renderer->meshes))
         GLRenderer_drawImmediate(renderer);
     if (ArrayDeque_isEmpty(&renderer->meshes))
         renderer->batchPreTransformed = can_pretransform_modelview(renderer);
@@ -1421,29 +1421,34 @@ void GLRenderer_endImmediate(GLRenderer* renderer) {
 
 float* GLRenderer_getMatrixFromStack(GLRenderer* renderer, int index) {
     static float identityMatrix[] = IDENTITY_MATRIX;
-    ArrayList* matrixStack = &renderer->matrixStack[index];
-    return matrixStack->size > 0 ? matrixStack->elements[matrixStack->size-1] : identityMatrix;
+    return renderer->matrixStack[index].count > 0
+        ? renderer->matrixStack[index].data[renderer->matrixStack[index].count - 1]
+        : identityMatrix;
 }
 
 float* GLRenderer_getCurrentMatrix(GLRenderer* renderer) {
-    ArrayList* matrixStack = &renderer->matrixStack[renderer->matrixIndex];
-    if (matrixStack->size == 0) ArrayList_add(matrixStack, mat4_alloc());
-    return matrixStack->elements[matrixStack->size-1];
+    int index = renderer->matrixIndex;
+    if (renderer->matrixStack[index].count == 0) {
+        mat4_identity(renderer->matrixStack[index].data[0]);
+        renderer->matrixStack[index].count = 1;
+    }
+    return renderer->matrixStack[index].data[renderer->matrixStack[index].count - 1];
 }
 
 void GLRenderer_pushMatrix(GLRenderer* renderer) {
-    ArrayList* matrixStack = &renderer->matrixStack[renderer->matrixIndex];
-    if (matrixStack->size < 32) {
+    int index = renderer->matrixIndex;
+    if (renderer->matrixStack[index].count < 32) {
         float* matrix = GLRenderer_getCurrentMatrix(renderer);
-        ArrayList_add(matrixStack, mat4_clone(matrix));
+        int top = renderer->matrixStack[index].count;
+        memcpy(renderer->matrixStack[index].data[top], matrix, MAT4_SIZE);
+        renderer->matrixStack[index].count = top + 1;
     }
 }
 
 void GLRenderer_popMatrix(GLRenderer* renderer) {
-    ArrayList* matrixStack = &renderer->matrixStack[renderer->matrixIndex];
-    if (matrixStack->size > 1) {
-        float* matrix = ArrayList_removeAt(matrixStack, matrixStack->size-1);
-        MEMFREE(matrix);
+    int index = renderer->matrixIndex;
+    if (renderer->matrixStack[index].count > 1) {
+        renderer->matrixStack[index].count--;
     }
 }
 
@@ -1573,11 +1578,32 @@ void GLRenderer_addVertex(GLRenderer* renderer, GLfloat x, GLfloat y, GLfloat z,
             float tnx = m[0]*n[0] + m[4]*n[1] + m[8]*n[2];
             float tny = m[1]*n[0] + m[5]*n[1] + m[9]*n[2];
             float tnz = m[2]*n[0] + m[6]*n[1] + m[10]*n[2];
-            ArrayBuffer_putFloat3(&renderer->geometry.normals, tnx, tny, tnz);
+            ArrayBuffer* nb = &renderer->geometry.normals;
+            if (nb->size + 12 <= nb->capacity) {
+                float* dst = (float*)(nb->buffer + nb->size);
+                dst[0] = tnx; dst[1] = tny; dst[2] = tnz;
+                nb->size += 12;
+            } else {
+                ArrayBuffer_putFloat3(nb, tnx, tny, tnz);
+            }
         }
-        ArrayBuffer_putFloat4(&renderer->geometry.vertices, tx, ty, tz, tw);
+        ArrayBuffer* vb = &renderer->geometry.vertices;
+        if (vb->size + 16 <= vb->capacity) {
+            float* dst = (float*)(vb->buffer + vb->size);
+            dst[0] = tx; dst[1] = ty; dst[2] = tz; dst[3] = tw;
+            vb->size += 16;
+        } else {
+            ArrayBuffer_putFloat4(vb, tx, ty, tz, tw);
+        }
     } else {
-        ArrayBuffer_putFloat4(&renderer->geometry.vertices, x, y, z, w);
+        ArrayBuffer* vb = &renderer->geometry.vertices;
+        if (vb->size + 16 <= vb->capacity) {
+            float* dst = (float*)(vb->buffer + vb->size);
+            dst[0] = x; dst[1] = y; dst[2] = z; dst[3] = w;
+            vb->size += 16;
+        } else {
+            ArrayBuffer_putFloat4(vb, x, y, z, w);
+        }
     }
     int index = renderer->geometry.vertices.position++;
     GLRenderer_addArrayElement(renderer, index);
@@ -2007,7 +2033,6 @@ void GLRenderer_destroy(GLRenderer* renderer) {
         ArrayBuffer_free(&renderer->geometry.texCoords[i]);
     }
 
-    for (int i = 0; i < 3; ++i) ArrayList_free(&renderer->matrixStack[i], true);
     ArrayList_free(&renderer->attribStacks, true);
     ArrayDeque_free(&renderer->meshes, true);
 

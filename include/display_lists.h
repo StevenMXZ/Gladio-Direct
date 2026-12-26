@@ -40,4 +40,7 @@ GDListStore *gd_lists_create(void);
 void gd_lists_destroy(GDListStore *);
 void gd_lists_discard(void *);
 bool gd_list_record(unsigned, const double *, unsigned);
+#define GD_LIST_RECORD(op, ...) \
+  (currentRenderer && currentRenderer->compilingList && \
+   !currentRenderer->listReplayDepth && gd_list_record((op), __VA_ARGS__))
 #endif

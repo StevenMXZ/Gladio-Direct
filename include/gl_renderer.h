@@ -273,7 +273,7 @@ typedef struct GLRenderer {
     ArrayDeque meshes;
     Mesh* activeMesh;
 
-    ArrayList matrixStack[3];
+    struct { float data[32][16]; int count; } matrixStack[3];
     GLuint matrixIndex;
 
     GLRaster* raster;

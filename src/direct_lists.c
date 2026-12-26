@@ -2,14 +2,21 @@
 #include "display_lists.h"
 #include <limits.h>
 typedef struct {
-  unsigned opcode;
-  double values[18];
+  uint16_t opcode;
+  uint16_t count;
+  uint32_t extra;
+  union {
+    float f[4];
+    uint32_t u[4];
+  } v;
 } GDListCommand;
 typedef struct GDList {
   GLuint name;
   unsigned refs;
   size_t count, capacity;
   GDListCommand *commands;
+  size_t extraCount, extraCapacity;
+  double *extras;
   struct GDList *next;
 } GDList;
 struct GDListStore {
@@ -29,6 +36,7 @@ void gd_lists_discard(void *ptr) {
   GDList *l = ptr;
   if (l) {
     free(l->commands);
+    free(l->extras);
     free(l);
   }
 }
@@ -53,6 +61,21 @@ static GDList **find_list(GDListStore *s, GLuint id) {
 static void release_list(GDList *l) {
   if (!--l->refs)
     gd_lists_discard(l);
+}
+static bool gd_list_uses_extra(unsigned opcode) {
+  switch (opcode) {
+  case GD_LIST_glMaterialfv:
+  case GD_LIST_glLoadMatrixf:
+  case GD_LIST_glMultMatrixf:
+  case GD_LIST_glTexGendv:
+  case GD_LIST_glTexEnvfv:
+  case GD_LIST_glFogfv:
+  case GD_LIST_glLightfv:
+  case GD_LIST_glLightModelfv:
+    return true;
+  default:
+    return false;
+  }
 }
 bool gd_list_record(unsigned opcode, const double *values, unsigned count) {
   GLRenderer *r = currentRenderer;
@@ -90,10 +113,61 @@ bool gd_list_record(unsigned opcode, const double *values, unsigned count) {
     l->commands = commands;
     l->capacity = capacity;
   }
-  GDListCommand *c = &l->commands[l->count++];
-  c->opcode = opcode;
-  if (count)
-    memcpy(c->values, values, count * sizeof(*values));
+  GDListCommand *c = &l->commands[l->count];
+  c->opcode = (uint16_t)opcode;
+  c->count = (uint16_t)count;
+  c->extra = 0;
+  if (gd_list_uses_extra(opcode)) {
+    if (l->extraCount + count > l->extraCapacity) {
+      size_t cap = l->extraCapacity ? l->extraCapacity * 2 : 64;
+      while (cap < l->extraCount + count)
+        cap *= 2;
+      if (cap > SIZE_MAX / sizeof(*l->extras) || l->extraCount > UINT32_MAX) {
+        gd_api_error(GL_OUT_OF_MEMORY);
+        return true;
+      }
+      double *extras = realloc(l->extras, cap * sizeof(*l->extras));
+      if (!extras) {
+        gd_api_error(GL_OUT_OF_MEMORY);
+        return true;
+      }
+      l->extras = extras;
+      l->extraCapacity = cap;
+    }
+    c->extra = (uint32_t)l->extraCount;
+    memcpy(l->extras + l->extraCount, values, count * sizeof(*values));
+    l->extraCount += count;
+  } else {
+    c->v.u[0] = c->v.u[1] = c->v.u[2] = c->v.u[3] = 0;
+    switch (opcode) {
+    case GD_LIST_glBegin:
+    case GD_LIST_glShadeModel:
+    case GD_LIST_glMatrixMode:
+    case GD_LIST_glEnable:
+    case GD_LIST_glDisable:
+    case GD_LIST_CALL:
+    case GD_LIST_BASE:
+    case GD_LIST_RELATIVE_CALL:
+    case GD_LIST_glDepthMask:
+      c->v.u[0] = (uint32_t)values[0];
+      break;
+    case GD_LIST_glBindTexture:
+    case GD_LIST_glBlendFunc:
+    case GD_LIST_glColorMaterial:
+      c->v.u[0] = (uint32_t)values[0];
+      c->v.u[1] = (uint32_t)values[1];
+      break;
+    case GD_LIST_glAlphaFunc:
+      c->v.u[0] = (uint32_t)values[0];
+      c->v.f[1] = (float)values[1];
+      break;
+    default:
+      for (unsigned j = 0; j < count && j < 4; j++)
+        c->v.f[j] = (float)values[j];
+      break;
+    }
+  }
+  ++l->count;
   return !r->listExecute;
 }
 API(GLuint, glGenLists, (GLsizei range)) {
@@ -253,49 +327,51 @@ API(void, glCallList, (GLuint name)) {
   ++r->listReplayDepth;
   for (size_t i = 0; i < list->count; i++) {
     GDListCommand *c = &list->commands[i];
-    double *v = c->values;
+    const float *f = c->v.f;
+    const uint32_t *u = c->v.u;
+    const double *v = list->extras ? list->extras + c->extra : NULL;
     GLfloat floats[16];
     switch (c->opcode) {
     case GD_LIST_glBegin:
-      replay_glBegin(v[0]);
+      replay_glBegin(u[0]);
       break;
     case GD_LIST_glEnd:
       replay_glEnd();
       break;
     case GD_LIST_glVertex4f:
-      replay_glVertex4f(v[0], v[1], v[2], v[3]);
+      replay_glVertex4f(f[0], f[1], f[2], f[3]);
       break;
     case GD_LIST_glColor4f:
-      replay_glColor4f(v[0], v[1], v[2], v[3]);
+      replay_glColor4f(f[0], f[1], f[2], f[3]);
       break;
     case GD_LIST_glNormal3f:
-      replay_glNormal3f(v[0], v[1], v[2]);
+      replay_glNormal3f(f[0], f[1], f[2]);
       break;
     case GD_LIST_glTexCoord2f:
-      replay_glTexCoord2f(v[0], v[1]);
+      replay_glTexCoord2f(f[0], f[1]);
       break;
     case GD_LIST_glMaterialfv:
       for (unsigned j = 0; j < 4; j++)
-        floats[j] = v[j + 2];
-      replay_glMaterialfv(v[0], v[1], floats);
+        floats[j] = (GLfloat)v[j + 2];
+      replay_glMaterialfv((GLenum)v[0], (GLenum)v[1], floats);
       break;
     case GD_LIST_glShadeModel:
-      replay_glShadeModel(v[0]);
+      replay_glShadeModel(u[0]);
       break;
     case GD_LIST_glMatrixMode:
-      replay_glMatrixMode(v[0]);
+      replay_glMatrixMode(u[0]);
       break;
     case GD_LIST_glLoadIdentity:
       replay_glLoadIdentity();
       break;
     case GD_LIST_glLoadMatrixf:
       for (unsigned j = 0; j < 16; j++)
-        floats[j] = v[j + 0];
+        floats[j] = (GLfloat)v[j];
       replay_glLoadMatrixf(floats);
       break;
     case GD_LIST_glMultMatrixf:
       for (unsigned j = 0; j < 16; j++)
-        floats[j] = v[j + 0];
+        floats[j] = (GLfloat)v[j];
       replay_glMultMatrixf(floats);
       break;
     case GD_LIST_glPushMatrix:
@@ -305,33 +381,34 @@ API(void, glCallList, (GLuint name)) {
       replay_glPopMatrix();
       break;
     case GD_LIST_glTranslatef:
-      replay_glTranslatef(v[0], v[1], v[2]);
+      replay_glTranslatef(f[0], f[1], f[2]);
       break;
     case GD_LIST_glScalef:
-      replay_glScalef(v[0], v[1], v[2]);
+      replay_glScalef(f[0], f[1], f[2]);
       break;
     case GD_LIST_glRotatef:
-      replay_glRotatef(v[0], v[1], v[2], v[3]);
+      replay_glRotatef(f[0], f[1], f[2], f[3]);
       break;
     case GD_LIST_glEnable:
-      replay_glEnable(v[0]);
+      replay_glEnable(u[0]);
       break;
     case GD_LIST_glDisable:
-      replay_glDisable(v[0]);
+      replay_glDisable(u[0]);
       break;
     case GD_LIST_glTexGendv:
-      replay_glTexGendv(v[0],v[1],v+2);break;
+      replay_glTexGendv((GLenum)v[0], (GLenum)v[1], v + 2);
+      break;
     case GD_LIST_glBindTexture:
-      replay_glBindTexture((GLenum)v[0], (GLuint)v[1]);
+      replay_glBindTexture((GLenum)u[0], (GLuint)u[1]);
       break;
     case GD_LIST_glAlphaFunc:
-      replay_glAlphaFunc((GLenum)v[0], (GLclampf)v[1]);
+      replay_glAlphaFunc((GLenum)u[0], (GLclampf)f[1]);
       break;
     case GD_LIST_glBlendFunc:
-      replay_glBlendFunc((GLenum)v[0], (GLenum)v[1]);
+      replay_glBlendFunc((GLenum)u[0], (GLenum)u[1]);
       break;
     case GD_LIST_glDepthMask:
-      replay_glDepthMask((GLboolean)(v[0] != 0));
+      replay_glDepthMask((GLboolean)(u[0] != 0));
       break;
     case GD_LIST_glTexEnvfv:
       for (unsigned j = 0; j < 4; j++) floats[j] = (GLfloat)v[j + 2];
@@ -350,16 +427,16 @@ API(void, glCallList, (GLuint name)) {
       replay_glLightModelfv((GLenum)v[0], floats);
       break;
     case GD_LIST_glColorMaterial:
-      replay_glColorMaterial((GLenum)v[0], (GLenum)v[1]);
+      replay_glColorMaterial((GLenum)u[0], (GLenum)u[1]);
       break;
     case GD_LIST_BASE:
-      r->listBase = (GLuint)v[0];
+      r->listBase = (GLuint)u[0];
       break;
     case GD_LIST_RELATIVE_CALL:
-      api_glCallList(r->listBase + (GLuint)v[0]);
+      api_glCallList(r->listBase + (GLuint)u[0]);
       break;
     case GD_LIST_CALL:
-      api_glCallList((GLuint)v[0]);
+      api_glCallList((GLuint)u[0]);
       break;
     }
   }
