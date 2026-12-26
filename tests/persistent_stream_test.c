@@ -93,7 +93,7 @@ int main(void) {
     assert(bound==8 && r.bufferIds[1]==7&&memory[0]==99&&syncDeletes==1);
     assert(GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,17,data).offset==32);
     /* Oversized fallback must preserve the live immutable store. */
-    unsigned char large[260*1024]={0};
+    static unsigned char large[GD_STREAM_PAGE_BYTES / 2 + 4096];
     assert(!GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,sizeof(large),large).offset);
     assert(r.bufferIds[1]==7&&writes==3);
     assert(GLRenderer_stream(&r,GL_ARRAY_BUFFER,1,16,data).offset==64&&bound==8 && r.bufferIds[1]==7);
