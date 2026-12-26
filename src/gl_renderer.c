@@ -370,7 +370,7 @@ void GLRenderer_profileReport(GLRenderer *r) {
     GDRenderProfile *p = &r->profile;
     if (!p->enabled)
         return;
-    const char *names[] = {"fast", "fallback", "modern", "stream", "upload", "compile", "link", "finish", "framebuffer_bind", "framebuffer_blit", "readback", "index_scan", "diagnostic"};
+    const char *names[] = {"fast", "fallback", "modern", "immediate", "stream", "upload", "compile", "link", "finish", "framebuffer_bind", "framebuffer_blit", "readback", "index_scan", "diagnostic"};
     for (unsigned i = 0; i < GD_METRICS; i++) {
         GDMetric *m = &p->metric[i];
         if (!m->calls)
@@ -1111,6 +1111,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
 
 void GLRenderer_drawImmediate(GLRenderer* renderer) {
     if (!renderer || ArrayDeque_isEmpty(&renderer->meshes)) return;
+    uint64_t immediateStart = gd_profile_start(&renderer->profile);
     renderer->fastConstantMask=0;
     GLClientState* clientState = &renderer->clientState;
     uint32_t divisors = renderer->nonZeroDivisorMask;
@@ -1192,6 +1193,7 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
     GLBuffer* elementArrayBuffer = clientState->vao->buffer[indexOfGLTarget(GL_ELEMENT_ARRAY_BUFFER)];
     glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer ? arrayBuffer->id : 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, elementArrayBuffer ? elementArrayBuffer->id : 0);
+    gd_profile_end(&renderer->profile, GD_IMMEDIATE, immediateStart, 0);
 }
 
 void GLRenderer_beginImmediate(GLRenderer* renderer, GLenum mode) {

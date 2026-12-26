@@ -223,6 +223,15 @@ extern void replay_glRotatef(GLfloat angle, GLfloat x, GLfloat y,
 extern void replay_glTexGendv(GLenum,GLenum,const GLdouble*) __asm__("glTexGendv");
 extern void replay_glEnable(GLenum cap) __asm__("glEnable");
 extern void replay_glDisable(GLenum cap) __asm__("glDisable");
+extern void replay_glBindTexture(GLenum target, GLuint id) __asm__("glBindTexture");
+extern void replay_glAlphaFunc(GLenum func, GLclampf ref) __asm__("glAlphaFunc");
+extern void replay_glBlendFunc(GLenum src, GLenum dst) __asm__("glBlendFunc");
+extern void replay_glDepthMask(GLboolean value) __asm__("glDepthMask");
+extern void replay_glTexEnvfv(GLenum target, GLenum pname, const GLfloat *p) __asm__("glTexEnvfv");
+extern void replay_glFogfv(GLenum pname, const GLfloat *p) __asm__("glFogfv");
+extern void replay_glLightfv(GLenum light, GLenum pname, const GLfloat *p) __asm__("glLightfv");
+extern void replay_glLightModelfv(GLenum pname, const GLfloat *p) __asm__("glLightModelfv");
+extern void replay_glColorMaterial(GLenum face, GLenum mode) __asm__("glColorMaterial");
 API(void, glCallList, (GLuint name)) {
   if (!gd_api_ready())
     return;
@@ -312,6 +321,37 @@ API(void, glCallList, (GLuint name)) {
       break;
     case GD_LIST_glTexGendv:
       replay_glTexGendv(v[0],v[1],v+2);break;
+    case GD_LIST_glBindTexture:
+      replay_glBindTexture((GLenum)v[0], (GLuint)v[1]);
+      break;
+    case GD_LIST_glAlphaFunc:
+      replay_glAlphaFunc((GLenum)v[0], (GLclampf)v[1]);
+      break;
+    case GD_LIST_glBlendFunc:
+      replay_glBlendFunc((GLenum)v[0], (GLenum)v[1]);
+      break;
+    case GD_LIST_glDepthMask:
+      replay_glDepthMask((GLboolean)(v[0] != 0));
+      break;
+    case GD_LIST_glTexEnvfv:
+      for (unsigned j = 0; j < 4; j++) floats[j] = (GLfloat)v[j + 2];
+      replay_glTexEnvfv((GLenum)v[0], (GLenum)v[1], floats);
+      break;
+    case GD_LIST_glFogfv:
+      for (unsigned j = 0; j < 4; j++) floats[j] = (GLfloat)v[j + 1];
+      replay_glFogfv((GLenum)v[0], floats);
+      break;
+    case GD_LIST_glLightfv:
+      for (unsigned j = 0; j < 4; j++) floats[j] = (GLfloat)v[j + 2];
+      replay_glLightfv((GLenum)v[0], (GLenum)v[1], floats);
+      break;
+    case GD_LIST_glLightModelfv:
+      for (unsigned j = 0; j < 4; j++) floats[j] = (GLfloat)v[j + 1];
+      replay_glLightModelfv((GLenum)v[0], floats);
+      break;
+    case GD_LIST_glColorMaterial:
+      replay_glColorMaterial((GLenum)v[0], (GLenum)v[1]);
+      break;
     case GD_LIST_BASE:
       r->listBase = (GLuint)v[0];
       break;

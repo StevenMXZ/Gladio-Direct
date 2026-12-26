@@ -25,7 +25,16 @@ enum {
   GD_LIST_CALL,
   GD_LIST_BASE,
   GD_LIST_glTexGendv,
-  GD_LIST_RELATIVE_CALL
+  GD_LIST_RELATIVE_CALL,
+  GD_LIST_glBindTexture,
+  GD_LIST_glAlphaFunc,
+  GD_LIST_glBlendFunc,
+  GD_LIST_glDepthMask,
+  GD_LIST_glTexEnvfv,
+  GD_LIST_glFogfv,
+  GD_LIST_glLightfv,
+  GD_LIST_glLightModelfv,
+  GD_LIST_glColorMaterial
 };
 GDListStore *gd_lists_create(void);
 void gd_lists_destroy(GDListStore *);

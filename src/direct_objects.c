@@ -1,3 +1,4 @@
+#include "display_lists.h"
 #include "direct_api.h"
 #include <limits.h>
 /* Logical payload bytes; row padding/skip state does not add texels. */
@@ -140,8 +141,12 @@ API(void,glGenTextures,(GLsizei n,GLuint* ids)){
     for(int i=0;i<n;i++)ids[i]=GLTexture_create();
 }
 API(void,glBindTexture,(GLenum target,GLuint id)){
-    if(!gd_api_state_change())return;if(!tex_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
+    if(gd_list_record(GD_LIST_glBindTexture,(double[]){target,id},2))return;
+    if(!currentRenderer||currentRenderer->activeMesh){if(!gd_api_state_change())return;}
+    if(!tex_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
     if(target>=GL_TEXTURE_CUBE_MAP_POSITIVE_X&&target<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z){gd_api_error(GL_INVALID_ENUM);return;}
+    if(GLTexture_getBindingId(target)==id)return;
+    if(!gd_api_state_change())return;
     GLTexture* t=GLTexture_get(id);if(t->id&&t->bound&&t->type!=parseTexTarget(target)){gd_api_error(GL_INVALID_OPERATION);return;}
     GLTexture_bind(target,id);gd_collect_shared();
 }
