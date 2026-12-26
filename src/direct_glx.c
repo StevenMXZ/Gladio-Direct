@@ -459,6 +459,7 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
         glFinish();
         profile_swap_stage(p,stages,SWAP_FINISH,stage_start);
     }
+    GLRenderer_resetStreamKicks(currentRenderer);
     /* Bind the next idle image before handing the current one to X11. */
     bool resize_pending=width!=p->width||height!=p->height||depth!=p->depth;
     bool eligible=!p->directDisabled&&gd_context_can_direct()&&c->draw==c->read&&

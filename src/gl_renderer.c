@@ -227,6 +227,8 @@ static unsigned char* persistent_reserve_bound(GLRenderer* r, GLenum target, uns
             persistent_fail(r, s);
             return NULL;
         }
+        s->kickOffset = GD_STREAM_KICK_BYTES;
+        s->frameKicks = 0;
         if (r->profile.enabled) ++r->profile.persistentStores;
     }
     size_t offset = (s->offset + 15u) & ~(size_t)15u;
@@ -260,11 +262,22 @@ static unsigned char* persistent_reserve_bound(GLRenderer* r, GLenum target, uns
         }
         s->page = next;
         s->offset = offset = 0;
+        s->kickOffset = GD_STREAM_KICK_BYTES;
+        s->frameKicks = 0;
         s->sealed = false;
         if (r->profile.enabled) ++r->profile.persistentPages;
     }
     const size_t absolute = s->page * (size_t)GD_STREAM_PAGE_BYTES + offset;
     s->offset = offset + bytes;
+    if (offset > 0 && s->frameKicks < GD_STREAM_MAX_FRAME_KICKS &&
+        s->kickOffset && s->offset >= s->kickOffset) {
+        /* Kick previously queued draws on TBDR GPUs (e.g. Adreno) so games
+         * that call glFinish() per frame overlap GPU work with CPU submission
+         * while keeping large stream pages for big draws. */
+        glFlush();
+        ++s->frameKicks;
+        s->kickOffset = ((s->offset / GD_STREAM_KICK_BYTES) + 1u) * GD_STREAM_KICK_BYTES;
+    }
     if (!boundBuffer || *boundBuffer != s->name) {
         glBindBuffer(target, s->name);
         if (boundBuffer) *boundBuffer = s->name;
@@ -272,6 +285,15 @@ static unsigned char* persistent_reserve_bound(GLRenderer* r, GLenum target, uns
     *result = (GDStreamUpload){s->name, absolute};
     if (r->profile.enabled) ++r->profile.persistentUploads;
     return s->map + absolute;
+}
+
+void GLRenderer_resetStreamKicks(GLRenderer* r) {
+    if (!r) return;
+    for (unsigned i = 0; i < ARRAY_SIZE(r->persistent); ++i) {
+        GDPersistentStream* s = &r->persistent[i];
+        s->frameKicks = 0;
+        s->kickOffset = s->offset + GD_STREAM_KICK_BYTES;
+    }
 }
 
 static bool persistent_upload_bound(GLRenderer* r, GLenum target, unsigned slot,

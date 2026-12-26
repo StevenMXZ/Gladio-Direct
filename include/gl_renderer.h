@@ -165,12 +165,19 @@ typedef struct GDHostExtensions {
 } GDHostExtensions;
 
 /* Per-slot immutable upload store, with disjoint fenced pages. */
-enum { GD_STREAM_PAGES = 4, GD_STREAM_PAGE_BYTES = 4 * 1024 * 1024 };
+enum {
+    GD_STREAM_PAGES = 4,
+    GD_STREAM_PAGE_BYTES = 4 * 1024 * 1024,
+    GD_STREAM_KICK_BYTES = 256 * 1024,
+    GD_STREAM_MAX_FRAME_KICKS = 2
+};
 typedef struct GDPersistentStream {
     GLuint name;
     unsigned char* map;
     size_t offset;
+    size_t kickOffset;
     unsigned page;
+    unsigned frameKicks;
     bool sealed, disabled;
     GLsync fences[GD_STREAM_PAGES];
 } GDPersistentStream;
@@ -295,6 +302,7 @@ static inline bool GLRenderer_shouldDraw(const GLRenderer* r) {
 extern void GLRenderer_bindProgram(GLRenderer*, GLuint);
 extern GDStreamUpload GLRenderer_stream(GLRenderer*, GLenum, unsigned, size_t, const void*);
 extern void GLRenderer_destroyPersistentStreams(GLRenderer*);
+extern void GLRenderer_resetStreamKicks(GLRenderer*);
 extern void GLRenderer_profileReport(GLRenderer*);
 extern void GLRenderer_profileError(GLRenderer*, const char*);
 extern void GLRenderer_initOnEGLContext(GLRenderer* renderer);

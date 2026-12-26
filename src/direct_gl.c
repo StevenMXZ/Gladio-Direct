@@ -97,6 +97,7 @@ API(void, glFinish, (void)) { GD_STARTUP_WATCH();
     if(!state_change())return;
     uint64_t start=gd_profile_start(&currentRenderer->profile);
     if(!gd_glx_flush_front(true)){glFinish();GLRenderer_profileError(currentRenderer,"finish");}
+    GLRenderer_resetStreamKicks(currentRenderer);
     gd_profile_end(&currentRenderer->profile,GD_FINISH,start,0);
 }
 API(void, glFlush, (void)) { GD_STARTUP_WATCH(); if(state_change()&&!gd_glx_flush_front(false)){glFlush();GLRenderer_profileError(currentRenderer,"flush");} }
