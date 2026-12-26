@@ -757,6 +757,7 @@ static void setARBProgramUniforms(ShaderMaterial* material, ARBProgram* program)
 
 void ShaderMaterial_updatePointUniforms(ShaderMaterial* material, GLRenderer* renderer) {
     glUniform1f(material->location.point[0], renderer->state.point.size);
+    material->pointZero = (renderer->state.point.size == 0.0f);
     glUniform1f(material->location.point[1], renderer->state.point.sizeMin);
     glUniform1f(material->location.point[2], renderer->state.point.sizeMax);
     glUniform1f(material->location.point[4], renderer->state.point.distanceAttenuation[0]);

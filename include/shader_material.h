@@ -54,6 +54,7 @@ typedef struct MaterialOptions {
 typedef struct ShaderMaterial {
     GLuint program;
     unsigned texgenValid;
+    bool pointZero;
     unsigned char texgenState[MAX_TEXTURES][160];
     MaterialOptions key;
     struct {uint8_t size;unsigned char bytes[80];} fixedUniforms[3+MAX_TEXTURES+3];

@@ -420,6 +420,128 @@ static void normalizeTexCoords(GLTexture* texture, ArrayBuffer* texCoords) {
 static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
     Geometry* geometry = &renderer->geometry;
     GLuint boundArray = UINT32_MAX;
+
+    if (renderer->persistentStreams && renderer->host.bufferStorage && !renderer->persistent[1].disabled) {
+        size_t total = 0;
+        size_t offPos = 0, offCol = 0, offNorm = 0, offSec = 0, offFog = 0, offIdx = 0;
+        size_t offTex[MAX_TEXTURES] = {0};
+        bool usePos = attribLocations[POSITION_ARRAY_INDEX] != -1 && geometry->vertices.size > 0;
+        bool useCol = attribLocations[COLOR_ARRAY_INDEX] != -1 && geometry->colors.size > 0;
+        bool useNorm = attribLocations[NORMAL_ARRAY_INDEX] != -1 && geometry->normals.size > 0;
+        GLint secondary = attribLocations[SECONDARY_COLOR_ARRAY_INDEX];
+        GLint fog = attribLocations[FOG_COORD_ARRAY_INDEX];
+        bool useSec = secondary != -1 && geometry->secondaryColors.size > 0;
+        bool useFog = fog != -1 && geometry->fogCoords.size > 0;
+        bool useTex[MAX_TEXTURES] = {false};
+
+        if (usePos) { offPos = total; total = (total + geometry->vertices.size + 15u) & ~(size_t)15u; }
+        if (useCol) { offCol = total; total = (total + geometry->colors.size + 15u) & ~(size_t)15u; }
+        if (useNorm) { offNorm = total; total = (total + geometry->normals.size + 15u) & ~(size_t)15u; }
+        if (useSec) { offSec = total; total = (total + geometry->secondaryColors.size + 15u) & ~(size_t)15u; }
+        if (useFog) { offFog = total; total = (total + geometry->fogCoords.size + 15u) & ~(size_t)15u; }
+        for (int i = 0, j = TEXCOORD_ARRAY_INDEX; i < MAX_TEXTURES; i++, j++) {
+            if (attribLocations[j] != -1 && geometry->texCoords[i].size > 0) {
+                GLTexture* texture = renderer->clientState.texture[i][indexOfGLTarget(GL_TEXTURE_2D)];
+                if (texture && texture->normalizeCoords) normalizeTexCoords(texture, &geometry->texCoords[i]);
+                useTex[i] = true;
+                offTex[i] = total;
+                total = (total + geometry->texCoords[i].size + 15u) & ~(size_t)15u;
+            }
+        }
+        offIdx = total;
+        total += geometry->indices.size;
+
+        if (total > 0 && total <= 64u * 1024u) {
+            if (renderer->vertexScratchSize < total) {
+                void* next = realloc(renderer->vertexScratch, total);
+                if (next) {
+                    renderer->vertexScratch = next;
+                    renderer->vertexScratchSize = total;
+                }
+            }
+            if (renderer->vertexScratchSize >= total) {
+                unsigned char* dst = renderer->vertexScratch;
+                if (usePos) memcpy(dst + offPos, geometry->vertices.buffer, geometry->vertices.size);
+                if (useCol) memcpy(dst + offCol, geometry->colors.buffer, geometry->colors.size);
+                if (useNorm) memcpy(dst + offNorm, geometry->normals.buffer, geometry->normals.size);
+                if (useSec) memcpy(dst + offSec, geometry->secondaryColors.buffer, geometry->secondaryColors.size);
+                if (useFog) memcpy(dst + offFog, geometry->fogCoords.buffer, geometry->fogCoords.size);
+                for (int i = 0; i < MAX_TEXTURES; i++) {
+                    if (useTex[i]) memcpy(dst + offTex[i], geometry->texCoords[i].buffer, geometry->texCoords[i].size);
+                }
+                if (geometry->indices.size > 0) memcpy(dst + offIdx, geometry->indices.buffer, geometry->indices.size);
+
+                GDStreamUpload upload = stream_array_bound(renderer, 1, total, dst, &boundArray);
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, upload.buffer);
+                renderer->immediateIndexOffset = upload.offset + offIdx;
+
+                if (usePos) {
+                    GLRenderer_enableVertexAttribute(renderer, attribLocations[POSITION_ARRAY_INDEX]);
+                    glVertexAttribPointer(attribLocations[POSITION_ARRAY_INDEX], 4, GL_FLOAT, GL_FALSE, 0, (void*)(uintptr_t)(upload.offset + offPos));
+                }
+                if (attribLocations[COLOR_ARRAY_INDEX] != -1) {
+                    if (useCol) {
+                        GLRenderer_enableVertexAttribute(renderer, attribLocations[COLOR_ARRAY_INDEX]);
+                        glVertexAttribPointer(attribLocations[COLOR_ARRAY_INDEX], 4, GL_FLOAT, GL_FALSE, 0, (void*)(uintptr_t)(upload.offset + offCol));
+                    } else {
+                        GLRenderer_disableVertexAttribute(renderer, attribLocations[COLOR_ARRAY_INDEX]);
+                        glVertexAttrib4fv(attribLocations[COLOR_ARRAY_INDEX], renderer->state.color);
+                    }
+                }
+                if (attribLocations[NORMAL_ARRAY_INDEX] != -1) {
+                    if (useNorm) {
+                        GLRenderer_enableVertexAttribute(renderer, attribLocations[NORMAL_ARRAY_INDEX]);
+                        glVertexAttribPointer(attribLocations[NORMAL_ARRAY_INDEX], 3, GL_FLOAT, GL_FALSE, 0, (void*)(uintptr_t)(upload.offset + offNorm));
+                    } else {
+                        GLRenderer_disableVertexAttribute(renderer, attribLocations[NORMAL_ARRAY_INDEX]);
+                        glVertexAttrib3fv(attribLocations[NORMAL_ARRAY_INDEX], renderer->state.normal);
+                    }
+                }
+                if (secondary != -1) {
+                    if (useSec) {
+                        GLRenderer_enableVertexAttribute(renderer, secondary);
+                        glVertexAttribPointer(secondary, 4, GL_FLOAT, GL_FALSE, 0, (void*)(uintptr_t)(upload.offset + offSec));
+                    } else {
+                        GLRenderer_disableVertexAttribute(renderer, secondary);
+                        glVertexAttrib4fv(secondary, renderer->state.secondaryColor);
+                    }
+                }
+                if (fog != -1) {
+                    if (useFog) {
+                        GLRenderer_enableVertexAttribute(renderer, fog);
+                        glVertexAttribPointer(fog, 1, GL_FLOAT, GL_FALSE, 0, (void*)(uintptr_t)(upload.offset + offFog));
+                    } else {
+                        GLRenderer_disableVertexAttribute(renderer, fog);
+                        glVertexAttrib4f(fog, renderer->state.fogCoord, 0, 0, 1);
+                    }
+                }
+                for (int i = 0, j = TEXCOORD_ARRAY_INDEX; i < MAX_TEXTURES; i++, j++) {
+                    if (useTex[i]) {
+                        GLRenderer_enableVertexAttribute(renderer, attribLocations[j]);
+                        glVertexAttribPointer(attribLocations[j], 4, GL_FLOAT, GL_FALSE, 0, (void*)(uintptr_t)(upload.offset + offTex[i]));
+                    } else if (attribLocations[j] != -1) {
+                        GLRenderer_disableVertexAttribute(renderer, attribLocations[j]);
+                        float texCoord[4];
+                        memcpy(texCoord, renderer->state.texCoords[i], sizeof(texCoord));
+                        GLTexture* texture = renderer->clientState.texture[i][indexOfGLTarget(GL_TEXTURE_2D)];
+                        if (texture && texture->normalizeCoords && texture->width > 0 && texture->height > 0) {
+                            texCoord[0] /= texture->width;
+                            texCoord[1] /= texture->height;
+                        }
+                        glVertexAttrib4fv(attribLocations[j], texCoord);
+                    }
+                    geometry->texCoords[i].size = 0;
+                }
+                geometry->secondaryColors.size = geometry->fogCoords.size = 0;
+                geometry->indices.size = 0;
+                geometry->vertices.size = 0;
+                geometry->colors.size = 0;
+                geometry->normals.size = 0;
+                return;
+            }
+        }
+    }
+
     renderer->immediateIndexOffset=GLRenderer_stream(renderer,GL_ELEMENT_ARRAY_BUFFER,0,geometry->indices.size,geometry->indices.buffer).offset;
 
     if (attribLocations[POSITION_ARRAY_INDEX] != -1) {
@@ -1158,7 +1280,10 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
                 ShaderMaterial_updatePointUniforms(material, renderer);
                 updatePointSmoothTexture(renderer);
             }
-            else glUniform1f(material->location.point[0], 0.0f);
+            else if (!material->pointZero) {
+                glUniform1f(material->location.point[0], 0.0f);
+                material->pointZero = true;
+            }
         }
 
         int count = mesh->end - mesh->start;
