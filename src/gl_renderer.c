@@ -562,6 +562,7 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
                 geometry->vertices.size = 0;
                 geometry->colors.size = 0;
                 geometry->normals.size = 0;
+                renderer->batchAttribMask = 0;
                 return;
             }
         }
@@ -641,6 +642,7 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
     geometry->vertices.size = 0;
     geometry->colors.size = 0;
     geometry->normals.size = 0;
+    renderer->batchAttribMask = 0;
 }
 
 static GLenum parseDrawMode(GLenum drawMode, GLenum polygonMode) {
@@ -1497,6 +1499,7 @@ static void padBatchAttrib(GLRenderer* renderer, int arrayIdx, int vertexCount) 
     ENSURE_ARRAY_CAPACITY(targetSize, buffer->capacity, buffer->buffer, 1);
     for (int offset = buffer->size; offset < targetSize; offset += elementSize) memcpy(buffer->buffer + offset, value, elementSize);
     buffer->size = targetSize;
+    if (targetSize > 0) renderer->batchAttribMask |= (1u << arrayIdx);
 }
 
 // glColor/glNormal/glTexCoord/glMultiTexCoord
@@ -1551,12 +1554,12 @@ void GLRenderer_addVertex(GLRenderer* renderer, GLfloat x, GLfloat y, GLfloat z,
     int vertexCount = getBatchVertexCount(renderer);
     bool preTransform = renderer->batchPreTransformed;
     bool preTransformNormal = preTransform && renderer->state.lighting;
-    for (int arrayIdx = BATCH_ATTRIB_FIRST; arrayIdx < BATCH_ATTRIB_END; arrayIdx++) {
-        if (preTransformNormal && arrayIdx == NORMAL_ARRAY_INDEX) continue;
-        int comps;
-        float* value;
-        ArrayBuffer* buffer = getBatchAttrib(renderer, arrayIdx, &comps, &value);
-        if (buffer->size > 0) padBatchAttrib(renderer, arrayIdx, vertexCount + 1);
+    uint32_t mask = renderer->batchAttribMask;
+    if (preTransformNormal) mask &= ~(1u << NORMAL_ARRAY_INDEX);
+    while (mask) {
+        int arrayIdx = __builtin_ctz(mask);
+        mask &= mask - 1;
+        padBatchAttrib(renderer, arrayIdx, vertexCount + 1);
     }
 
     if (preTransform) {

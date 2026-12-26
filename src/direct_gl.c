@@ -141,8 +141,11 @@ API(void, glDisable, (GLenum cap)) {
     if (cap_unchanged(cap, false)) return;
     if (state_change()) GLRenderer_setCapabilityState(currentRenderer, cap, false, -1);
 }
+#define GD_LIST_RECORD(op, ...) \
+    (currentRenderer && currentRenderer->compilingList && !currentRenderer->listReplayDepth && \
+     gd_list_record((op), __VA_ARGS__))
 API(void, glBegin, (GLenum mode)) {
-    if(gd_list_record(GD_LIST_glBegin,(double[]){mode},1))return;
+    if(GD_LIST_RECORD(GD_LIST_glBegin,(double[]){mode},1))return;
 
     if (!ready()) return;
     if (currentRenderer->activeMesh) { set_error(GL_INVALID_OPERATION); return; }
@@ -153,14 +156,14 @@ API(void, glBegin, (GLenum mode)) {
     GLRenderer_beginImmediate(currentRenderer, mode);
 }
 API(void, glEnd, (void)) {
-    if(gd_list_record(GD_LIST_glEnd,NULL,0))return;
+    if(GD_LIST_RECORD(GD_LIST_glEnd,NULL,0))return;
 
     if (!ready()) return;
     if (!currentRenderer->activeMesh) { set_error(GL_INVALID_OPERATION); return; }
     GLRenderer_endImmediate(currentRenderer);
 }
 API(void, glVertex4f, (GLfloat x, GLfloat y, GLfloat z, GLfloat w)) {
-    if(gd_list_record(GD_LIST_glVertex4f,(double[]){x,y,z,w},4))return;
+    if(GD_LIST_RECORD(GD_LIST_glVertex4f,(double[]){x,y,z,w},4))return;
 
     if (!ready()) return;
     if (!currentRenderer->activeMesh) { set_error(GL_INVALID_OPERATION); return; }
@@ -170,7 +173,7 @@ API(void, glVertex3f, (GLfloat x, GLfloat y, GLfloat z)) { api_glVertex4f(x,y,z,
 API(void, glVertex2f, (GLfloat x, GLfloat y)) { api_glVertex4f(x,y,0,1); }
 API(void, glVertex3fv, (const GLfloat* v)) { api_glVertex3f(v[0],v[1],v[2]); }
 API(void, glColor4f, (GLfloat r, GLfloat g, GLfloat b, GLfloat a)) {
-    if(gd_list_record(GD_LIST_glColor4f,(double[]){r,g,b,a},4))return;
+    if(GD_LIST_RECORD(GD_LIST_glColor4f,(double[]){r,g,b,a},4))return;
 
     if (!ready()) return;
     const float value[] = {r,g,b,a};
@@ -183,19 +186,19 @@ API(void, glColor3f, (GLfloat r, GLfloat g, GLfloat b)) { api_glColor4f(r,g,b,1)
 API(void, glColor4fv, (const GLfloat* v)) { api_glColor4f(v[0],v[1],v[2],v[3]); }
 API(void, glColor4ub, (GLubyte r, GLubyte g, GLubyte b, GLubyte a)) { api_glColor4f(r/255.f,g/255.f,b/255.f,a/255.f); }
 API(void, glNormal3f, (GLfloat x, GLfloat y, GLfloat z)) {
-    if(gd_list_record(GD_LIST_glNormal3f,(double[]){x,y,z},3))return;
+    if(GD_LIST_RECORD(GD_LIST_glNormal3f,(double[]){x,y,z},3))return;
 
     if (!ready()) return;
     const float value[] = {x,y,z}; GLRenderer_setCurrentAttrib(currentRenderer, NORMAL_ARRAY_INDEX, value);
 }
 API(void, glTexCoord2f, (GLfloat s, GLfloat t)) {
-    if(gd_list_record(GD_LIST_glTexCoord2f,(double[]){s,t},2))return;
+    if(GD_LIST_RECORD(GD_LIST_glTexCoord2f,(double[]){s,t},2))return;
 
     if (!ready()) return;
     const float value[] = {s,t,0,1}; GLRenderer_setCurrentAttrib(currentRenderer, TEXCOORD_ARRAY_INDEX, value);
 }
 API(void, glMatrixMode, (GLenum mode)) {
-    if(gd_list_record(GD_LIST_glMatrixMode,(double[]){mode},1))return;
+    if(GD_LIST_RECORD(GD_LIST_glMatrixMode,(double[]){mode},1))return;
     if (currentRenderer && !currentRenderer->activeMesh &&
         mode >= GL_MODELVIEW && mode <= GL_TEXTURE &&
         currentRenderer->matrixIndex == (int)(mode - GL_MODELVIEW))
@@ -214,7 +217,7 @@ static int modelview_change(void) {
     return 1;
 }
 API(void, glLoadIdentity, (void)) {
-    if(gd_list_record(GD_LIST_glLoadIdentity,NULL,0))return;
+    if(GD_LIST_RECORD(GD_LIST_glLoadIdentity,NULL,0))return;
  if (modelview_change()) mat4_identity(GLRenderer_getCurrentMatrix(currentRenderer)); }
 API(void, glLoadMatrixf, (const GLfloat* matrix)) {
     if(currentRenderer && currentRenderer->compilingList && !currentRenderer->listReplayDepth) {
@@ -237,28 +240,28 @@ API(void, glMultMatrixf, (const GLfloat* matrix)) {
     mat4_multiply(current, current, (float*)matrix);
 }
 API(void, glPushMatrix, (void)) {
-    if(gd_list_record(GD_LIST_glPushMatrix,NULL,0))return;
+    if(GD_LIST_RECORD(GD_LIST_glPushMatrix,NULL,0))return;
     if (!ready()) return;
     if (currentRenderer->activeMesh) { set_error(GL_INVALID_OPERATION); return; }
     GLRenderer_pushMatrix(currentRenderer);
 }
 API(void, glPopMatrix, (void)) {
-    if(gd_list_record(GD_LIST_glPopMatrix,NULL,0))return;
+    if(GD_LIST_RECORD(GD_LIST_glPopMatrix,NULL,0))return;
  if (modelview_change()) GLRenderer_popMatrix(currentRenderer); }
 API(void, glTranslatef, (GLfloat x, GLfloat y, GLfloat z)) {
-    if(gd_list_record(GD_LIST_glTranslatef,(double[]){x,y,z},3))return;
+    if(GD_LIST_RECORD(GD_LIST_glTranslatef,(double[]){x,y,z},3))return;
 
     if (!modelview_change()) return;
     float* m = GLRenderer_getCurrentMatrix(currentRenderer); mat4_translate(m,m,x,y,z);
 }
 API(void, glScalef, (GLfloat x, GLfloat y, GLfloat z)) {
-    if(gd_list_record(GD_LIST_glScalef,(double[]){x,y,z},3))return;
+    if(GD_LIST_RECORD(GD_LIST_glScalef,(double[]){x,y,z},3))return;
 
     if (!modelview_change()) return;
     float* m = GLRenderer_getCurrentMatrix(currentRenderer); mat4_scale(m,m,x,y,z);
 }
 API(void, glRotatef, (GLfloat angle, GLfloat x, GLfloat y, GLfloat z)) {
-    if(gd_list_record(GD_LIST_glRotatef,(double[]){angle,x,y,z},4))return;
+    if(GD_LIST_RECORD(GD_LIST_glRotatef,(double[]){angle,x,y,z},4))return;
 
     if (!modelview_change()) return;
     float* m = GLRenderer_getCurrentMatrix(currentRenderer); mat4_rotate(m,m,angle * (3.14159265358979323846f / 180.f),x,y,z);
