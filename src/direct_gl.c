@@ -204,9 +204,18 @@ API(void, glMatrixMode, (GLenum mode)) {
     if (mode < GL_MODELVIEW || mode > GL_TEXTURE) { set_error(GL_INVALID_ENUM); return; }
     currentRenderer->matrixIndex = mode - GL_MODELVIEW;
 }
+static int modelview_change(void) {
+    if (!ready()) return 0;
+    if (currentRenderer->activeMesh) { set_error(GL_INVALID_OPERATION); return 0; }
+    if (currentRenderer->matrixIndex == MODEL_VIEW_MATRIX_INDEX &&
+        (ArrayDeque_isEmpty(&currentRenderer->meshes) || currentRenderer->batchPreTransformed))
+        return 1;
+    GLRenderer_drawImmediate(currentRenderer);
+    return 1;
+}
 API(void, glLoadIdentity, (void)) {
     if(gd_list_record(GD_LIST_glLoadIdentity,NULL,0))return;
- if (state_change()) mat4_identity(GLRenderer_getCurrentMatrix(currentRenderer)); }
+ if (modelview_change()) mat4_identity(GLRenderer_getCurrentMatrix(currentRenderer)); }
 API(void, glLoadMatrixf, (const GLfloat* matrix)) {
     if(currentRenderer && currentRenderer->compilingList && !currentRenderer->listReplayDepth) {
         double values[18] = {0};
@@ -214,7 +223,7 @@ API(void, glLoadMatrixf, (const GLfloat* matrix)) {
         if(gd_list_record(GD_LIST_glLoadMatrixf,values,0+16))return;
     }
 
-    if (state_change()) memcpy(GLRenderer_getCurrentMatrix(currentRenderer),matrix,MAT4_SIZE);
+    if (modelview_change()) memcpy(GLRenderer_getCurrentMatrix(currentRenderer),matrix,MAT4_SIZE);
 }
 API(void, glMultMatrixf, (const GLfloat* matrix)) {
     if(currentRenderer && currentRenderer->compilingList && !currentRenderer->listReplayDepth) {
@@ -223,36 +232,39 @@ API(void, glMultMatrixf, (const GLfloat* matrix)) {
         if(gd_list_record(GD_LIST_glMultMatrixf,values,0+16))return;
     }
 
-    if (!state_change()) return;
+    if (!modelview_change()) return;
     float* current = GLRenderer_getCurrentMatrix(currentRenderer);
     mat4_multiply(current, current, (float*)matrix);
 }
 API(void, glPushMatrix, (void)) {
     if(gd_list_record(GD_LIST_glPushMatrix,NULL,0))return;
- if (state_change()) GLRenderer_pushMatrix(currentRenderer); }
+    if (!ready()) return;
+    if (currentRenderer->activeMesh) { set_error(GL_INVALID_OPERATION); return; }
+    GLRenderer_pushMatrix(currentRenderer);
+}
 API(void, glPopMatrix, (void)) {
     if(gd_list_record(GD_LIST_glPopMatrix,NULL,0))return;
- if (state_change()) GLRenderer_popMatrix(currentRenderer); }
+ if (modelview_change()) GLRenderer_popMatrix(currentRenderer); }
 API(void, glTranslatef, (GLfloat x, GLfloat y, GLfloat z)) {
     if(gd_list_record(GD_LIST_glTranslatef,(double[]){x,y,z},3))return;
 
-    if (!state_change()) return;
+    if (!modelview_change()) return;
     float* m = GLRenderer_getCurrentMatrix(currentRenderer); mat4_translate(m,m,x,y,z);
 }
 API(void, glScalef, (GLfloat x, GLfloat y, GLfloat z)) {
     if(gd_list_record(GD_LIST_glScalef,(double[]){x,y,z},3))return;
 
-    if (!state_change()) return;
+    if (!modelview_change()) return;
     float* m = GLRenderer_getCurrentMatrix(currentRenderer); mat4_scale(m,m,x,y,z);
 }
 API(void, glRotatef, (GLfloat angle, GLfloat x, GLfloat y, GLfloat z)) {
     if(gd_list_record(GD_LIST_glRotatef,(double[]){angle,x,y,z},4))return;
 
-    if (!state_change()) return;
+    if (!modelview_change()) return;
     float* m = GLRenderer_getCurrentMatrix(currentRenderer); mat4_rotate(m,m,angle * (3.14159265358979323846f / 180.f),x,y,z);
 }
 API(void, glOrtho, (double l,double r,double b,double t,double n,double f)) {
-    if (!state_change()) return;
+    if (!modelview_change()) return;
     if (l==r || b==t || n==f) { set_error(GL_INVALID_VALUE); return; }
     float m[16]; mat4_ortho(m,l,r,t,b,n,f); api_glMultMatrixf(m);
 }

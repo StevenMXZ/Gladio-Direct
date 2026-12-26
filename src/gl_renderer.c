@@ -460,7 +460,7 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
         offIdx = total;
         total += geometry->indices.size;
 
-        if (total > 0 && total <= 256u * 1024u) {
+        if (total > 0 && total <= 1024u * 1024u) {
             if (renderer->immediateStateDirty && renderer->immediateBoundBuffer)
                 boundArray = renderer->immediateBoundBuffer;
             uint64_t streamStart = gd_profile_start(&renderer->profile);
@@ -1279,7 +1279,7 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
         material = setCurrentMaterial(renderer, &options);
         if(!material){
             while(!ArrayDeque_isEmpty(&renderer->meshes)){Mesh* failed=ArrayDeque_removeFirst(&renderer->meshes);MEMFREE(failed);}
-            renderer->geometry.indices.position=0;renderer->geometry.vertices.position=0;return;
+            renderer->geometry.indices.position=0;renderer->geometry.vertices.position=0;renderer->batchPreTransformed=false;return;
         }
         updateVertexBuffers(renderer, material->location.attributes);
     }
@@ -1292,7 +1292,7 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
             ARBProgram* vp=clientState->arbProgram[0];
             if(!vp||!vp->material){
                 while(!ArrayDeque_isEmpty(&renderer->meshes)){Mesh* failed=ArrayDeque_removeFirst(&renderer->meshes);MEMFREE(failed);}
-                renderer->geometry.indices.position=0;renderer->geometry.vertices.position=0;return;
+                renderer->geometry.indices.position=0;renderer->geometry.vertices.position=0;renderer->batchPreTransformed=false;return;
             }
             updateVertexBuffers(renderer,vp->material->location.attributes);
         }
@@ -1326,6 +1326,7 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
 
     renderer->geometry.indices.position = 0;
     renderer->geometry.vertices.position = 0;
+    renderer->batchPreTransformed = false;
 
     if (!clientState->program && !ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) &&
         renderer->immediateBoundBuffer != 0) {
@@ -1370,8 +1371,22 @@ void GLRenderer_restoreImmediateState(GLRenderer* renderer) {
     renderer->immediateBoundBuffer = 0;
 }
 
+static bool can_pretransform_modelview(GLRenderer* r) {
+    if (r->clientState.program || ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
+        ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB))
+        return false;
+    for (int i = 0; i < MAX_TEXTURES; i++)
+        if (r->state.enabledTextures[i] && r->state.texGen[i].enabled)
+            return false;
+    return true;
+}
+
 void GLRenderer_beginImmediate(GLRenderer* renderer, GLenum mode) {
     if (renderer->activeMesh) return;
+    if (renderer->geometry.vertices.position >= 8192 && !ArrayDeque_isEmpty(&renderer->meshes))
+        GLRenderer_drawImmediate(renderer);
+    if (ArrayDeque_isEmpty(&renderer->meshes))
+        renderer->batchPreTransformed = can_pretransform_modelview(renderer);
     Mesh* prevMesh = ArrayDeque_getLast(&renderer->meshes);
     if (prevMesh && parseDrawMode(prevMesh->mode, renderer->state.polygonMode) == GL_TRIANGLES &&
         parseDrawMode(mode, renderer->state.polygonMode) == GL_TRIANGLES) {
@@ -1489,6 +1504,11 @@ void GLRenderer_setCurrentAttrib(GLRenderer* renderer, int arrayIdx, const float
     int comps;
     float* value;
     ArrayBuffer* buffer = getBatchAttrib(renderer, arrayIdx, &comps, &value);
+    if (arrayIdx == NORMAL_ARRAY_INDEX && renderer->batchPreTransformed && renderer->state.lighting) {
+        memcpy(value, newValue, comps * sizeof(float));
+        buffer->position++;
+        return;
+    }
     if (buffer->size == 0) {
         int vertexCount = getBatchVertexCount(renderer);
         if (vertexCount > 0 && memcmp(value, newValue, comps * sizeof(float)) != 0) padBatchAttrib(renderer, arrayIdx, vertexCount);
@@ -1529,14 +1549,33 @@ void GLRenderer_addVertex(GLRenderer* renderer, GLfloat x, GLfloat y, GLfloat z,
 
     // attributes that the batch keeps per vertex get the current value
     int vertexCount = getBatchVertexCount(renderer);
+    bool preTransform = renderer->batchPreTransformed;
+    bool preTransformNormal = preTransform && renderer->state.lighting;
     for (int arrayIdx = BATCH_ATTRIB_FIRST; arrayIdx < BATCH_ATTRIB_END; arrayIdx++) {
+        if (preTransformNormal && arrayIdx == NORMAL_ARRAY_INDEX) continue;
         int comps;
         float* value;
         ArrayBuffer* buffer = getBatchAttrib(renderer, arrayIdx, &comps, &value);
         if (buffer->size > 0) padBatchAttrib(renderer, arrayIdx, vertexCount + 1);
     }
 
-    ArrayBuffer_putFloat4(&renderer->geometry.vertices, x, y, z, w);
+    if (preTransform) {
+        const float* m = GLRenderer_getMatrixFromStack(renderer, MODEL_VIEW_MATRIX_INDEX);
+        float tx = m[0]*x + m[4]*y + m[8]*z + m[12]*w;
+        float ty = m[1]*x + m[5]*y + m[9]*z + m[13]*w;
+        float tz = m[2]*x + m[6]*y + m[10]*z + m[14]*w;
+        float tw = m[3]*x + m[7]*y + m[11]*z + m[15]*w;
+        if (preTransformNormal) {
+            const float* n = renderer->state.normal;
+            float tnx = m[0]*n[0] + m[4]*n[1] + m[8]*n[2];
+            float tny = m[1]*n[0] + m[5]*n[1] + m[9]*n[2];
+            float tnz = m[2]*n[0] + m[6]*n[1] + m[10]*n[2];
+            ArrayBuffer_putFloat3(&renderer->geometry.normals, tnx, tny, tnz);
+        }
+        ArrayBuffer_putFloat4(&renderer->geometry.vertices, tx, ty, tz, tw);
+    } else {
+        ArrayBuffer_putFloat4(&renderer->geometry.vertices, x, y, z, w);
+    }
     int index = renderer->geometry.vertices.position++;
     GLRenderer_addArrayElement(renderer, index);
 }

@@ -847,7 +847,10 @@ static bool fixed_uniform_changed(ShaderMaterial* m, unsigned slot, const void* 
 void ShaderMaterial_updateUniforms(ShaderMaterial* material, GLRenderer* renderer, MaterialOptions* options) {
     bool cache=!options->vertexProgram&&!options->fragmentProgram;
     if (options->transformVertex) {
-        const float* mv=GLRenderer_getMatrixFromStack(renderer, MODEL_VIEW_MATRIX_INDEX);
+        static const float identityMat[16] = IDENTITY_MATRIX;
+        const float* mv = renderer->batchPreTransformed
+            ? identityMat
+            : GLRenderer_getMatrixFromStack(renderer, MODEL_VIEW_MATRIX_INDEX);
         const float* proj=GLRenderer_getMatrixFromStack(renderer, PROJECTION_MATRIX_INDEX);
         if(fixed_uniform_changed(material,0,mv,16*sizeof(float),cache))
             glUniformMatrix4fv(material->location.modelViewMatrix,1,GL_FALSE,mv);

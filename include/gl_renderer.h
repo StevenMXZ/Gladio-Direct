@@ -227,7 +227,7 @@ typedef struct GLRenderer {
     GLuint legacyFastVAO;
     uint32_t legacyFastEnabled;
     uint32_t nonZeroDivisorMask;
-    bool blendFuncKnown, depthMaskKnown, depthMask, immediateStateDirty;
+    bool blendFuncKnown, depthMaskKnown, depthMask, immediateStateDirty, batchPreTransformed;
     GLenum blendSrc, blendDst;
     GLuint immediateBoundBuffer;
     struct { GLsizei width, height; GLint internalFormat; } proxyTex2D[31];
