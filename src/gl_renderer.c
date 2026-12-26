@@ -190,13 +190,13 @@ static void persistent_fail(GLRenderer* r, GDPersistentStream* s) {
     if (r->profile.enabled) ++r->profile.persistentFailures;
 }
 
-static bool persistent_upload_bound(GLRenderer* r, GLenum target, unsigned slot,
-                                    size_t bytes, const void* data, GDStreamUpload* result,
-                                    GLuint* boundBuffer) {
+static unsigned char* persistent_reserve_bound(GLRenderer* r, GLenum target, unsigned slot,
+                                               size_t bytes, GDStreamUpload* result,
+                                               GLuint* boundBuffer) {
     GDPersistentStream* s = &r->persistent[slot];
     if (!r->persistentStreams || !r->host.bufferStorage || s->disabled ||
-        !data || !bytes || bytes > 256u * 1024u)
-        return false;
+        !bytes || bytes > 256u * 1024u)
+        return NULL;
     if (!s->name) {
         /* Preserve an application error before probing an optional path. */
         GLenum prior = glGetError();
@@ -205,7 +205,7 @@ static bool persistent_upload_bound(GLRenderer* r, GLenum target, unsigned slot,
         if (!s->name) {
             (void)glGetError();
             persistent_fail(r, s);
-            return false;
+            return NULL;
         }
         glBindBuffer(target, s->name);
         if (boundBuffer) *boundBuffer = s->name;
@@ -225,7 +225,7 @@ static bool persistent_upload_bound(GLRenderer* r, GLenum target, unsigned slot,
             s->map = NULL;
             if (boundBuffer) *boundBuffer = UINT32_MAX;
             persistent_fail(r, s);
-            return false;
+            return NULL;
         }
         if (r->profile.enabled) ++r->profile.persistentStores;
     }
@@ -239,7 +239,7 @@ static bool persistent_upload_bound(GLRenderer* r, GLenum target, unsigned slot,
             if (!s->fences[s->page]) {
                 (void)glGetError();
                 persistent_fail(r, s);
-                return false;
+                return NULL;
             }
             s->sealed = true;
         }
@@ -248,12 +248,12 @@ static bool persistent_upload_bound(GLRenderer* r, GLenum target, unsigned slot,
             GLenum status = glClientWaitSync(s->fences[next], 0, 0);
             if (status == GL_TIMEOUT_EXPIRED) {
                 if (r->profile.enabled) ++r->profile.persistentBusy;
-                return false;
+                return NULL;
             }
             if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED) {
                 (void)glGetError();
                 persistent_fail(r, s);
-                return false;
+                return NULL;
             }
             glDeleteSync(s->fences[next]);
             s->fences[next] = NULL;
@@ -264,9 +264,6 @@ static bool persistent_upload_bound(GLRenderer* r, GLenum target, unsigned slot,
         if (r->profile.enabled) ++r->profile.persistentPages;
     }
     const size_t absolute = s->page * (size_t)GD_STREAM_PAGE_BYTES + offset;
-    /* Coherent persistent mappings make CPU writes visible to subsequently
-     * issued GL commands without a per-draw map, unmap or flush. */
-    memcpy(s->map + absolute, data, bytes);
     s->offset = offset + bytes;
     if (!boundBuffer || *boundBuffer != s->name) {
         glBindBuffer(target, s->name);
@@ -274,6 +271,18 @@ static bool persistent_upload_bound(GLRenderer* r, GLenum target, unsigned slot,
     }
     *result = (GDStreamUpload){s->name, absolute};
     if (r->profile.enabled) ++r->profile.persistentUploads;
+    return s->map + absolute;
+}
+
+static bool persistent_upload_bound(GLRenderer* r, GLenum target, unsigned slot,
+                                    size_t bytes, const void* data, GDStreamUpload* result,
+                                    GLuint* boundBuffer) {
+    if (!data) return false;
+    unsigned char* dst = persistent_reserve_bound(r, target, slot, bytes, result, boundBuffer);
+    if (!dst) return false;
+    /* Coherent persistent mappings make CPU writes visible to subsequently
+     * issued GL commands without a per-draw map, unmap or flush. */
+    memcpy(dst, data, bytes);
     return true;
 }
 
@@ -452,15 +461,24 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
         total += geometry->indices.size;
 
         if (total > 0 && total <= 256u * 1024u) {
-            if (renderer->vertexScratchSize < total) {
-                void* next = realloc(renderer->vertexScratch, total);
-                if (next) {
-                    renderer->vertexScratch = next;
-                    renderer->vertexScratchSize = total;
+            if (renderer->immediateStateDirty && renderer->immediateBoundBuffer)
+                boundArray = renderer->immediateBoundBuffer;
+            uint64_t streamStart = gd_profile_start(&renderer->profile);
+            GDStreamUpload upload = {0, 0};
+            unsigned char* dst = persistent_reserve_bound(renderer, GL_ARRAY_BUFFER, 1, total, &upload, &boundArray);
+            bool directMap = (dst != NULL);
+            if (!directMap) {
+                if (renderer->vertexScratchSize < total) {
+                    void* next = realloc(renderer->vertexScratch, total);
+                    if (next) {
+                        renderer->vertexScratch = next;
+                        renderer->vertexScratchSize = total;
+                    }
                 }
+                if (renderer->vertexScratchSize >= total)
+                    dst = renderer->vertexScratch;
             }
-            if (renderer->vertexScratchSize >= total) {
-                unsigned char* dst = renderer->vertexScratch;
+            if (dst) {
                 if (usePos) memcpy(dst + offPos, geometry->vertices.buffer, geometry->vertices.size);
                 if (useCol) memcpy(dst + offCol, geometry->colors.buffer, geometry->colors.size);
                 if (useNorm) memcpy(dst + offNorm, geometry->normals.buffer, geometry->normals.size);
@@ -471,9 +489,11 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
                 }
                 if (geometry->indices.size > 0) memcpy(dst + offIdx, geometry->indices.buffer, geometry->indices.size);
 
-                if (renderer->immediateStateDirty && renderer->immediateBoundBuffer)
-                    boundArray = renderer->immediateBoundBuffer;
-                GDStreamUpload upload = stream_array_bound(renderer, 1, total, dst, &boundArray);
+                if (directMap) {
+                    gd_profile_end(&renderer->profile, GD_STREAM, streamStart, total);
+                } else {
+                    upload = stream_array_bound(renderer, 1, total, dst, &boundArray);
+                }
                 if (!renderer->immediateStateDirty || renderer->immediateBoundBuffer != upload.buffer) {
                     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, upload.buffer);
                 }
