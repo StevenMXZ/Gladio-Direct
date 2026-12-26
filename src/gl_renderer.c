@@ -996,6 +996,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     }
     if (extent > INT_MAX || indexBytes > INT_MAX)
         return reject_legacy(r, GD_BOUNDS);
+    GLBuffer *boundBuffers[VERTEX_ATTRIB_COUNT] = {0};
     for (unsigned i = 0; i < numArrays; i++) {
         GLVertexAttrib *a = &arrays[i];
         if (!a->state || locations[i] < 0)
@@ -1010,6 +1011,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             uint64_t start = (uintptr_t)a->pointer + offset;
             if (!b || start > (uint64_t)b->size || bytes > (uint64_t)b->size - start)
                 return reject_legacy(r, GD_BOUNDS);
+            boundBuffers[i] = b;
         }
     }
     // Sparse legacy indices can span a very large client allocation. Gather
@@ -1054,37 +1056,39 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     unsigned groupCount = 0;
     size_t total = 0;
     uint32_t grouped = 0;
-    for (unsigned i = 0; i < numArrays; i++) {
-        GLVertexAttrib *a = &arrays[i];
-        if (!a->state || a->boundArrayBuffer || (grouped & (1u << i)) || locations[i] < 0)
-            continue;
-        uintptr_t low = (uintptr_t)a->pointer, high = low + a->size * legacy_component_size(a->type);
-        uint32_t group = 1u << i;
-        for (unsigned j = i + 1; j < numArrays; j++) {
-            GLVertexAttrib *b = &arrays[j];
-            if (!b->state || b->boundArrayBuffer || (grouped & (1u << j)) || b->stride != a->stride ||
-                locations[j] < 0)
+    if (client) {
+        for (unsigned i = 0; i < numArrays; i++) {
+            GLVertexAttrib *a = &arrays[i];
+            if (!a->state || a->boundArrayBuffer || (grouped & (1u << i)) || locations[i] < 0)
                 continue;
-            uintptr_t address = (uintptr_t)b->pointer;
-            uintptr_t lowest = MIN(address, low),
-                      highest = MAX(high, address + b->size * legacy_component_size(b->type));
-            if (highest - lowest > (uintptr_t)a->stride)
-                continue;
-            low = lowest;
-            high = highest;
-            group |= 1u << j;
+            uintptr_t low = (uintptr_t)a->pointer, high = low + a->size * legacy_component_size(a->type);
+            uint32_t group = 1u << i;
+            for (unsigned j = i + 1; j < numArrays; j++) {
+                GLVertexAttrib *b = &arrays[j];
+                if (!b->state || b->boundArrayBuffer || (grouped & (1u << j)) || b->stride != a->stride ||
+                    locations[j] < 0)
+                    continue;
+                uintptr_t address = (uintptr_t)b->pointer;
+                uintptr_t lowest = MIN(address, low),
+                          highest = MAX(high, address + b->size * legacy_component_size(b->type));
+                if (highest - lowest > (uintptr_t)a->stride)
+                    continue;
+                low = lowest;
+                high = highest;
+                group |= 1u << j;
+            }
+            size_t size = ((compact ? (uint64_t)count : extent) - 1) * a->stride + high - low;
+            total = (total + 15u) & ~(size_t)15u;
+            groups[groupCount].low = low;
+            groups[groupCount].high = high;
+            groups[groupCount].offset = total;
+            groups[groupCount].bytes = size;
+            groups[groupCount].mask = group;
+            groups[groupCount].stride = a->stride;
+            ++groupCount;
+            grouped |= group;
+            total += size;
         }
-        size_t size = ((compact ? (uint64_t)count : extent) - 1) * a->stride + high - low;
-        total = (total + 15u) & ~(size_t)15u;
-        groups[groupCount].low = low;
-        groups[groupCount].high = high;
-        groups[groupCount].offset = total;
-        groups[groupCount].bytes = size;
-        groups[groupCount].mask = group;
-        groups[groupCount].stride = a->stride;
-        ++groupCount;
-        grouped |= group;
-        total += size;
     }
     // Batch the client index payload with the vertex payload in the same store.
     // GLES buffers can serve both targets; the VAO still owns the index binding.
@@ -1159,7 +1163,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             GLVertexAttrib desired = *a;
             desired.boundArrayBuffer = buffer;
             desired.pointer = (void *)ptr;
-            GLBuffer *object = a->boundArrayBuffer ? SparseArray_get(s->buffers, a->boundArrayBuffer) : NULL;
+            GLBuffer *object = boundBuffers[i];
             uint64_t generation = object ? object->generation : 0;
             GLVertexAttrib *old = &r->fastAttributes[loc];
             if (r->fastGenerations[loc] != generation || old->boundArrayBuffer != buffer ||

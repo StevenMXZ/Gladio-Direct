@@ -333,23 +333,46 @@ API(void, glCallList, (GLuint name)) {
     GLfloat floats[16];
     switch (c->opcode) {
     case GD_LIST_glBegin:
-      replay_glBegin(u[0]);
+      if (r->activeMesh) {
+        gd_api_error(GL_INVALID_OPERATION);
+      } else if (u[0] > GL_POLYGON) {
+        gd_api_error(GL_INVALID_ENUM);
+      } else if (r->clipHeight && (u[0] == GL_POINTS ||
+                 (r->clientState.program && r->clientState.program->directUnsafe) ||
+                 ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
+                 ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB)) &&
+                 !gd_glx_require_unflipped("immediate-coordinates")) {
+        break;
+      } else {
+        GLRenderer_beginImmediate(r, u[0]);
+      }
       break;
     case GD_LIST_glEnd:
-      replay_glEnd();
+      if (!r->activeMesh)
+        gd_api_error(GL_INVALID_OPERATION);
+      else
+        GLRenderer_endImmediate(r);
       break;
     case GD_LIST_glVertex4f:
-      replay_glVertex4f(f[0], f[1], f[2], f[3]);
+      if (r->activeMesh)
+        GLRenderer_addVertex(r, f[0], f[1], f[2], f[3]);
+      else
+        gd_api_error(GL_INVALID_OPERATION);
       break;
     case GD_LIST_glColor4f:
-      replay_glColor4f(f[0], f[1], f[2], f[3]);
+      GLRenderer_setCurrentAttrib(r, COLOR_ARRAY_INDEX, f);
+      if (r->state.colorMaterial.enabled)
+        GLRenderer_setMaterialParams(r, r->state.colorMaterial.face,
+                                     r->state.colorMaterial.mode, (void *)f);
       break;
     case GD_LIST_glNormal3f:
-      replay_glNormal3f(f[0], f[1], f[2]);
+      GLRenderer_setCurrentAttrib(r, NORMAL_ARRAY_INDEX, f);
       break;
-    case GD_LIST_glTexCoord2f:
-      replay_glTexCoord2f(f[0], f[1]);
+    case GD_LIST_glTexCoord2f: {
+      const float tc[4] = {f[0], f[1], 0.0f, 1.0f};
+      GLRenderer_setCurrentAttrib(r, TEXCOORD_ARRAY_INDEX, tc);
       break;
+    }
     case GD_LIST_glMaterialfv:
       for (unsigned j = 0; j < 4; j++)
         floats[j] = (GLfloat)v[j + 2];
@@ -362,7 +385,11 @@ API(void, glCallList, (GLuint name)) {
       replay_glMatrixMode(u[0]);
       break;
     case GD_LIST_glLoadIdentity:
-      replay_glLoadIdentity();
+      if (!r->activeMesh && (r->matrixIndex == MODEL_VIEW_MATRIX_INDEX &&
+          (ArrayDeque_isEmpty(&r->meshes) || r->batchPreTransformed)))
+        mat4_identity(GLRenderer_getCurrentMatrix(r));
+      else
+        replay_glLoadIdentity();
       break;
     case GD_LIST_glLoadMatrixf:
       for (unsigned j = 0; j < 16; j++)
@@ -375,19 +402,44 @@ API(void, glCallList, (GLuint name)) {
       replay_glMultMatrixf(floats);
       break;
     case GD_LIST_glPushMatrix:
-      replay_glPushMatrix();
+      if (r->activeMesh)
+        gd_api_error(GL_INVALID_OPERATION);
+      else
+        GLRenderer_pushMatrix(r);
       break;
     case GD_LIST_glPopMatrix:
-      replay_glPopMatrix();
+      if (!r->activeMesh && (r->matrixIndex == MODEL_VIEW_MATRIX_INDEX &&
+          (ArrayDeque_isEmpty(&r->meshes) || r->batchPreTransformed)))
+        GLRenderer_popMatrix(r);
+      else
+        replay_glPopMatrix();
       break;
     case GD_LIST_glTranslatef:
-      replay_glTranslatef(f[0], f[1], f[2]);
+      if (!r->activeMesh && (r->matrixIndex == MODEL_VIEW_MATRIX_INDEX &&
+          (ArrayDeque_isEmpty(&r->meshes) || r->batchPreTransformed))) {
+        float *m = GLRenderer_getCurrentMatrix(r);
+        mat4_translate(m, m, f[0], f[1], f[2]);
+      } else {
+        replay_glTranslatef(f[0], f[1], f[2]);
+      }
       break;
     case GD_LIST_glScalef:
-      replay_glScalef(f[0], f[1], f[2]);
+      if (!r->activeMesh && (r->matrixIndex == MODEL_VIEW_MATRIX_INDEX &&
+          (ArrayDeque_isEmpty(&r->meshes) || r->batchPreTransformed))) {
+        float *m = GLRenderer_getCurrentMatrix(r);
+        mat4_scale(m, m, f[0], f[1], f[2]);
+      } else {
+        replay_glScalef(f[0], f[1], f[2]);
+      }
       break;
     case GD_LIST_glRotatef:
-      replay_glRotatef(f[0], f[1], f[2], f[3]);
+      if (!r->activeMesh && (r->matrixIndex == MODEL_VIEW_MATRIX_INDEX &&
+          (ArrayDeque_isEmpty(&r->meshes) || r->batchPreTransformed))) {
+        float *m = GLRenderer_getCurrentMatrix(r);
+        mat4_rotate(m, m, f[0] * (3.14159265358979323846f / 180.f), f[1], f[2], f[3]);
+      } else {
+        replay_glRotatef(f[0], f[1], f[2], f[3]);
+      }
       break;
     case GD_LIST_glEnable:
       replay_glEnable(u[0]);
