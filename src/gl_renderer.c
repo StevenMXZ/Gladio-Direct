@@ -819,6 +819,7 @@ static void restore_legacy_bindings(GLRenderer *r) {
     glBindVertexArray(r->clientState.vao->name);
     GLBuffer *binding = GLBuffer_getBound(GL_ARRAY_BUFFER);
     glBindBuffer(GL_ARRAY_BUFFER, binding ? binding->id : 0);
+    r->legacyFastBound = false;
 }
 /* The zero-based quad topology is immutable. Grow a private EBO only when
  * needed; never rewrite a live index range with SubData. */
@@ -849,7 +850,7 @@ static bool bind_quad_indices(GLRenderer *r, unsigned count) {
 }
 bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei count, GLenum type,
                                const void *indices, GLuint rangeStart, GLuint rangeEnd) {
-    GLRenderer_restoreImmediateState(r);
+    if (r->immediateStateDirty) GLRenderer_restoreImmediateState(r);
     GLClientState *s = &r->clientState;
     bool genericOnly=s->program && (!s->vao->attribs[POSITION_ARRAY_INDEX].state ||
                                     !s->program->hasBuiltinAttributes);
@@ -1036,7 +1037,10 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         glGenVertexArrays(1, &r->legacyFastVAO);
     if (!r->legacyFastVAO)
         return reject_legacy(r, GD_MATERIAL);
-    glBindVertexArray(r->legacyFastVAO);
+    if (!r->legacyFastBound) {
+        glBindVertexArray(r->legacyFastVAO);
+        r->legacyFastBound = true;
+    }
     uint32_t enabled = 0;
     // Each interleaved client block is uploaded once. Pointers do not imply
     // immutable contents: every draw uploads fresh bytes, including repeat pointers.
@@ -1256,13 +1260,13 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             glDrawElements(mode, count, type, indices);
     } else
         glDrawArrays(mode, client ? 0 : first, count);
-    restore_legacy_bindings(r);
     return true;
 }
 
 void GLRenderer_drawImmediate(GLRenderer* renderer) {
     if (!renderer || ArrayDeque_isEmpty(&renderer->meshes)) return;
     uint64_t immediateStart = gd_profile_start(&renderer->profile);
+    if (renderer->legacyFastBound) restore_legacy_bindings(renderer);
     renderer->fastConstantMask=0;
     GLClientState* clientState = &renderer->clientState;
     uint32_t divisors = renderer->nonZeroDivisorMask;
@@ -1362,7 +1366,12 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
 }
 
 void GLRenderer_restoreImmediateState(GLRenderer* renderer) {
-    if (!renderer || !renderer->immediateStateDirty) return;
+    if (!renderer) return;
+    if (renderer->legacyFastBound) {
+        restore_legacy_bindings(renderer);
+        if (!renderer->immediateStateDirty) return;
+    }
+    if (!renderer->immediateStateDirty) return;
     GLRenderer_disableUnusedVertexAttributes(renderer);
     GLClientState* clientState = &renderer->clientState;
     GLBuffer* arrayBuffer = clientState->vao->buffer[indexOfGLTarget(GL_ARRAY_BUFFER)];
@@ -1609,23 +1618,33 @@ void GLRenderer_addVertex(GLRenderer* renderer, GLfloat x, GLfloat y, GLfloat z,
     GLRenderer_addArrayElement(renderer, index);
 }
 
+static inline void put_short_fast(ArrayBuffer* ab, short value) {
+    if (ab->size + 2 <= ab->capacity) {
+        *(short*)(ab->buffer + ab->size) = value;
+        ab->size += 2;
+    } else {
+        ArrayBuffer_putShort(ab, value);
+    }
+}
+
 void GLRenderer_addArrayElement(GLRenderer* renderer, int index) {
     if (!renderer->activeMesh) return;
 
-    ArrayBuffer_putShort(&renderer->geometry.indices, index);
-    renderer->geometry.indices.position++;
+    ArrayBuffer* ib = &renderer->geometry.indices;
+    put_short_fast(ib, (short)index);
+    ib->position++;
     renderer->activeMesh->indexCount++;
 
     switch (renderer->activeMesh->mode) {
         case GL_QUADS:
-            if ((renderer->activeMesh->indexCount % 4) == 0) {
-                int last = renderer->geometry.indices.position - 1;
-                short* indices = (short*)renderer->geometry.indices.buffer;
+            if ((renderer->activeMesh->indexCount & 3) == 0) {
+                int last = ib->position - 1;
+                short* indices = (short*)ib->buffer;
                 /* Appending can realloc the index buffer. Read both first. */
                 short a = indices[last-3], b = indices[last-1];
-                ArrayBuffer_putShort(&renderer->geometry.indices, a);
-                ArrayBuffer_putShort(&renderer->geometry.indices, b);
-                renderer->geometry.indices.position += 2;
+                put_short_fast(ib, a);
+                put_short_fast(ib, b);
+                ib->position += 2;
             }
             break;
         case GL_TRIANGLE_STRIP:
