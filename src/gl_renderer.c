@@ -195,7 +195,7 @@ static bool persistent_upload_bound(GLRenderer* r, GLenum target, unsigned slot,
                                     GLuint* boundBuffer) {
     GDPersistentStream* s = &r->persistent[slot];
     if (!r->persistentStreams || !r->host.bufferStorage || s->disabled ||
-        !data || !bytes || bytes > 64u * 1024u)
+        !data || !bytes || bytes > 256u * 1024u)
         return false;
     if (!s->name) {
         /* Preserve an application error before probing an optional path. */
@@ -451,7 +451,7 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
         offIdx = total;
         total += geometry->indices.size;
 
-        if (total > 0 && total <= 64u * 1024u) {
+        if (total > 0 && total <= 256u * 1024u) {
             if (renderer->vertexScratchSize < total) {
                 void* next = realloc(renderer->vertexScratch, total);
                 if (next) {
@@ -471,8 +471,13 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
                 }
                 if (geometry->indices.size > 0) memcpy(dst + offIdx, geometry->indices.buffer, geometry->indices.size);
 
+                if (renderer->immediateStateDirty && renderer->immediateBoundBuffer)
+                    boundArray = renderer->immediateBoundBuffer;
                 GDStreamUpload upload = stream_array_bound(renderer, 1, total, dst, &boundArray);
-                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, upload.buffer);
+                if (!renderer->immediateStateDirty || renderer->immediateBoundBuffer != upload.buffer) {
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, upload.buffer);
+                }
+                renderer->immediateBoundBuffer = upload.buffer;
                 renderer->immediateIndexOffset = upload.offset + offIdx;
 
                 if (usePos) {
@@ -542,6 +547,7 @@ static void updateVertexBuffers(GLRenderer* renderer, int* attribLocations) {
         }
     }
 
+    renderer->immediateBoundBuffer = 0;
     renderer->immediateIndexOffset=GLRenderer_stream(renderer,GL_ELEMENT_ARRAY_BUFFER,0,geometry->indices.size,geometry->indices.buffer).offset;
 
     if (attribLocations[POSITION_ARRAY_INDEX] != -1) {
@@ -821,6 +827,7 @@ static bool bind_quad_indices(GLRenderer *r, unsigned count) {
 }
 bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei count, GLenum type,
                                const void *indices, GLuint rangeStart, GLuint rangeEnd) {
+    GLRenderer_restoreImmediateState(r);
     GLClientState *s = &r->clientState;
     bool genericOnly=s->program && (!s->vao->attribs[POSITION_ARRAY_INDEX].state ||
                                     !s->program->hasBuiltinAttributes);
@@ -1299,6 +1306,14 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
 
     renderer->geometry.indices.position = 0;
     renderer->geometry.vertices.position = 0;
+
+    if (!clientState->program && !ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) &&
+        renderer->immediateBoundBuffer != 0) {
+        renderer->immediateStateDirty = true;
+        gd_profile_end(&renderer->profile, GD_IMMEDIATE, immediateStart, 0);
+        return;
+    }
+
     GLRenderer_disableUnusedVertexAttributes(renderer);
 
     if (clientState->program) {
@@ -1318,7 +1333,21 @@ void GLRenderer_drawImmediate(GLRenderer* renderer) {
     GLBuffer* elementArrayBuffer = clientState->vao->buffer[indexOfGLTarget(GL_ELEMENT_ARRAY_BUFFER)];
     glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer ? arrayBuffer->id : 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, elementArrayBuffer ? elementArrayBuffer->id : 0);
+    renderer->immediateStateDirty = false;
+    renderer->immediateBoundBuffer = 0;
     gd_profile_end(&renderer->profile, GD_IMMEDIATE, immediateStart, 0);
+}
+
+void GLRenderer_restoreImmediateState(GLRenderer* renderer) {
+    if (!renderer || !renderer->immediateStateDirty) return;
+    GLRenderer_disableUnusedVertexAttributes(renderer);
+    GLClientState* clientState = &renderer->clientState;
+    GLBuffer* arrayBuffer = clientState->vao->buffer[indexOfGLTarget(GL_ARRAY_BUFFER)];
+    GLBuffer* elementArrayBuffer = clientState->vao->buffer[indexOfGLTarget(GL_ELEMENT_ARRAY_BUFFER)];
+    glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer ? arrayBuffer->id : 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, elementArrayBuffer ? elementArrayBuffer->id : 0);
+    renderer->immediateStateDirty = false;
+    renderer->immediateBoundBuffer = 0;
 }
 
 void GLRenderer_beginImmediate(GLRenderer* renderer, GLenum mode) {
@@ -2196,6 +2225,7 @@ void GLRenderer_setRasterPos(GLRenderer* renderer, bool transform, GLfloat x, GL
 }
 
 void GLRenderer_drawPixels(GLRenderer* renderer, GLsizei width, GLsizei height, GLenum format, GLenum type, void* pixels) {
+    GLRenderer_restoreImmediateState(renderer);
     GLint internalformat = GL_NONE;
     convertTexImageFormat(GL_TEXTURE_2D, &internalformat, &format, &type, NULL, 0);
 

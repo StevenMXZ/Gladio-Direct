@@ -34,14 +34,17 @@ API(void,glBlendEquationi,(GLuint buf,GLenum mode)){
 }
 API(void,glBlendFuncSeparate,(GLenum sfactorRGB,GLenum dfactorRGB,GLenum sfactorAlpha,GLenum dfactorAlpha)){
     if(!gd_api_state_change()){return;}
+    currentRenderer->blendFuncKnown=false;
     glBlendFuncSeparate(sfactorRGB,dfactorRGB,sfactorAlpha,dfactorAlpha);
 }
 API(void,glBlendFuncSeparatei,(GLuint buf,GLenum srcRGB,GLenum dstRGB,GLenum srcAlpha,GLenum dstAlpha)){
     if(!gd_api_state_change()){return;}
+    currentRenderer->blendFuncKnown=false;
     glBlendFuncSeparatei(buf,srcRGB,dstRGB,srcAlpha,dstAlpha);
 }
 API(void,glBlendFunci,(GLuint buf,GLenum src,GLenum dst)){
     if(!gd_api_state_change()){return;}
+    currentRenderer->blendFuncKnown=false;
     glBlendFunci(buf,src,dst);
 }
 API(GLenum,glCheckFramebufferStatus,(GLenum target)){
@@ -216,14 +219,17 @@ API(void,glGetBooleani_v,(GLenum target,GLuint index,GLboolean *data)){
 }
 API(void,glGetBufferParameteri64v,(GLenum target,GLenum pname,GLint64 *params)){
     if(!gd_api_state_change()){return;}
+    GLRenderer_restoreImmediateState(currentRenderer);
     glGetBufferParameteri64v(target,pname,params);
 }
 API(void,glGetBufferParameteriv,(GLenum target,GLenum pname,GLint *params)){
     if(!gd_api_state_change()){return;}
+    GLRenderer_restoreImmediateState(currentRenderer);
     glGetBufferParameteriv(target,pname,params);
 }
 API(void,glGetBufferPointerv,(GLenum target,GLenum pname,void **params)){
     if(!gd_api_state_change()){return;}
+    GLRenderer_restoreImmediateState(currentRenderer);
     glGetBufferPointerv(target,pname,params);
 }
 API(void,glGetInteger64i_v,(GLenum target,GLuint index,GLint64 *data)){
@@ -380,6 +386,7 @@ API(GLboolean,glIsVertexArray,(GLuint array)){
 }
 API(void *,glMapBufferRange,(GLenum target,GLintptr offset,GLsizeiptr length,GLbitfield access)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change()){return 0;}
+    GLRenderer_restoreImmediateState(currentRenderer);
     return glMapBufferRange(target,offset,length,access);
 }
 API(void,glMinSampleShading,(GLfloat value)){
@@ -597,6 +604,7 @@ API(void,glUniformBlockBinding,(GLuint program,GLuint uniformBlockIndex,GLuint u
 }
 API(GLboolean,glUnmapBuffer,(GLenum target)){
     if(!gd_api_state_change()){return 0;}
+    GLRenderer_restoreImmediateState(currentRenderer);
     return glUnmapBuffer(target);
 }
 API(void,glValidateProgram,(GLuint program)){

@@ -227,6 +227,9 @@ typedef struct GLRenderer {
     GLuint legacyFastVAO;
     uint32_t legacyFastEnabled;
     uint32_t nonZeroDivisorMask;
+    bool blendFuncKnown, depthMaskKnown, depthMask, immediateStateDirty;
+    GLenum blendSrc, blendDst;
+    GLuint immediateBoundBuffer;
     struct { GLsizei width, height; GLint internalFormat; } proxyTex2D[31];
     GLuint bufferIds[VERTEX_ATTRIB_COUNT+1];
     bool conditionalActive, conditionalPass;
@@ -330,6 +333,7 @@ extern void GLRenderer_setDrawBuffer(GLRenderer* renderer, GLenum drawBuffer);
 extern void GLRenderer_enableVertexAttribute(GLRenderer* renderer, int location);
 extern void GLRenderer_disableVertexAttribute(GLRenderer* renderer, int location);
 extern void GLRenderer_disableUnusedVertexAttributes(GLRenderer* renderer);
+extern void GLRenderer_restoreImmediateState(GLRenderer* renderer);
 extern void GLRenderer_resetFrameCount(GLRenderer* renderer);
 extern void GLRenderer_readPixels(GLRenderer* renderer, GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, void* pixels);
 

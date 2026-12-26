@@ -52,14 +52,31 @@ API(void, glScissor, (GLint x, GLint y, GLsizei w, GLsizei h)) { if (state_chang
 API(void, glColorMask, (GLboolean r, GLboolean g, GLboolean b, GLboolean a)) { if (state_change()) glColorMask(r,g,b,a); }
 API(void, glDepthMask, (GLboolean value)) {
     if (gd_list_record(GD_LIST_glDepthMask, (double[]){value ? 1 : 0}, 1)) return;
-    if (state_change()) glDepthMask(value);
+    bool flag = value != 0;
+    if (currentRenderer && !currentRenderer->activeMesh &&
+        currentRenderer->depthMaskKnown && currentRenderer->depthMask == flag)
+        return;
+    if (state_change()) {
+        glDepthMask(value);
+        currentRenderer->depthMaskKnown = true;
+        currentRenderer->depthMask = flag;
+    }
 }
 API(void, glDepthFunc, (GLenum func)) { if (state_change()) glDepthFunc(func); }
 API(void, glClearDepth, (double value)) { if (state_change()) glClearDepthf((GLfloat)value); }
 API(void, glDepthRange, (double near, double far)) { if (state_change()) glDepthRangef((GLfloat)near, (GLfloat)far); }
 API(void, glBlendFunc, (GLenum src, GLenum dst)) {
     if (gd_list_record(GD_LIST_glBlendFunc, (double[]){src, dst}, 2)) return;
-    if (state_change()) glBlendFunc(src,dst);
+    if (currentRenderer && !currentRenderer->activeMesh &&
+        currentRenderer->blendFuncKnown &&
+        currentRenderer->blendSrc == src && currentRenderer->blendDst == dst)
+        return;
+    if (state_change()) {
+        glBlendFunc(src,dst);
+        currentRenderer->blendFuncKnown = true;
+        currentRenderer->blendSrc = src;
+        currentRenderer->blendDst = dst;
+    }
 }
 API(void, glBlendEquation, (GLenum mode)) { if (state_change()) glBlendEquation(mode); }
 API(void, glCullFace, (GLenum mode)) { if (state_change()) glCullFace(mode); }
@@ -85,7 +102,15 @@ API(void, glFinish, (void)) { GD_STARTUP_WATCH();
 API(void, glFlush, (void)) { GD_STARTUP_WATCH(); if(state_change()&&!gd_glx_flush_front(false)){glFlush();GLRenderer_profileError(currentRenderer,"flush");} }
 static bool cap_unchanged(GLenum cap, bool state) {
     if (!currentRenderer || currentRenderer->activeMesh) return false;
+    uint32_t bit = 0;
     switch (cap) {
+        case GL_DEPTH_TEST: bit = 1u << 0; break;
+        case GL_CULL_FACE: bit = 1u << 1; break;
+        case GL_STENCIL_TEST: bit = 1u << 2; break;
+        case GL_DITHER: bit = 1u << 3; break;
+        case GL_POLYGON_OFFSET_FILL: bit = 1u << 4; break;
+        case GL_SAMPLE_ALPHA_TO_COVERAGE: bit = 1u << 5; break;
+        case GL_SAMPLE_COVERAGE: bit = 1u << 6; break;
         case GL_FOG: return currentRenderer->state.fog.enabled == state;
         case GL_ALPHA_TEST: return currentRenderer->state.alphaTest.enabled == state;
         case GL_LIGHTING: return currentRenderer->state.lighting == state;
@@ -93,8 +118,18 @@ static bool cap_unchanged(GLenum cap, bool state) {
         case GL_COLOR_SUM: return currentRenderer->state.colorSum == state;
         case GL_TEXTURE_2D:
             return !!(currentRenderer->state.enabledTextures[currentRenderer->clientState.activeTexture] & getTexTargetFlag(GL_TEXTURE_2D)) == state;
+        case GL_LINE_SMOOTH:
+        case GL_LINE_STIPPLE:
+        case GL_POLYGON_STIPPLE:
+        case GL_POLYGON_OFFSET_LINE:
+        case GL_VERTEX_PROGRAM_POINT_SIZE:
+        case GL_NORMALIZE:
+        case GL_TEXTURE_CUBE_MAP_SEAMLESS:
+            return true;
         default: return false;
     }
+    return (currentRenderer->capabilitiesKnown & bit) &&
+           !!(currentRenderer->capabilitiesEnabled & bit) == state;
 }
 API(void, glEnable, (GLenum cap)) {
     if(gd_list_record(GD_LIST_glEnable,(double[]){cap},1))return;
@@ -161,7 +196,10 @@ API(void, glTexCoord2f, (GLfloat s, GLfloat t)) {
 }
 API(void, glMatrixMode, (GLenum mode)) {
     if(gd_list_record(GD_LIST_glMatrixMode,(double[]){mode},1))return;
-
+    if (currentRenderer && !currentRenderer->activeMesh &&
+        mode >= GL_MODELVIEW && mode <= GL_TEXTURE &&
+        currentRenderer->matrixIndex == (int)(mode - GL_MODELVIEW))
+        return;
     if (!state_change()) return;
     if (mode < GL_MODELVIEW || mode > GL_TEXTURE) { set_error(GL_INVALID_ENUM); return; }
     currentRenderer->matrixIndex = mode - GL_MODELVIEW;
@@ -266,6 +304,7 @@ API(void, glGetProgramInfoLog, (GLuint id, GLsizei size, GLsizei* length, GLchar
 }
 API(void, glUseProgram, (GLuint id)) {
     if (!state_change()) return;
+    GLRenderer_restoreImmediateState(currentRenderer);
     if (!ShaderConverter_useProgram(id)) set_error(GL_INVALID_OPERATION);
 }
 API(void, glDeleteProgram, (GLuint id)) {
@@ -358,6 +397,9 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
         case GL_POLYGON_MODE:params[0]=params[1]=(GLint)currentRenderer->state.polygonMode;return;
         case GL_DRAW_FRAMEBUFFER_BINDING:glGetIntegerv(pname,params);if((GLuint)*params==gd_default_framebuffer(GL_DRAW_FRAMEBUFFER))*params=0;return;
         case GL_READ_FRAMEBUFFER_BINDING:glGetIntegerv(pname,params);if((GLuint)*params==gd_default_framebuffer(GL_READ_FRAMEBUFFER))*params=0;return;
+        case GL_ARRAY_BUFFER_BINDING:case GL_ELEMENT_ARRAY_BUFFER_BINDING:
+            GLRenderer_restoreImmediateState(currentRenderer);
+            glGetIntegerv(pname,params);return;
         default: glGetIntegerv(pname, params); return;
     }
 }

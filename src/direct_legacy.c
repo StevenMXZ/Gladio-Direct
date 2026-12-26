@@ -101,6 +101,15 @@ API(void,glFogfv,(GLenum pname,const GLfloat* p)){
         for(unsigned i=0;i<n;i++)values[i+1]=p[i];
         if(gd_list_record(GD_LIST_glFogfv,values,5))return;
     }
+    if(currentRenderer && !currentRenderer->activeMesh) {
+        bool same=false;
+        if(pname==GL_FOG_MODE)same=(currentRenderer->state.fog.mode==(GLenum)p[0]);
+        else if(pname==GL_FOG_DENSITY)same=(currentRenderer->state.fog.density==p[0]);
+        else if(pname==GL_FOG_START)same=(currentRenderer->state.fog.start==p[0]);
+        else if(pname==GL_FOG_END)same=(currentRenderer->state.fog.end==p[0]);
+        else if(pname==GL_FOG_COLOR)same=!memcmp(currentRenderer->state.fog.color,p,sizeof(currentRenderer->state.fog.color));
+        if(same)return;
+    }
     if(gd_api_state_change())GLRenderer_setFogParams(currentRenderer,pname,(GLfloat*)p);
 }
 API(void,glFogf,(GLenum pname,GLfloat p)){if(pname==GL_FOG_COLOR){gd_api_error(GL_INVALID_ENUM);return;}api_glFogfv(pname,&p);}
@@ -113,12 +122,21 @@ API(void,glTexEnvfv,(GLenum target,GLenum pname,const GLfloat* p)){
         for(unsigned i=0;i<n;i++)values[i+2]=p[i];
         if(gd_list_record(GD_LIST_glTexEnvfv,values,6))return;
     }
+    if(currentRenderer && !currentRenderer->activeMesh && pname==GL_TEXTURE_ENV_MODE) {
+        GLenum param=(GLenum)p[0];
+        if(param==GL_BLEND)param=GL_INTERPOLATE;
+        if((param==GL_MODULATE||param==GL_REPLACE||param==GL_DECAL||param==GL_INTERPOLATE||param==GL_ADD||param==GL_COMBINE) &&
+           currentRenderer->state.texEnv[currentRenderer->clientState.activeTexture].mode==param)return;
+    }
     if(gd_api_state_change())GLRenderer_setTexEnvParams(currentRenderer,target,pname,(GLfloat*)p);
 }
 API(void,glTexEnvf,(GLenum target,GLenum pname,GLfloat p)){if(pname==GL_TEXTURE_ENV_COLOR){gd_api_error(GL_INVALID_ENUM);return;}api_glTexEnvfv(target,pname,&p);}
 API(void,glTexEnvi,(GLenum target,GLenum pname,GLint p)){api_glTexEnvf(target,pname,p);}
 API(void,glTexEnviv,(GLenum target,GLenum pname,const GLint* p)){float f[4];int count=pname==GL_TEXTURE_ENV_COLOR?4:1;for(int i=0;i<count;i++)f[i]=pname==GL_TEXTURE_ENV_COLOR?(float)p[i]/INT_MAX:p[i];api_glTexEnvfv(target,pname,f);}
-API(void,glTexCoord4f,(GLfloat s,GLfloat t,GLfloat r,GLfloat q)){if(gd_api_ready()){const float v[]={s,t,r,q};GLRenderer_setCurrentAttrib(currentRenderer,TEXCOORD_ARRAY_INDEX,v);}}
+API(void,glTexCoord4f,(GLfloat s,GLfloat t,GLfloat r,GLfloat q)){
+    if(gd_list_record(GD_LIST_glTexCoord2f,(double[]){s,t},2))return;
+    if(gd_api_ready()){const float v[]={s,t,r,q};GLRenderer_setCurrentAttrib(currentRenderer,TEXCOORD_ARRAY_INDEX,v);}
+}
 API(void,glMultiTexCoord4f,(GLenum unit,GLfloat s,GLfloat t,GLfloat r,GLfloat q)){
     if(!gd_api_ready())return;if(unit<GL_TEXTURE0||unit>=GL_TEXTURE0+MAX_TEXTURES){gd_api_error(GL_INVALID_ENUM);return;}
     const float v[]={s,t,r,q};GLRenderer_setCurrentAttrib(currentRenderer,TEXCOORD_ARRAY_INDEX+unit-GL_TEXTURE0,v);

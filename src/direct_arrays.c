@@ -196,7 +196,8 @@ API(void,glVertexAttribI4ubv,(GLuint index,const GLubyte* v)){api_glVertexAttrib
 API(void,glVertexAttribI4usv,(GLuint index,const GLushort* v)){api_glVertexAttribI4ui(index,v[0],v[1],v[2],v[3]);}
 API(void,glGenVertexArrays,(GLsizei n,GLuint* ids)){if(gd_api_state_change())glGenVertexArrays(n,ids);}
 API(void,glBindVertexArray,(GLuint id)){
-    if(!gd_api_state_change())return;GLClientState* s=&currentRenderer->clientState;GLBuffer* bindings[MAX_BUFFER_TARGETS];memcpy(bindings,s->vao->buffer,sizeof(bindings));
+    if(!gd_api_state_change())return;
+    GLRenderer_restoreImmediateState(currentRenderer);GLClientState* s=&currentRenderer->clientState;GLBuffer* bindings[MAX_BUFFER_TARGETS];memcpy(bindings,s->vao->buffer,sizeof(bindings));
     glBindVertexArray(id);GLX_CONTEXT_LOCK();GLVertexArrayObject_setBound(s,id);
     for(unsigned i=0;i<MAX_BUFFER_TARGETS;i++)if(i!=1)s->vao->buffer[i]=bindings[i];
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,s->vao->buffer[1]?s->vao->buffer[1]->id:0);
@@ -569,6 +570,7 @@ static void profile_atlas_bindings(GLRenderer* r) {
 }
 static void draw_internal(GLenum mode,int first,int count,GLenum type,const void* indices,int instances,int basevertex,bool processRestart,GLuint rangeStart,GLuint rangeEnd){
     if(!gd_api_state_change())return;
+    GLRenderer_restoreImmediateState(currentRenderer);
     if(first<0||count<0||instances<0||mode>GL_POLYGON){gd_api_error(GL_INVALID_VALUE);return;}
     if(!count||!instances)return;
     if(currentRenderer->clipHeight&&(mode==GL_POINTS||

@@ -36,12 +36,14 @@ static bool buffer_target(GLenum target){
 static bool tex_target(GLenum target){return target==GL_TEXTURE_2D_MULTISAMPLE||target==GL_TEXTURE_2D_MULTISAMPLE_ARRAY||target==GL_TEXTURE_CUBE_MAP_ARRAY||target==GL_TEXTURE_BUFFER||target==GL_TEXTURE_1D||target==GL_TEXTURE_2D||target==GL_TEXTURE_RECTANGLE||target==GL_TEXTURE_3D||target==GL_TEXTURE_CUBE_MAP||target==GL_TEXTURE_2D_ARRAY||target==GL_TEXTURE_1D_ARRAY||(target>=GL_TEXTURE_CUBE_MAP_POSITIVE_X&&target<=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z);}
 API(void,glGenBuffers,(GLsizei n,GLuint* ids)){if(gd_api_state_change())glGenBuffers(n,ids);}
 API(void,glBindBuffer,(GLenum target,GLuint id)){
-    if(!gd_api_state_change())return;if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}GLBuffer* existing=SparseArray_get(currentRenderer->clientState.buffers,id);
+    if(!gd_api_state_change())return;GLRenderer_restoreImmediateState(currentRenderer);
+    if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}GLBuffer* existing=SparseArray_get(currentRenderer->clientState.buffers,id);
     if(existing&&existing->deletePending){gd_api_error(GL_INVALID_OPERATION);return;}
     GLBuffer_bind(target,id);gd_collect_shared();
 }
 API(void,glBufferData,(GLenum target,GLsizeiptr size,const void* data,GLenum usage)){ GD_STARTUP_WATCH();
-    if(!gd_api_state_change())return;if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
+    if(!gd_api_state_change())return;GLRenderer_restoreImmediateState(currentRenderer);
+    if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
     GLBuffer* b=GLBuffer_getBound(target);if(!b){gd_api_error(GL_INVALID_OPERATION);return;}
     if(size<0||size>INT_MAX){gd_api_error(GL_INVALID_VALUE);return;}
     /* Immutable storage rejects BufferData without changing the allocation. */
@@ -49,7 +51,7 @@ API(void,glBufferData,(GLenum target,GLsizeiptr size,const void* data,GLenum usa
     glBufferData(target,size,data,usage);b->size=size;
 }
 API(void,glBufferStorage,(GLenum target,GLsizeiptr size,const void* data,GLbitfield flags)){ GD_STARTUP_WATCH();
-    if(!gd_api_state_change())return;
+    if(!gd_api_state_change())return;GLRenderer_restoreImmediateState(currentRenderer);
     PFNGLBUFFERSTORAGEEXTPROC storage=currentRenderer->host.bufferStorage;
     if(!storage){gd_api_error(GL_INVALID_OPERATION);return;}
     if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
@@ -69,12 +71,15 @@ API(void,glBufferStorageEXT,(GLenum target,GLsizeiptr size,const void* data,GLbi
     api_glBufferStorage(target,size,data,flags);
 }
 API(void,glBufferSubData,(GLenum target,GLintptr offset,GLsizeiptr size,const void* data)){ GD_STARTUP_WATCH();
-    if(!gd_api_state_change())return;if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
+    if(!gd_api_state_change())return;GLRenderer_restoreImmediateState(currentRenderer);
+    if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
     GLBuffer* b=GLBuffer_getBound(target);if(!b||offset<0||size<0||offset>b->size||size>b->size-offset){gd_api_error(GL_INVALID_VALUE);return;}
     glBufferSubData(target,offset,size,data);
 }
 API(void*,glMapBuffer,(GLenum target,GLenum access)){
-    if(!gd_api_state_change())return NULL;if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return NULL;}
+    if(!gd_api_state_change())return NULL;
+    GLRenderer_restoreImmediateState(currentRenderer);
+    if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return NULL;}
     GLBuffer* b=GLBuffer_getBound(target);if(!b){gd_api_error(GL_INVALID_OPERATION);return NULL;}
     GLbitfield flags=access==GL_READ_ONLY?GL_MAP_READ_BIT:access==GL_WRITE_ONLY?GL_MAP_WRITE_BIT:access==GL_READ_WRITE?GL_MAP_READ_BIT|GL_MAP_WRITE_BIT:0;
     if(!flags){gd_api_error(GL_INVALID_ENUM);return NULL;}return glMapBufferRange(target,0,b->size,flags);
@@ -112,6 +117,7 @@ static void copy_buffer_readback(GLBuffer* buffer, GLintptr offset, GLsizeiptr s
 
 API(void,glGetBufferSubData,(GLenum target,GLintptr offset,GLsizeiptr size,void* data)){ GD_STARTUP_WATCH();
     if(!gd_api_state_change())return;
+    GLRenderer_restoreImmediateState(currentRenderer);
     if(!buffer_target(target)){gd_api_error(GL_INVALID_ENUM);return;}
     GLBuffer* buffer=GLBuffer_getBound(target);
     if(!buffer){gd_api_error(GL_INVALID_OPERATION);return;}
