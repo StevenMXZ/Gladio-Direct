@@ -195,7 +195,7 @@ static unsigned char* persistent_reserve_bound(GLRenderer* r, GLenum target, uns
                                                GLuint* boundBuffer) {
     GDPersistentStream* s = &r->persistent[slot];
     if (!r->persistentStreams || !r->host.bufferStorage || s->disabled ||
-        !bytes || bytes > 256u * 1024u)
+        !bytes || bytes > GD_STREAM_PAGE_BYTES / 2)
         return NULL;
     if (!s->name) {
         /* Preserve an application error before probing an optional path. */
