@@ -28,7 +28,7 @@ typedef struct GDDrawable {
     unsigned profileGaps[17],profileGapCount;
     unsigned profileFrames;GDWire* wire;GDTarget* render;
     GDDisplayX* dx;uint8_t dxSwapchainId;bool dxCreated,dxNeedsReset;uint64_t dxPresentId;
-    #define GD_FRAME_SLOTS 4
+    #define GD_FRAME_SLOTS 6
     GDFrame* frames[GD_FRAME_SLOTS];GDFrame* retired;unsigned nextSlot;uint32_t serial,complete;
     GDFrame* active;unsigned directOwner,profileDirectFrames;bool directDisabled;
     unsigned pendingWidth,pendingHeight;
