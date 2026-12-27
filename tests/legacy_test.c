@@ -350,6 +350,61 @@ int main(int argc, char **argv) {
     disable(GL_TEXTURE_CUBE_MAP);enable(GL_TEXTURE_2D);bind(GL_TEXTURE_2D,textures[1]);
     const unsigned char green[]={0,255,0,255};image(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,green);
     env(0x2300,0x2200,0x1e01);draw_arrays(GL_TRIANGLES,0,3);pixel(read,0,255,0,255);assert(!error());
+    /* GL_COMBINE + GL_INTERPOLATE with GL_SOURCE2/OPERAND2 + glGetTexEnv* + GL_QUAD_STRIP + indexed GL_QUADS */
+    {
+        void (*envfv)(GLenum,GLenum,const GLfloat*)=dlsym(lib,"glTexEnvfv");
+        void (*get_enviv)(GLenum,GLenum,GLint*)=dlsym(lib,"glGetTexEnviv");
+        void (*get_envfv)(GLenum,GLenum,GLfloat*)=dlsym(lib,"glGetTexEnvfv");
+        assert(envfv&&get_enviv&&get_envfv);
+        active(GL_TEXTURE1);disable(GL_TEXTURE_2D);
+        active(GL_TEXTURE0);enable(GL_TEXTURE_2D);bind(GL_TEXTURE_2D,textures[1]);
+        client(GL_TEXTURE0);enable_client(0x8078);
+        enable_client(0x8076); /* GL_COLOR_ARRAY */
+        const unsigned char tex_c[]={200,0,0,255};
+        image(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,tex_c);
+        const GLfloat env_col[]={0.0f,1.0f,0.0f,0.5f};
+        envfv(0x2300,0x2201,env_col); /* GL_TEXTURE_ENV_COLOR */
+        env(0x2300,0x2200,0x8570);    /* GL_COMBINE */
+        env(0x2300,0x8571,0x8575);    /* GL_COMBINE_RGB = GL_INTERPOLATE */
+        env(0x2300,0x8572,0x8575);    /* GL_COMBINE_ALPHA = GL_INTERPOLATE */
+        env(0x2300,0x8580,0x1702);    /* GL_SOURCE0_RGB = GL_TEXTURE */
+        env(0x2300,0x8581,0x8578);    /* GL_SOURCE1_RGB = GL_PREVIOUS */
+        env(0x2300,0x8582,0x8576);    /* GL_SOURCE2_RGB = GL_CONSTANT */
+        env(0x2300,0x8588,0x1702);    /* GL_SOURCE0_ALPHA = GL_TEXTURE */
+        env(0x2300,0x8589,0x8578);    /* GL_SOURCE1_ALPHA = GL_PREVIOUS */
+        env(0x2300,0x858A,0x8576);    /* GL_SOURCE2_ALPHA = GL_CONSTANT */
+        env(0x2300,0x8590,0x0300);    /* GL_OPERAND0_RGB = GL_SRC_COLOR */
+        env(0x2300,0x8591,0x0300);    /* GL_OPERAND1_RGB = GL_SRC_COLOR */
+        env(0x2300,0x8592,0x0302);    /* GL_OPERAND2_RGB = GL_SRC_ALPHA (0.5) */
+        env(0x2300,0x8598,0x0302);    /* GL_OPERAND0_ALPHA = GL_SRC_ALPHA */
+        env(0x2300,0x8599,0x0302);    /* GL_OPERAND1_ALPHA = GL_SRC_ALPHA */
+        env(0x2300,0x859A,0x0302);    /* GL_OPERAND2_ALPHA = GL_SRC_ALPHA (0.5) */
+        assert(!error());
+        GLint q=0;
+        get_enviv(0x2300,0x8582,&q);assert(q==0x8576);
+        get_enviv(0x2300,0x8592,&q);assert(q==0x0302);
+        get_enviv(0x2300,0x2200,&q);assert(q==0x8570);
+        GLfloat qc[4]={0};
+        get_envfv(0x2300,0x2201,qc);assert(qc[1]>0.99f&&qc[3]>0.49f&&qc[3]<0.51f);
+        assert(!error());
+        GLfloat qs_pos[]={9,9, -1,-1, -1,1, 1,-1, 1,1};
+        GLfloat qs_uv[10]={0.5f,0.5f, 0.5f,0.5f, 0.5f,0.5f, 0.5f,0.5f, 0.5f,0.5f};
+        unsigned char qs_col[]={0,0,0,255, 0,0,200,127, 0,0,200,127, 0,0,200,127, 0,0,200,127};
+        vertex(2,GL_FLOAT,0,qs_pos);
+        color(4,GL_UNSIGNED_BYTE,0,qs_col);
+        client(GL_TEXTURE0);texcoord(2,GL_FLOAT,0,qs_uv);
+        /* Arg0=tex(200,0,0,255), Arg1=prev(0,0,200,127), Arg2=0.5 -> (100,0,100,191) */
+        GLushort qs_idx[]={1,3,4,2};
+        draw(0x0007,4,GL_UNSIGNED_SHORT,qs_idx); /* indexed GL_QUADS with begin=1 */
+        pixel(read,100,0,100,191);assert(!error());
+        /* Verify GL_QUAD_STRIP via glDrawArrays */
+        env(0x2300,0x2200,0x1e01); /* GL_REPLACE */
+        draw_arrays(0x0008,1,4); /* GL_QUAD_STRIP */
+        pixel(read,200,0,0,255);assert(!error());
+        /* Verify GL_BLEND mode roundtrips cleanly via glGetTexEnviv */
+        env(0x2300,0x2200,0x0be2); /* GL_BLEND */
+        get_enviv(0x2300,0x2200,&q);assert(q==0x0be2);assert(!error());
+    }
     free(v);
     gd_context_destroy(ctx);
     assert(gd_context_release());

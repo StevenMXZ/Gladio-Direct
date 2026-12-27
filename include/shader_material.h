@@ -79,7 +79,7 @@ typedef struct ShaderMaterial {
         int alphaTest;
         int useTexture;
         int texture[MAX_TEXTURES];
-        int texEnv[MAX_TEXTURES][7];
+        int texEnv[MAX_TEXTURES][9];
         int point[7];
         int fog[5];
 

@@ -35,8 +35,6 @@ API(void,glGetPixelMapfv,(GLenum map,GLfloat *values)){gd_api_error(GL_INVALID_O
 API(void,glGetPixelMapuiv,(GLenum map,GLuint *values)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glGetPixelMapusv,(GLenum map,GLushort *values)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glGetPolygonStipple,(GLubyte *mask)){gd_api_error(GL_INVALID_OPERATION);}
-API(void,glGetTexEnvfv,(GLenum target,GLenum pname,GLfloat *params)){gd_api_error(GL_INVALID_OPERATION);}
-API(void,glGetTexEnviv,(GLenum target,GLenum pname,GLint *params)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glIndexMask,(GLuint mask)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glIndexPointer,(GLenum type,GLsizei stride,const void *pointer)){gd_api_error(GL_INVALID_OPERATION);}
 API(void,glIndexd,(GLdouble c)){gd_api_error(GL_INVALID_OPERATION);}

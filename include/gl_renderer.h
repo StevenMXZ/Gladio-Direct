@@ -72,6 +72,8 @@ typedef struct TexEnv {
     GLfloat rgbaScale[2];
     GLint sourceRGBA[4];
     GLint operandRGBA[4];
+    GLint sourceRGBA2[2];
+    GLint operandRGBA2[2];
     GLfloat lodBias;
 } TexEnv;
 

@@ -27,7 +27,7 @@ static void setupMaterial(ShaderMaterial* material, MaterialOptions* options) {
         char uniformName[32];
         material->location.textureMatrix = glGetUniformLocation(material->program, "gd_TextureMatrix");
 
-        const char* texEnvStructNames[] = {"mode", "color", "combineRGBA", "rgbaScale", "sourceRGBA", "operandRGBA", "lodBias"};
+        const char* texEnvStructNames[] = {"mode", "color", "combineRGBA", "rgbaScale", "sourceRGBA", "operandRGBA", "lodBias", "sourceRGBA2", "operandRGBA2"};
         for (int i = 0; i < MAX_TEXTURES; i++) {
             material->location.texture[i] = -1;
             for (int j = 0; j < ARRAY_SIZE(texEnvStructNames); j++) material->location.texEnv[i][j] = -1;
@@ -308,6 +308,8 @@ static const char* getFragmentShaderHead() {
             "vec2 rgbaScale;\n"
             "ivec4 sourceRGBA;\n"
             "ivec4 operandRGBA;\n"
+            "ivec2 sourceRGBA2;\n"
+            "ivec2 operandRGBA2;\n"
             "float lodBias;\n"
         "};\n"
 
@@ -344,14 +346,17 @@ static const char* getFragmentShaderHead() {
             "int modeAlpha = " TEXENV_MODE_MODULATE ";\n"
             "vec4 operand0 = textureColor;\n"
             "vec4 operand1 = fragColor;\n"
+            "vec4 operand2 = textureColor;\n"
 
             "if (texEnv.mode == " TEXENV_MODE_COMBINE ") {\n"
                 "modeRGB = texEnv.combineRGBA.x;\n"
                 "modeAlpha = texEnv.combineRGBA.y;\n"
                 "vec4 source0 = getTexEnvCombineSource(texEnv.sourceRGBA.xz, textureColor, fragColor, texEnv.color);\n"
                 "vec4 source1 = getTexEnvCombineSource(texEnv.sourceRGBA.yw, textureColor, fragColor, texEnv.color);\n"
+                "vec4 source2 = getTexEnvCombineSource(texEnv.sourceRGBA2, textureColor, fragColor, texEnv.color);\n"
                 "operand0 = getTexEnvCombineOperand(texEnv.operandRGBA.xz, source0);\n"
                 "operand1 = getTexEnvCombineOperand(texEnv.operandRGBA.yw, source1);\n"
+                "operand2 = getTexEnvCombineOperand(texEnv.operandRGBA2, source2);\n"
             "}\n"
             "else if (texEnv.mode == " TEXENV_MODE_REPLACE ") {\n"
                 "modeAlpha = " TEXENV_MODE_REPLACE ";\n"
@@ -366,7 +371,7 @@ static const char* getFragmentShaderHead() {
             "else if (modeRGB == " TEXENV_MODE_DECAL ")\n"
                 "operand0.rgb = operand1.rgb * (1.0 - operand0.a) + operand0.rgb * operand0.a;\n"
             "else if (modeRGB == " TEXENV_MODE_INTERPOLATE ")\n"
-                "operand0.rgb = operand1.rgb * (1.0 - operand0.rgb) + texEnv.color.rgb * operand0.rgb;\n"
+                "operand0.rgb = texEnv.mode == " TEXENV_MODE_COMBINE " ? operand0.rgb * operand2.rgb + operand1.rgb * (1.0 - operand2.rgb) : operand1.rgb * (1.0 - operand0.rgb) + texEnv.color.rgb * operand0.rgb;\n"
             "else if (modeRGB == " TEXENV_MODE_ADD ")\n"
                 "operand0.rgb += operand1.rgb;\n"
             "else if (modeRGB == " TEXENV_MODE_ADD_SIGNED ")\n"
@@ -387,7 +392,7 @@ static const char* getFragmentShaderHead() {
             "else if (modeAlpha == " TEXENV_MODE_DECAL ")\n"
                 "operand0.a = operand1.a * (1.0 - operand0.a) + operand0.a * operand0.a;\n"
             "else if (modeAlpha == " TEXENV_MODE_INTERPOLATE ")\n"
-                "operand0.a = operand1.a * (1.0 - operand0.a) + texEnv.color.a * operand0.a;\n"
+                "operand0.a = texEnv.mode == " TEXENV_MODE_COMBINE " ? operand0.a * operand2.a + operand1.a * (1.0 - operand2.a) : operand1.a * (1.0 - operand0.a) + texEnv.color.a * operand0.a;\n"
             "else if (modeAlpha == " TEXENV_MODE_ADD ")\n"
                 "operand0.a += operand1.a;\n"
             "else if (modeAlpha == " TEXENV_MODE_ADD_SIGNED ")\n"
@@ -880,12 +885,16 @@ void ShaderMaterial_updateUniforms(ShaderMaterial* material, GLRenderer* rendere
                     glUniform2i(material->location.texEnv[i][2], GL_REPLACE, renderer->state.texEnv[i].mode);
                     glUniform4i(material->location.texEnv[i][4], GL_PREVIOUS, GL_PREVIOUS, GL_TEXTURE, GL_PREVIOUS);
                     glUniform4i(material->location.texEnv[i][5], GL_SRC_COLOR, GL_SRC_COLOR, GL_SRC_ALPHA, GL_SRC_ALPHA);
+                    glUniform2i(material->location.texEnv[i][7], GL_CONSTANT, GL_CONSTANT);
+                    glUniform2i(material->location.texEnv[i][8], GL_SRC_ALPHA, GL_SRC_ALPHA);
                 }
                 else {
                     glUniform1i(material->location.texEnv[i][0], renderer->state.enabledTextures[i] ? renderer->state.texEnv[i].mode : 0);
                     glUniform2iv(material->location.texEnv[i][2], 1, renderer->state.texEnv[i].combineRGBA);
                     glUniform4iv(material->location.texEnv[i][4], 1, renderer->state.texEnv[i].sourceRGBA);
                     glUniform4iv(material->location.texEnv[i][5], 1, renderer->state.texEnv[i].operandRGBA);
+                    glUniform2iv(material->location.texEnv[i][7], 1, renderer->state.texEnv[i].sourceRGBA2);
+                    glUniform2iv(material->location.texEnv[i][8], 1, renderer->state.texEnv[i].operandRGBA2);
                 }
 
                 glUniform4fv(material->location.texEnv[i][1], 1, renderer->state.texEnv[i].color);

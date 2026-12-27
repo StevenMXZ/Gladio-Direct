@@ -15,6 +15,15 @@ enum {
     GD_INSTANCE,
     GD_REASONS
 };
+enum {
+    GD_LAYOUT_FLAT,
+    GD_LAYOUT_INDEXED_QUADS,
+    GD_LAYOUT_MODE,
+    GD_LAYOUT_NO_POS,
+    GD_LAYOUT_RECT,
+    GD_LAYOUT_FORMAT,
+    GD_LAYOUT_REASONS
+};
 typedef struct GDMetric {
     uint64_t calls, ns, maximum, bytes, stalls;
 } GDMetric;
@@ -23,7 +32,7 @@ typedef struct GDRenderProfile {
     bool enabled;
     GDMetric metric[GD_METRICS];
     uint64_t persistentUploads, persistentStores, persistentPages, persistentBusy, persistentFailures;
-    uint64_t reject[GD_REASONS], orphans, driverErrors;
+    uint64_t reject[GD_REASONS], layoutReject[GD_LAYOUT_REASONS], orphans, driverErrors;
 } GDRenderProfile;
 static inline uint64_t gd_profile_now(void) {
     struct timespec t;

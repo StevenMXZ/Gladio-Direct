@@ -133,6 +133,61 @@ API(void,glTexEnvfv,(GLenum target,GLenum pname,const GLfloat* p)){
 API(void,glTexEnvf,(GLenum target,GLenum pname,GLfloat p)){if(pname==GL_TEXTURE_ENV_COLOR){gd_api_error(GL_INVALID_ENUM);return;}api_glTexEnvfv(target,pname,&p);}
 API(void,glTexEnvi,(GLenum target,GLenum pname,GLint p)){api_glTexEnvf(target,pname,p);}
 API(void,glTexEnviv,(GLenum target,GLenum pname,const GLint* p)){float f[4];int count=pname==GL_TEXTURE_ENV_COLOR?4:1;for(int i=0;i<count;i++)f[i]=pname==GL_TEXTURE_ENV_COLOR?(float)p[i]/INT_MAX:p[i];api_glTexEnvfv(target,pname,f);}
+static bool query_tex_env(GLenum target, GLenum pname, GLfloat* out, int* count, bool is_int) {
+    if (!gd_api_state_change()) return false;
+    if (pname == GL_TEXTURE_LOD_BIAS) {
+        if (target != GL_TEXTURE_FILTER_CONTROL) { gd_api_error(GL_INVALID_ENUM); return false; }
+    } else if (target != GL_TEXTURE_ENV) {
+        gd_api_error(GL_INVALID_ENUM); return false;
+    }
+    const TexEnv* env = &currentRenderer->state.texEnv[currentRenderer->clientState.activeTexture];
+    *count = 1;
+    switch (pname) {
+        case GL_TEXTURE_ENV_MODE:
+            out[0] = (GLfloat)(env->mode == GL_INTERPOLATE ? GL_BLEND : env->mode);
+            return true;
+        case GL_TEXTURE_ENV_COLOR:
+            *count = 4;
+            for (int i = 0; i < 4; i++) out[i] = env->color[i];
+            (void)is_int;
+            return true;
+        case GL_RGB_SCALE: out[0] = env->rgbaScale[0]; return true;
+        case GL_ALPHA_SCALE: out[0] = env->rgbaScale[1]; return true;
+        case GL_COMBINE_RGB: out[0] = (GLfloat)env->combineRGBA[0]; return true;
+        case GL_COMBINE_ALPHA: out[0] = (GLfloat)env->combineRGBA[1]; return true;
+        case GL_SOURCE0_RGB: out[0] = (GLfloat)env->sourceRGBA[0]; return true;
+        case GL_SOURCE1_RGB: out[0] = (GLfloat)env->sourceRGBA[1]; return true;
+        case GL_SOURCE2_RGB: out[0] = (GLfloat)env->sourceRGBA2[0]; return true;
+        case GL_SOURCE0_ALPHA: out[0] = (GLfloat)env->sourceRGBA[2]; return true;
+        case GL_SOURCE1_ALPHA: out[0] = (GLfloat)env->sourceRGBA[3]; return true;
+        case GL_SOURCE2_ALPHA: out[0] = (GLfloat)env->sourceRGBA2[1]; return true;
+        case GL_OPERAND0_RGB: out[0] = (GLfloat)env->operandRGBA[0]; return true;
+        case GL_OPERAND1_RGB: out[0] = (GLfloat)env->operandRGBA[1]; return true;
+        case GL_OPERAND2_RGB: out[0] = (GLfloat)env->operandRGBA2[0]; return true;
+        case GL_OPERAND0_ALPHA: out[0] = (GLfloat)env->operandRGBA[2]; return true;
+        case GL_OPERAND1_ALPHA: out[0] = (GLfloat)env->operandRGBA[3]; return true;
+        case GL_OPERAND2_ALPHA: out[0] = (GLfloat)env->operandRGBA2[1]; return true;
+        case GL_TEXTURE_LOD_BIAS: out[0] = env->lodBias; return true;
+        default: gd_api_error(GL_INVALID_ENUM); return false;
+    }
+}
+API(void,glGetTexEnvfv,(GLenum target,GLenum pname,GLfloat* params)){
+    GLfloat out[4]; int count = 0;
+    if (!query_tex_env(target, pname, out, &count, false) || !params) return;
+    for (int i = 0; i < count; i++) params[i] = out[i];
+}
+API(void,glGetTexEnviv,(GLenum target,GLenum pname,GLint* params)){
+    GLfloat out[4]; int count = 0;
+    if (!query_tex_env(target, pname, out, &count, true) || !params) return;
+    if (pname == GL_TEXTURE_ENV_COLOR) {
+        for (int i = 0; i < count; i++) {
+            float c = out[i] < -1.0f ? -1.0f : (out[i] > 1.0f ? 1.0f : out[i]);
+            params[i] = (GLint)(c * (float)INT_MAX);
+        }
+    } else {
+        for (int i = 0; i < count; i++) params[i] = (GLint)out[i];
+    }
+}
 API(void,glTexCoord4f,(GLfloat s,GLfloat t,GLfloat r,GLfloat q)){
     if(GD_LIST_RECORD(GD_LIST_glTexCoord2f,(double[]){s,t},2))return;
     if(gd_api_ready()){const float v[]={s,t,r,q};GLRenderer_setCurrentAttrib(currentRenderer,TEXCOORD_ARRAY_INDEX,v);}

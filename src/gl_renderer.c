@@ -86,8 +86,12 @@ void GLRenderer_initOnEGLContext(GLRenderer* renderer) {
         renderer->state.texEnv[i].combineRGBA[1]=GL_MODULATE;
         const GLint sources[]={GL_TEXTURE,GL_PREVIOUS,GL_TEXTURE,GL_PREVIOUS};
         const GLint operands[]={GL_SRC_COLOR,GL_SRC_COLOR,GL_SRC_ALPHA,GL_SRC_ALPHA};
+        const GLint sources2[]={GL_CONSTANT,GL_CONSTANT};
+        const GLint operands2[]={GL_SRC_ALPHA,GL_SRC_ALPHA};
         memcpy(renderer->state.texEnv[i].sourceRGBA,sources,sizeof(sources));
         memcpy(renderer->state.texEnv[i].operandRGBA,operands,sizeof(operands));
+        memcpy(renderer->state.texEnv[i].sourceRGBA2,sources2,sizeof(sources2));
+        memcpy(renderer->state.texEnv[i].operandRGBA2,operands2,sizeof(operands2));
         GLfloat param = GL_MODULATE;
         GLfloat scale = 1.0f;
         renderer->clientState.activeTexture = i;
@@ -417,6 +421,14 @@ void GLRenderer_profileReport(GLRenderer *r) {
             (unsigned long long)p->reject[4], (unsigned long long)p->reject[5],
             (unsigned long long)p->reject[6], (unsigned long long)p->reject[7],
             (unsigned long long)p->orphans, (unsigned long long)p->driverErrors);
+    if (p->reject[GD_LAYOUT])
+        println("GladioLayout flat=%llu idx_quad=%llu mode=%llu nopos=%llu rect=%llu format=%llu",
+                (unsigned long long)p->layoutReject[GD_LAYOUT_FLAT],
+                (unsigned long long)p->layoutReject[GD_LAYOUT_INDEXED_QUADS],
+                (unsigned long long)p->layoutReject[GD_LAYOUT_MODE],
+                (unsigned long long)p->layoutReject[GD_LAYOUT_NO_POS],
+                (unsigned long long)p->layoutReject[GD_LAYOUT_RECT],
+                (unsigned long long)p->layoutReject[GD_LAYOUT_FORMAT]);
     if (r->persistentStreams)
         println("GladioStream persistent_uploads=%llu stores=%llu pages=%llu busy=%llu failures=%llu",
                 (unsigned long long)p->persistentUploads, (unsigned long long)p->persistentStores,
@@ -837,6 +849,13 @@ static bool reject_legacy(GLRenderer *r, unsigned reason) {
         ++r->profile.reject[reason];
     return false;
 }
+static bool reject_layout(GLRenderer *r, unsigned sub) {
+    if (r->profile.enabled) {
+        ++r->profile.reject[GD_LAYOUT];
+        ++r->profile.layoutReject[sub];
+    }
+    return false;
+}
 static void restore_legacy_bindings(GLRenderer *r) {
     glBindVertexArray(r->clientState.vao->name);
     GLBuffer *binding = GLBuffer_getBound(GL_ARRAY_BUFFER);
@@ -881,15 +900,21 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         return reject_legacy(r, GD_PROGRAM);
     if (r->state.polygonMode != GL_FILL)
         return reject_legacy(r, GD_PIPELINE);
-    bool quads = mode == GL_QUADS, polygon = mode == GL_POLYGON;
-    if ((quads || polygon) && r->state.shadeModel != GL_SMOOTH)
-        return reject_legacy(r, GD_LAYOUT);
+    bool quads = mode == GL_QUADS, quadStrip = mode == GL_QUAD_STRIP, polygon = mode == GL_POLYGON;
+    if ((quads || quadStrip || polygon) && r->state.shadeModel != GL_SMOOTH)
+        return reject_layout(r, GD_LAYOUT_FLAT);
     if (quads) {
-        if (type || count > 1048576)
-            return reject_legacy(r, GD_LAYOUT);
+        if (count > 1048576)
+            return reject_layout(r, GD_LAYOUT_INDEXED_QUADS);
         count &= ~3;
         if (!count)
             return true;
+    }
+    if (quadStrip) {
+        count &= ~1;
+        if (count < 4)
+            return true;
+        mode = GL_TRIANGLE_STRIP;
     }
     if (polygon) {
         if (count < 3)
@@ -900,10 +925,10 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     if (mode == GL_POINTS)
         return reject_legacy(r, GD_POINTS);
     if (!quads && mode > GL_TRIANGLE_FAN)
-        return reject_legacy(r, GD_LAYOUT);
+        return reject_layout(r, GD_LAYOUT_MODE);
     GLVertexAttrib *arrays = s->vao->attribs;
     if (!genericOnly && !arrays[POSITION_ARRAY_INDEX].state)
-        return reject_legacy(r, GD_LAYOUT);
+        return reject_layout(r, GD_LAYOUT_NO_POS);
     uint8_t textures = 0;
     for (unsigned i = 0; i < MAX_TEXTURES; i++)
         if (r->state.enabledTextures[i])
@@ -941,13 +966,13 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         if (i >= TEXCOORD_ARRAY_INDEX && i < GENERIC_VERTEX_ARRAY_INDEX) {
             GLTexture *t = s->texture[i - TEXCOORD_ARRAY_INDEX][indexOfGLTarget(GL_TEXTURE_2D)];
             if (r->state.enabledTextures[i - TEXCOORD_ARRAY_INDEX] && a->state && t && t->normalizeCoords)
-                return reject_legacy(r, GD_LAYOUT);
+                return reject_layout(r, GD_LAYOUT_RECT);
         }
         if (!a->state || locations[i] < 0)
             continue;
         if ((i >= GENERIC_VERTEX_ARRAY_INDEX && a->divisor) ||
             !legacy_component_size(a->type) || a->size < 1 || a->size > 4 || a->stride <= 0)
-            return reject_legacy(r, GD_LAYOUT);
+            return reject_layout(r, GD_LAYOUT_FORMAT);
         if (!a->boundArrayBuffer) {
             if (!a->pointer)
                 return reject_legacy(r, GD_BOUNDS);
@@ -956,6 +981,8 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             hasVBO = true;
     }
     GLBuffer *ebo = GLBuffer_getBound(GL_ELEMENT_ARRAY_BUFFER);
+    if (quads && type && ebo)
+        return reject_layout(r, GD_LAYOUT_INDEXED_QUADS);
     uint64_t indexBytes = type ? (uint64_t)count * legacy_component_size(type) : 0;
     uint64_t begin = client ? (uint64_t)first : 0, extent = (uint64_t)first + count - begin;
     if (type) {
@@ -1040,7 +1067,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     // only the consumed vertices (as Bruno's client does), retaining packed types.
     bool compact = type && !ebo && client && !hasVBO && extent > (uint64_t)count * 2;
     const void *sourceIndices = indices;
-    if (type && !ebo && begin && !compact) {
+    if (type && !ebo && begin && !compact && !quads) {
         if (r->indexScratchSize < indexBytes) {
             void *next = realloc(r->indexScratch, indexBytes);
             if (!next)
@@ -1117,7 +1144,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     // Keep the known upload strategy for larger draws and experimental streams.
     GLuint vertexBuffer = r->bufferIds[1];
     size_t combinedIndexOffset = 0;
-    bool combineIndices = r->batchSmallUploads && r->streamDisabled &&
+    bool combineIndices = r->batchSmallUploads && r->streamDisabled && !quads &&
         total && total <= 4096 && type && !ebo && !compact &&
         indexBytes && indexBytes <= 4096 - ((total + 15u) & ~(size_t)15u);
     if (combineIndices) combinedIndexOffset = (total + 15u) & ~(size_t)15u;
@@ -1247,7 +1274,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         if (stale & 1)
             glDisableVertexAttribArray(i);
     r->legacyFastEnabled = enabled;
-    if (quads && r->batchSmallUploads && r->streamDisabled &&
+    if (quads && (!type || compact) && r->batchSmallUploads && r->streamDisabled &&
         (client || first == 0) && bind_quad_indices(r, (unsigned)count)) {
         glDrawElements(GL_TRIANGLES, count / 4 * 6, GL_UNSIGNED_INT, (const void *)0);
     } else if (quads) {
@@ -1262,10 +1289,24 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             r->indexScratchSize = bytes;
         }
         uint32_t *output = (uint32_t *)r->indexScratch;
-        for (int q = 0; q < count / 4; q++) {
-            uint32_t v = (client ? 0 : first) + q * 4;
-            const uint32_t quad[] = {v, v + 1, v + 2, v + 3, v, v + 2};
-            memcpy(output + q * 6, quad, sizeof(quad));
+        if (type && !compact) {
+            unsigned elemBytes = legacy_component_size(type);
+            uint32_t base = client ? (uint32_t)begin : 0;
+            for (int q = 0; q < count / 4; q++) {
+                uint32_t v[4] = {0, 0, 0, 0};
+                for (int k = 0; k < 4; k++) {
+                    memcpy(&v[k], (const unsigned char *)sourceIndices + (size_t)(q * 4 + k) * elemBytes, elemBytes);
+                    v[k] -= base;
+                }
+                const uint32_t quad[] = {v[0], v[1], v[2], v[3], v[0], v[2]};
+                memcpy(output + q * 6, quad, sizeof(quad));
+            }
+        } else {
+            for (int q = 0; q < count / 4; q++) {
+                uint32_t v = (client ? 0 : first) + q * 4;
+                const uint32_t quad[] = {v, v + 1, v + 2, v + 3, v, v + 2};
+                memcpy(output + q * 6, quad, sizeof(quad));
+            }
         }
         size_t offset = GLRenderer_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, bytes, output).offset;
         glDrawElements(GL_TRIANGLES, count / 4 * 6, GL_UNSIGNED_INT, (const void *)(uintptr_t)offset);
@@ -1966,6 +2007,12 @@ void GLRenderer_setTexEnvParams(GLRenderer* renderer, GLenum target, GLenum pnam
         case GL_SOURCE1_ALPHA:
             texEnv->sourceRGBA[3] = (GLenum)params[0];
             break;
+        case GL_SOURCE2_RGB:
+            texEnv->sourceRGBA2[0] = (GLenum)params[0];
+            break;
+        case GL_SOURCE2_ALPHA:
+            texEnv->sourceRGBA2[1] = (GLenum)params[0];
+            break;
         case GL_OPERAND0_RGB:
             texEnv->operandRGBA[0] = (GLenum)params[0];
             break;
@@ -1977,6 +2024,12 @@ void GLRenderer_setTexEnvParams(GLRenderer* renderer, GLenum target, GLenum pnam
             break;
         case GL_OPERAND1_ALPHA:
             texEnv->operandRGBA[3] = (GLenum)params[0];
+            break;
+        case GL_OPERAND2_RGB:
+            texEnv->operandRGBA2[0] = (GLenum)params[0];
+            break;
+        case GL_OPERAND2_ALPHA:
+            texEnv->operandRGBA2[1] = (GLenum)params[0];
             break;
         case GL_TEXTURE_LOD_BIAS:
             texEnv->lodBias = params[0];
