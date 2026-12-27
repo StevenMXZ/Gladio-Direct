@@ -286,19 +286,31 @@ static int resize(GDDrawable* p, unsigned width, unsigned height, unsigned depth
     p->active=NULL;p->directOwner=0;
     return 1;
 }
-static GDFrame* frame_for_slot(GDDrawable* p,unsigned slot) {
-    if (p->dx) {
-        if (!dx_ensure_swapchain(p))
-            goto x11_slot;
-        GDFrame* frame = p->frames[slot];
-        while (frame && frame->busy) {
-            if (dx_drain(p, 5000) <= 0) {
-                dx_disable(p);
-                return NULL;
+static GDFrame* dx_acquire_slot(GDDrawable* p, unsigned preferred, int excludeSlot, unsigned* outSlot) {
+    if (!dx_ensure_swapchain(p))
+        return NULL;
+    while (dx_drain(p, 0) > 0) {
+    }
+    for (;;) {
+        for (unsigned offset = 0; offset < 3; ++offset) {
+            unsigned idx = (preferred + offset) % 3;
+            if ((int)idx == excludeSlot)
+                continue;
+            GDFrame* frame = p->frames[idx];
+            if (!frame || !frame->busy) {
+                if (outSlot) *outSlot = idx;
+                return frame;
             }
         }
-        return frame;
+        if (dx_drain(p, 5000) <= 0) {
+            dx_disable(p);
+            return NULL;
+        }
     }
+}
+static GDFrame* frame_for_slot(GDDrawable* p,unsigned slot) {
+    if (p->dx)
+        return dx_acquire_slot(p, slot, -1, NULL);
 x11_slot:;
     GDFrame* frame = p->frames[slot];
     if (!frame) {
@@ -594,7 +606,7 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
     stage_start=p->profile?profile_time():0;
     if(rotate){
         uint64_t acquire=p->profile?profile_time():0;
-        GDFrame* candidate=frame_for_slot(p,next);
+        GDFrame* candidate=use_dx?dx_acquire_slot(p,next,(int)currentSlot,&next):frame_for_slot(p,next);
         if(candidate && candidate->direct &&
            gd_context_bind(c->backend, candidate->target, candidate->target)){
             p->active=candidate;p->directOwner=c->token;
