@@ -28,7 +28,8 @@ typedef struct GDDrawable {
     unsigned profileGaps[17],profileGapCount;
     unsigned profileFrames;GDWire* wire;GDTarget* render;
     GDDisplayX* dx;uint8_t dxSwapchainId;bool dxCreated,dxNeedsReset;uint64_t dxPresentId;
-    GDFrame* frames[3];GDFrame* retired;unsigned nextSlot;uint32_t serial,complete;
+    #define GD_FRAME_SLOTS 4
+    GDFrame* frames[GD_FRAME_SLOTS];GDFrame* retired;unsigned nextSlot;uint32_t serial,complete;
     GDFrame* active;unsigned directOwner,profileDirectFrames;bool directDisabled;
     unsigned pendingWidth,pendingHeight;
     bool recheckGeometry;
@@ -182,7 +183,7 @@ static int dx_drain(GDDrawable* p, int timeout_ms) {
     int r = gd_displayx_poll(p->dx, timeout_ms, p->dxSwapchainId, &mask, &reset);
     if (r < 0) return -1;
     if (r > 0) {
-        for (unsigned i = 0; i < 3; ++i)
+        for (unsigned i = 0; i < GD_FRAME_SLOTS; ++i)
             if ((mask & (1u << i)) && p->frames[i]) p->frames[i]->busy = false;
         if (reset) p->dxNeedsReset = true;
     }
@@ -193,7 +194,7 @@ static void dx_teardown(GDDrawable* p) {
         gd_displayx_destroy(p->dx, p->dxSwapchainId);
         p->dxCreated = false;
         p->dxNeedsReset = false;
-        for (unsigned i = 0; i < 3; ++i)
+        for (unsigned i = 0; i < GD_FRAME_SLOTS; ++i)
             if (p->frames[i]) p->frames[i]->busy = false;
     }
 }
@@ -207,8 +208,8 @@ static void dx_disable(GDDrawable* p) {
 static bool dx_ensure_swapchain(GDDrawable* p) {
     if (!p->dx) return false;
     if (p->dxCreated) return true;
-    GDTarget* targets[3] = {NULL, NULL, NULL};
-    for (unsigned i = 0; i < 3; ++i) {
+    GDTarget* targets[GD_FRAME_SLOTS] = {0};
+    for (unsigned i = 0; i < GD_FRAME_SLOTS; ++i) {
         if (!p->frames[i]) {
             GDFrame* f = calloc(1, sizeof(*f));
             if (!f) goto fail;
@@ -223,7 +224,7 @@ static bool dx_ensure_swapchain(GDDrawable* p) {
     }
     uint8_t sid = ++nextDxSwapchainId;
     if (!sid) sid = ++nextDxSwapchainId;
-    if (!gd_displayx_create(p->dx, sid, p->window, dx_present_mode(p), targets, 3))
+    if (!gd_displayx_create(p->dx, sid, p->window, dx_present_mode(p), targets, GD_FRAME_SLOTS))
         goto fail;
     p->dxSwapchainId = sid;
     p->dxCreated = true;
@@ -232,7 +233,7 @@ static bool dx_ensure_swapchain(GDDrawable* p) {
 fail:
     dx_disable(p);
     if (!p->active) {
-        for (unsigned i = 0; i < 3; ++i) {
+        for (unsigned i = 0; i < GD_FRAME_SLOTS; ++i) {
             if (p->frames[i] && !p->frames[i]->pixmap) {
                 frame_free(p, p->frames[i]);
                 p->frames[i] = NULL;
@@ -245,7 +246,7 @@ static int events(GDDrawable* p,int wait){
     GDWireEvent e;int result=gd_wire_event(p->wire,&e,wait);if(result<=0)return result;
     if(e.type==0&&e.width&&e.height){p->pendingWidth=e.width;p->pendingHeight=e.height;}
     if(e.type==1){p->complete=e.serial;p->msc=e.msc;p->ust=e.ust;}
-    if(e.type==2){for(unsigned i=0;i<3;i++)if(p->frames[i]&&p->frames[i]->pixmap==e.pixmap&&p->frames[i]->serial==e.serial)p->frames[i]->busy=false;
+    if(e.type==2){for(unsigned i=0;i<GD_FRAME_SLOTS;i++)if(p->frames[i]&&p->frames[i]->pixmap==e.pixmap&&p->frames[i]->serial==e.serial)p->frames[i]->busy=false;
         for(GDFrame* f=p->retired;f;f=f->next)if(f->pixmap==e.pixmap&&f->serial==e.serial)f->busy=false;}
     GDFrame** slot=&p->retired;while(*slot){GDFrame* f=*slot;if(!f->busy){*slot=f->next;frame_free(p,f);}else slot=&f->next;}
     return 1;
@@ -264,7 +265,7 @@ static int resize(GDDrawable* p, unsigned width, unsigned height, unsigned depth
         }
     }
     dx_teardown(p);
-    for (unsigned i = 0; i < 3; i++) {
+    for (unsigned i = 0; i < GD_FRAME_SLOTS; i++) {
         GDFrame* old = p->frames[i];
         if (old) {
             if (!old->pixmap) {
@@ -292,8 +293,8 @@ static GDFrame* dx_acquire_slot(GDDrawable* p, unsigned preferred, int excludeSl
     while (dx_drain(p, 0) > 0) {
     }
     for (;;) {
-        for (unsigned offset = 0; offset < 3; ++offset) {
-            unsigned idx = (preferred + offset) % 3;
+        for (unsigned offset = 0; offset < GD_FRAME_SLOTS; ++offset) {
+            unsigned idx = (preferred + offset) % GD_FRAME_SLOTS;
             if ((int)idx == excludeSlot)
                 continue;
             GDFrame* frame = p->frames[idx];
@@ -433,7 +434,7 @@ static void drawable_free(GDDrawable* p){
     dx_disable(p);
     gd_wire_close(p->wire);
     if(p->render)gd_target_destroy(p->render);
-    for(unsigned i=0;i<3;i++)if(p->frames[i]){gd_target_destroy(p->frames[i]->target);free(p->frames[i]);}
+    for(unsigned i=0;i<GD_FRAME_SLOTS;i++)if(p->frames[i]){gd_target_destroy(p->frames[i]->target);free(p->frames[i]);}
     while(p->retired){GDFrame* f=p->retired;p->retired=f->next;gd_target_destroy(f->target);free(f);}
     free(p);
 }
@@ -600,9 +601,9 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
         c->config->doubleBuffered&&!currentRenderer->drawFront&&!front&&!finish;
     bool rotate=eligible&&!resize_pending;
     unsigned currentSlot = p->nextSlot;
-    for (unsigned i = 0; i < 3; ++i)
+    for (unsigned i = 0; i < GD_FRAME_SLOTS; ++i)
         if (p->frames[i] == frame) { currentSlot = i; break; }
-    unsigned next=(currentSlot+1)%3;
+    unsigned next=(currentSlot+1)%GD_FRAME_SLOTS;
     stage_start=p->profile?profile_time():0;
     if(rotate){
         uint64_t acquire=p->profile?profile_time():0;
@@ -697,7 +698,7 @@ GD_PUBLIC unsigned gd_test_outstanding_presents(void) {
     pthread_mutex_lock(&mutex);
     GLXContext c=current();GDDrawable* p=c?find_drawable(c->display,c->draw):NULL;
     unsigned busy=0;
-    if(p)for(unsigned i=0;i<3;i++)if(p->frames[i]&&p->frames[i]->busy)++busy;
+    if(p)for(unsigned i=0;i<GD_FRAME_SLOTS;i++)if(p->frames[i]&&p->frames[i]->busy)++busy;
     pthread_mutex_unlock(&mutex);return busy;
 }
 GD_PUBLIC int gd_test_direct_active(void) {
@@ -711,7 +712,7 @@ GD_PUBLIC int gd_test_uses_present_fence(void) {
     pthread_mutex_lock(&mutex);
     GLXContext c = current();
     GDDrawable* p = c ? find_drawable(c->display, c->draw) : NULL;
-    GDFrame* f = p && !p->pbuffer ? p->frames[(p->nextSlot + 2) % 3] : NULL;
+    GDFrame* f = p && !p->pbuffer ? p->frames[(p->nextSlot + GD_FRAME_SLOTS - 1) % GD_FRAME_SLOTS] : NULL;
     int uses = f && f->waitFence;
     pthread_mutex_unlock(&mutex);
     return uses;
@@ -720,7 +721,7 @@ GD_PUBLIC int gd_test_present_pixel(int x, int y, void* pixel) {
     pthread_mutex_lock(&mutex);
     GLXContext c = current();
     GDDrawable* p = c ? find_drawable(c->display, c->draw) : NULL;
-    GDFrame* f = p && !p->pbuffer ? p->frames[(p->nextSlot + 2) % 3] : NULL;
+    GDFrame* f = p && !p->pbuffer ? p->frames[(p->nextSlot + GD_FRAME_SLOTS - 1) % GD_FRAME_SLOTS] : NULL;
     int ok = f && gd_test_read_present(f->target, x, y, pixel);
     pthread_mutex_unlock(&mutex);
     return ok;
