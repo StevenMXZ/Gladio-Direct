@@ -895,8 +895,8 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     GLClientState *s = &r->clientState;
     bool genericOnly=s->program && (!s->vao->attribs[POSITION_ARRAY_INDEX].state ||
                                     !s->program->hasBuiltinAttributes);
-    if ((s->program&&!(genericOnly?s->program->genericFast:s->program->conventionalFast)) || ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB) ||
-        ARBProgram_isActive(GL_FRAGMENT_PROGRAM_ARB))
+    bool arbVP = ARBProgram_isActive(GL_VERTEX_PROGRAM_ARB);
+    if (s->program && !(genericOnly ? s->program->genericFast : s->program->conventionalFast))
         return reject_legacy(r, GD_PROGRAM);
     if (r->state.polygonMode != GL_FILL)
         return reject_legacy(r, GD_PIPELINE);
@@ -959,6 +959,12 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         if(mask)numArrays=VERTEX_ATTRIB_COUNT;
         for(unsigned i=0;i<MAX_GENERIC_VERTEX_ATTRIBS;i++)
             if(mask&(1u<<i))locations[GENERIC_VERTEX_ARRAY_INDEX+i]=(GLint)i;
+    }else if(arbVP){
+        if(!GLRenderer_useARBProgram(r,true))return reject_legacy(r,GD_PROGRAM);
+        ARBProgram* vp=s->arbProgram[indexOfGLTarget(GL_VERTEX_PROGRAM_ARB)];
+        if(!vp||!vp->material)return reject_legacy(r,GD_MATERIAL);
+        memcpy(locations,vp->material->location.attributes,GENERIC_VERTEX_ARRAY_INDEX*sizeof(GLint));
+        r->fastConstantMask=0;
     }else{
         ShaderMaterial* material=setCurrentMaterial(r,&options);
         if(!material)return reject_legacy(r,GD_MATERIAL);
