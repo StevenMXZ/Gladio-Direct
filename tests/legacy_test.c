@@ -404,6 +404,23 @@ int main(int argc, char **argv) {
         /* Verify GL_BLEND mode roundtrips cleanly via glGetTexEnviv */
         env(0x2300,0x2200,0x0be2); /* GL_BLEND */
         get_enviv(0x2300,0x2200,&q);assert(q==0x0be2);assert(!error());
+        /* Verify GL_FLAT GL_QUADS, GL_QUAD_STRIP, and GL_POLYGON run cleanly on fast path */
+        void (*shade)(GLenum)=dlsym(lib,"glShadeModel");
+        assert(shade);
+        env(0x2300,0x2200,0x1e01); /* GL_REPLACE */
+        shade(0x1d00); /* GL_FLAT */
+        GLfloat flat_quad[]={-1,-1, 1,-1, 1,1, -1,1};
+        GLfloat flat_strip[]={-1,-1, -1,1, 1,-1, 1,1};
+        vertex(2,GL_FLOAT,0,flat_quad);
+        draw_arrays(0x0007,0,4);pixel(read,200,0,0,255);assert(!error());
+        draw_arrays(0x0009,0,4);pixel(read,200,0,0,255);assert(!error());
+        GLushort flat_idx[]={0,1,2,3};
+        draw(0x0007,4,GL_UNSIGNED_SHORT,flat_idx);pixel(read,200,0,0,255);assert(!error());
+        draw(0x0009,4,GL_UNSIGNED_SHORT,flat_idx);pixel(read,200,0,0,255);assert(!error());
+        vertex(2,GL_FLOAT,0,flat_strip);
+        draw_arrays(0x0008,0,4);pixel(read,200,0,0,255);assert(!error());
+        draw(0x0008,4,GL_UNSIGNED_SHORT,flat_idx);pixel(read,200,0,0,255);assert(!error());
+        shade(0x1d01); /* GL_SMOOTH */
     }
     free(v);
     gd_context_destroy(ctx);

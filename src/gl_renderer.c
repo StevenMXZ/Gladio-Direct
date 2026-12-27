@@ -874,7 +874,7 @@ static bool bind_quad_indices(GLRenderer *r, unsigned count) {
         if (!data) return false;
         for (unsigned q = 0; q < capacity / 4; ++q) {
             uint32_t v = q * 4;
-            const uint32_t quad[] = {v, v + 1, v + 2, v, v + 2, v + 3};
+            const uint32_t quad[] = {v, v + 1, v + 3, v + 1, v + 2, v + 3};
             memcpy(data + q * 6, quad, sizeof(quad));
         }
         if (!r->quadIndexBuffer) glGenBuffers(1, &r->quadIndexBuffer);
@@ -901,11 +901,13 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     if (r->state.polygonMode != GL_FILL)
         return reject_legacy(r, GD_PIPELINE);
     bool quads = mode == GL_QUADS, quadStrip = mode == GL_QUAD_STRIP, polygon = mode == GL_POLYGON;
-    if ((quads || quadStrip || polygon) && r->state.shadeModel != GL_SMOOTH)
-        return reject_layout(r, GD_LAYOUT_FLAT);
+    bool flatShade = r->state.shadeModel != GL_SMOOTH;
+    bool flatPolygon = polygon && flatShade;
+    bool flatQuadStrip = quadStrip && flatShade;
+    bool expandIndices = quads || flatPolygon || flatQuadStrip;
+    if (expandIndices && count > 1048576)
+        return reject_layout(r, quads ? GD_LAYOUT_INDEXED_QUADS : GD_LAYOUT_FLAT);
     if (quads) {
-        if (count > 1048576)
-            return reject_layout(r, GD_LAYOUT_INDEXED_QUADS);
         count &= ~3;
         if (!count)
             return true;
@@ -914,17 +916,19 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         count &= ~1;
         if (count < 4)
             return true;
-        mode = GL_TRIANGLE_STRIP;
+        if (!flatQuadStrip)
+            mode = GL_TRIANGLE_STRIP;
     }
     if (polygon) {
         if (count < 3)
             return true;
-        mode = GL_TRIANGLE_FAN;
+        if (!flatPolygon)
+            mode = GL_TRIANGLE_FAN;
     }
     // Point state cannot disqualify triangles, lines or world geometry.
     if (mode == GL_POINTS)
         return reject_legacy(r, GD_POINTS);
-    if (!quads && mode > GL_TRIANGLE_FAN)
+    if (!expandIndices && mode > GL_TRIANGLE_FAN)
         return reject_layout(r, GD_LAYOUT_MODE);
     GLVertexAttrib *arrays = s->vao->attribs;
     if (!genericOnly && !arrays[POSITION_ARRAY_INDEX].state)
@@ -981,8 +985,8 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             hasVBO = true;
     }
     GLBuffer *ebo = GLBuffer_getBound(GL_ELEMENT_ARRAY_BUFFER);
-    if (quads && type && ebo)
-        return reject_layout(r, GD_LAYOUT_INDEXED_QUADS);
+    if (expandIndices && type && ebo)
+        return reject_layout(r, quads ? GD_LAYOUT_INDEXED_QUADS : GD_LAYOUT_FLAT);
     uint64_t indexBytes = type ? (uint64_t)count * legacy_component_size(type) : 0;
     uint64_t begin = client ? (uint64_t)first : 0, extent = (uint64_t)first + count - begin;
     if (type) {
@@ -1067,7 +1071,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     // only the consumed vertices (as Bruno's client does), retaining packed types.
     bool compact = type && !ebo && client && !hasVBO && extent > (uint64_t)count * 2;
     const void *sourceIndices = indices;
-    if (type && !ebo && begin && !compact && !quads) {
+    if (type && !ebo && begin && !compact && !expandIndices) {
         if (r->indexScratchSize < indexBytes) {
             void *next = realloc(r->indexScratch, indexBytes);
             if (!next)
@@ -1144,7 +1148,7 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     // Keep the known upload strategy for larger draws and experimental streams.
     GLuint vertexBuffer = r->bufferIds[1];
     size_t combinedIndexOffset = 0;
-    bool combineIndices = r->batchSmallUploads && r->streamDisabled && !quads &&
+    bool combineIndices = r->batchSmallUploads && r->streamDisabled && !expandIndices &&
         total && total <= 4096 && type && !ebo && !compact &&
         indexBytes && indexBytes <= 4096 - ((total + 15u) & ~(size_t)15u);
     if (combineIndices) combinedIndexOffset = (total + 15u) & ~(size_t)15u;
@@ -1277,8 +1281,11 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
     if (quads && (!type || compact) && r->batchSmallUploads && r->streamDisabled &&
         (client || first == 0) && bind_quad_indices(r, (unsigned)count)) {
         glDrawElements(GL_TRIANGLES, count / 4 * 6, GL_UNSIGNED_INT, (const void *)0);
-    } else if (quads) {
-        size_t bytes = (size_t)(count / 4) * 6 * sizeof(uint32_t);
+    } else if (expandIndices) {
+        size_t triIndices = quads ? (size_t)(count / 4) * 6
+            : flatQuadStrip ? (size_t)((count - 2) / 2) * 6
+            : (size_t)(count - 2) * 3;
+        size_t bytes = triIndices * sizeof(uint32_t);
         if (r->indexScratchSize < bytes) {
             void *next = realloc(r->indexScratch, bytes);
             if (!next) {
@@ -1289,27 +1296,57 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
             r->indexScratchSize = bytes;
         }
         uint32_t *output = (uint32_t *)r->indexScratch;
-        if (type && !compact) {
-            unsigned elemBytes = legacy_component_size(type);
-            uint32_t base = client ? (uint32_t)begin : 0;
+        unsigned elemBytes = (type && !compact) ? legacy_component_size(type) : 0;
+        uint32_t base = client ? (uint32_t)begin : 0;
+        uint32_t seqBase = client ? 0u : (uint32_t)first;
+        if (quads) {
             for (int q = 0; q < count / 4; q++) {
                 uint32_t v[4] = {0, 0, 0, 0};
-                for (int k = 0; k < 4; k++) {
-                    memcpy(&v[k], (const unsigned char *)sourceIndices + (size_t)(q * 4 + k) * elemBytes, elemBytes);
-                    v[k] -= base;
+                if (elemBytes) {
+                    for (int k = 0; k < 4; k++) {
+                        memcpy(&v[k], (const unsigned char *)sourceIndices + (size_t)(q * 4 + k) * elemBytes, elemBytes);
+                        v[k] -= base;
+                    }
+                } else {
+                    for (int k = 0; k < 4; k++) v[k] = seqBase + (uint32_t)(q * 4 + k);
                 }
-                const uint32_t quad[] = {v[0], v[1], v[2], v[3], v[0], v[2]};
+                const uint32_t quad[] = {v[0], v[1], v[3], v[1], v[2], v[3]};
+                memcpy(output + q * 6, quad, sizeof(quad));
+            }
+        } else if (flatQuadStrip) {
+            for (int q = 0; q < (count - 2) / 2; q++) {
+                uint32_t v[4] = {0, 0, 0, 0};
+                if (elemBytes) {
+                    for (int k = 0; k < 4; k++) {
+                        memcpy(&v[k], (const unsigned char *)sourceIndices + (size_t)(q * 2 + k) * elemBytes, elemBytes);
+                        v[k] -= base;
+                    }
+                } else {
+                    for (int k = 0; k < 4; k++) v[k] = seqBase + (uint32_t)(q * 2 + k);
+                }
+                const uint32_t quad[] = {v[0], v[1], v[3], v[2], v[0], v[3]};
                 memcpy(output + q * 6, quad, sizeof(quad));
             }
         } else {
-            for (int q = 0; q < count / 4; q++) {
-                uint32_t v = (client ? 0 : first) + q * 4;
-                const uint32_t quad[] = {v, v + 1, v + 2, v + 3, v, v + 2};
-                memcpy(output + q * 6, quad, sizeof(quad));
+            uint32_t v0 = seqBase;
+            if (elemBytes) {
+                memcpy(&v0, (const unsigned char *)sourceIndices, elemBytes);
+                v0 -= base;
+            }
+            for (int t = 0; t < count - 2; t++) {
+                uint32_t v1 = seqBase + (uint32_t)(t + 1), v2 = seqBase + (uint32_t)(t + 2);
+                if (elemBytes) {
+                    v1 = 0; v2 = 0;
+                    memcpy(&v1, (const unsigned char *)sourceIndices + (size_t)(t + 1) * elemBytes, elemBytes);
+                    memcpy(&v2, (const unsigned char *)sourceIndices + (size_t)(t + 2) * elemBytes, elemBytes);
+                    v1 -= base; v2 -= base;
+                }
+                const uint32_t tri[] = {v1, v2, v0};
+                memcpy(output + t * 3, tri, sizeof(tri));
             }
         }
         size_t offset = GLRenderer_stream(r, GL_ELEMENT_ARRAY_BUFFER, 0, bytes, output).offset;
-        glDrawElements(GL_TRIANGLES, count / 4 * 6, GL_UNSIGNED_INT, (const void *)(uintptr_t)offset);
+        glDrawElements(GL_TRIANGLES, (GLsizei)triIndices, GL_UNSIGNED_INT, (const void *)(uintptr_t)offset);
     } else if (compact)
         glDrawArrays(mode, 0, count);
     else if (type) {
