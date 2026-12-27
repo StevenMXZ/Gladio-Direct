@@ -40,6 +40,7 @@ API(const GLubyte*, glGetString, (GLenum name)) {
             snprintf(currentRenderer->glslString,sizeof(currentRenderer->glslString),"%s",currentRenderer->apiMajor>=3?(currentRenderer->apiMinor>=3?"3.30":currentRenderer->apiMinor==2?"1.50":currentRenderer->apiMinor==1?"1.40":"1.30"):"1.20");
             return (const GLubyte*)currentRenderer->glslString;
         case GL_EXTENSIONS: return (const GLubyte*)getGLExtensions(NULL);
+        case GL_PROGRAM_ERROR_STRING_ARB: return (const GLubyte*)"";
         default: set_error(GL_INVALID_ENUM); return NULL;
     }
 }
@@ -413,6 +414,7 @@ API(void, glGetIntegerv, (GLenum pname, GLint* params)) {
         case GL_ARRAY_BUFFER_BINDING:case GL_ELEMENT_ARRAY_BUFFER_BINDING:
             GLRenderer_restoreImmediateState(currentRenderer);
             glGetIntegerv(pname,params);return;
+        case GL_PROGRAM_ERROR_POSITION_ARB: if (params) *params = -1; return;
         default: glGetIntegerv(pname, params); return;
     }
 }
