@@ -4,6 +4,7 @@ extern void gd_dsa_materialize(unsigned keep);
 #include "glx_client.h"
 #include "target.h"
 #include "x11_wire.h"
+#include "displayx_wire.h"
 #include <dlfcn.h>
 #include <time.h>
 
@@ -26,6 +27,7 @@ typedef struct GDDrawable {
     uint64_t swapStageNs[SWAP_STAGES], swapStageMax[SWAP_STAGES];
     unsigned profileGaps[17],profileGapCount;
     unsigned profileFrames;GDWire* wire;GDTarget* render;
+    GDDisplayX* dx;uint8_t dxSwapchainId;bool dxCreated,dxNeedsReset;uint64_t dxPresentId;
     GDFrame* frames[3];GDFrame* retired;unsigned nextSlot;uint32_t serial,complete;
     GDFrame* active;unsigned directOwner,profileDirectFrames;bool directDisabled;
     unsigned pendingWidth,pendingHeight;
@@ -43,6 +45,7 @@ struct GDDisplay {Display* dpy;char* name;GDWire* wire;struct __GLXFBConfigRec c
     GDDrawable* drawables;struct GDDisplay* next;};
 static GDDisplay* displays;
 static GLXContext contexts;
+static uint8_t nextDxSwapchainId;
 static pthread_mutex_t mutex=PTHREAD_MUTEX_INITIALIZER;
 static pthread_once_t xlib_once=PTHREAD_ONCE_INIT;
 static const char* (*xdisplay_string)(Display*);
@@ -164,6 +167,80 @@ GLXContext glXCreateContext(Display* dpy,XVisualInfo* visual,GLXContext shared,B
     GLXContext c=chosen?glXCreateNewContext(dpy,chosen,GLX_RGBA_TYPE,shared,direct):NULL;free(configs);return c;
 }
 static void frame_free(GDDrawable* p,GDFrame* f){if(!f)return;if(f->pixmap)gd_wire_free_pixmap(p->wire,f->pixmap);gd_wire_destroy_fence(p->wire,f->waitFence);gd_target_destroy(f->target);free(f);}
+static uint32_t dx_present_mode(const GDDrawable* p) {
+    const char* mode = getenv("DISPLAYX_PRESENT_MODE");
+    if (mode) {
+        if (strcmp(mode, "fifo") == 0) return 2;
+        if (strcmp(mode, "mailbox") == 0 || strcmp(mode, "immediate") == 0) return 1;
+    }
+    return p->interval > 0 ? 2 : 1;
+}
+static int dx_drain(GDDrawable* p, int timeout_ms) {
+    if (!p->dx || !p->dxCreated) return 0;
+    uint32_t mask = 0;
+    bool reset = false;
+    int r = gd_displayx_poll(p->dx, timeout_ms, p->dxSwapchainId, &mask, &reset);
+    if (r < 0) return -1;
+    if (r > 0) {
+        for (unsigned i = 0; i < 3; ++i)
+            if ((mask & (1u << i)) && p->frames[i]) p->frames[i]->busy = false;
+        if (reset) p->dxNeedsReset = true;
+    }
+    return r;
+}
+static void dx_teardown(GDDrawable* p) {
+    if (p->dx && p->dxCreated) {
+        gd_displayx_destroy(p->dx, p->dxSwapchainId);
+        p->dxCreated = false;
+        p->dxNeedsReset = false;
+        for (unsigned i = 0; i < 3; ++i)
+            if (p->frames[i]) p->frames[i]->busy = false;
+    }
+}
+static void dx_disable(GDDrawable* p) {
+    if (!p->dx) return;
+    gd_displayx_close(p->dx);
+    p->dx = NULL;
+    p->dxCreated = false;
+    p->dxNeedsReset = false;
+}
+static bool dx_ensure_swapchain(GDDrawable* p) {
+    if (!p->dx) return false;
+    if (p->dxCreated) return true;
+    GDTarget* targets[3] = {NULL, NULL, NULL};
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!p->frames[i]) {
+            GDFrame* f = calloc(1, sizeof(*f));
+            if (!f) goto fail;
+            f->target = gd_target_create(p->width, p->height, p->depth);
+            if (!f->target) { free(f); goto fail; }
+            if (!p->directDisabled && gd_context_can_direct())
+                f->direct = gd_target_enable_direct(f->target, p->render);
+            p->frames[i] = f;
+        }
+        p->frames[i]->busy = false;
+        targets[i] = p->frames[i]->target;
+    }
+    uint8_t sid = ++nextDxSwapchainId;
+    if (!sid) sid = ++nextDxSwapchainId;
+    if (!gd_displayx_create(p->dx, sid, p->window, dx_present_mode(p), targets, 3))
+        goto fail;
+    p->dxSwapchainId = sid;
+    p->dxCreated = true;
+    p->dxNeedsReset = false;
+    return true;
+fail:
+    dx_disable(p);
+    if (!p->active) {
+        for (unsigned i = 0; i < 3; ++i) {
+            if (p->frames[i] && !p->frames[i]->pixmap) {
+                frame_free(p, p->frames[i]);
+                p->frames[i] = NULL;
+            }
+        }
+    }
+    return false;
+}
 static int events(GDDrawable* p,int wait){
     GDWireEvent e;int result=gd_wire_event(p->wire,&e,wait);if(result<=0)return result;
     if(e.type==0&&e.width&&e.height){p->pendingWidth=e.width;p->pendingHeight=e.height;}
@@ -186,11 +263,16 @@ static int resize(GDDrawable* p, unsigned width, unsigned height, unsigned depth
             return 0;
         }
     }
+    dx_teardown(p);
     for (unsigned i = 0; i < 3; i++) {
         GDFrame* old = p->frames[i];
         if (old) {
-            old->next = p->retired;
-            p->retired = old;
+            if (!old->pixmap) {
+                frame_free(p, old);
+            } else {
+                old->next = p->retired;
+                p->retired = old;
+            }
             p->frames[i] = NULL;
         }
     }
@@ -205,6 +287,19 @@ static int resize(GDDrawable* p, unsigned width, unsigned height, unsigned depth
     return 1;
 }
 static GDFrame* frame_for_slot(GDDrawable* p,unsigned slot) {
+    if (p->dx) {
+        if (!dx_ensure_swapchain(p))
+            goto x11_slot;
+        GDFrame* frame = p->frames[slot];
+        while (frame && frame->busy) {
+            if (dx_drain(p, 5000) <= 0) {
+                dx_disable(p);
+                return NULL;
+            }
+        }
+        return frame;
+    }
+x11_slot:;
     GDFrame* frame = p->frames[slot];
     if (!frame) {
         frame = calloc(1, sizeof(*frame));
@@ -220,7 +315,8 @@ static GDFrame* frame_for_slot(GDDrawable* p,unsigned slot) {
             return NULL;
         }
         frame->pixmap = pixmap;
-        frame->waitFence = gd_wire_create_fence(p->wire, p->window);
+        if (!(gd_wire_supports_fence_fd(p->wire) && gd_present_can_fence_fd()))
+            frame->waitFence = gd_wire_create_fence(p->wire, p->window);
         p->frames[slot] = frame;
     }
     while (frame->busy) {
@@ -239,6 +335,7 @@ static GDDrawable* window(GDDisplay* d,GLXDrawable id){
     p->wire=gd_wire_open(d->name);if(!p->wire)goto fail;
     unsigned width,height,depth;if(!gd_wire_geometry(p->wire,id,&width,&height,&depth))goto fail;
     p->eid=gd_wire_id(p->wire);if(!gd_wire_select(p->wire,id,p->eid)||!resize(p,width,height,depth,NULL))goto fail;
+    p->dx=gd_displayx_open();
     p->next=d->drawables;d->drawables=p;return p;
 fail:
     if(p->wire)gd_wire_close(p->wire);free(p);return NULL;
@@ -320,6 +417,8 @@ GLXWindow glXCreateWindow(Display* dpy,GLXFBConfig config,Window id,const int* a
     int ok=d&&valid_config(d,config)&&window(d,id);pthread_mutex_unlock(&mutex);return ok?id:0;
 }
 static void drawable_free(GDDrawable* p){
+    dx_teardown(p);
+    dx_disable(p);
     gd_wire_close(p->wire);
     if(p->render)gd_target_destroy(p->render);
     for(unsigned i=0;i<3;i++)if(p->frames[i]){gd_target_destroy(p->frames[i]->target);free(p->frames[i]);}
@@ -427,6 +526,14 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
     stage_start=p->profile?profile_time():0;
     while (events(p, 0) > 0) {
     }
+    if (p->dx) {
+        while (dx_drain(p, 0) > 0) {
+        }
+        if (p->dxNeedsReset) {
+            dx_teardown(p);
+            dx_ensure_swapchain(p);
+        }
+    }
     unsigned width = p->pendingWidth ? p->pendingWidth : p->width;
     unsigned height = p->pendingHeight ? p->pendingHeight : p->height;
     unsigned depth = p->depth;
@@ -451,21 +558,39 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
     }
     uint64_t prepare_ns=p->profile?profile_time()-prepare_start:0;
     if(p->profile)stages[SWAP_PREPARE]=prepare_ns;
-    void* gpu_fence = frame->waitFence && !finish ?
-        gd_present_create_fence(p->profile?&stages[SWAP_FENCE]:NULL,
-                                p->profile?&stages[SWAP_FLUSH]:NULL) : NULL;
-    if (!gpu_fence) {
-        stage_start=p->profile?profile_time():0;
-        glFinish();
-        profile_swap_stage(p,stages,SWAP_FINISH,stage_start);
+    const bool use_dx = p->dx && p->dxCreated;
+    const bool use_x11_fd = !use_dx && gd_wire_supports_fence_fd(p->wire) && gd_present_can_fence_fd();
+    int fence_fd = -1;
+    void* gpu_fence = NULL;
+    if (use_dx || use_x11_fd) {
+        if (!finish)
+            fence_fd = gd_present_create_fence_fd(p->profile?&stages[SWAP_FENCE]:NULL,
+                                                  p->profile?&stages[SWAP_FLUSH]:NULL);
+        if (fence_fd < 0) {
+            stage_start=p->profile?profile_time():0;
+            glFinish();
+            profile_swap_stage(p,stages,SWAP_FINISH,stage_start);
+        }
+    } else {
+        gpu_fence = frame->waitFence && !finish ?
+            gd_present_create_fence(p->profile?&stages[SWAP_FENCE]:NULL,
+                                    p->profile?&stages[SWAP_FLUSH]:NULL) : NULL;
+        if (!gpu_fence) {
+            stage_start=p->profile?profile_time():0;
+            glFinish();
+            profile_swap_stage(p,stages,SWAP_FINISH,stage_start);
+        }
     }
     GLRenderer_resetStreamKicks(currentRenderer);
-    /* Bind the next idle image before handing the current one to X11. */
+    /* Bind the next idle image before handing the current one to X11/DisplayX. */
     bool resize_pending=width!=p->width||height!=p->height||depth!=p->depth;
     bool eligible=!p->directDisabled&&gd_context_can_direct()&&c->draw==c->read&&
         c->config->doubleBuffered&&!currentRenderer->drawFront&&!front&&!finish;
     bool rotate=eligible&&!resize_pending;
-    unsigned next=(p->nextSlot+1)%3;
+    unsigned currentSlot = p->nextSlot;
+    for (unsigned i = 0; i < 3; ++i)
+        if (p->frames[i] == frame) { currentSlot = i; break; }
+    unsigned next=(currentSlot+1)%3;
     stage_start=p->profile?profile_time():0;
     if(rotate){
         uint64_t acquire=p->profile?profile_time():0;
@@ -479,6 +604,7 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
     if(!rotate&&direct){
         /* Explicit swaps do not promise preserved back-buffer contents. */
         if(!gd_context_bind(c->backend,p->render,p->render)){
+            if (fence_fd >= 0) close(fence_fd);
             gd_present_destroy_fence(gpu_fence);goto out;
         }
         p->active=NULL;p->directOwner=0;
@@ -489,22 +615,38 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
     }
     profile_swap_stage(p,stages,SWAP_ROTATE,stage_start);
     uint32_t serial = ++p->serial;
-    /* Queue consecutive MSC targets without synchronously awaiting each
-       CompleteNotify. Present Idle and the three export slots bound reuse. */
-    uint64_t presentBase=p->msc>p->queuedMsc?p->msc:p->queuedMsc;
-    if(p->interval && presentBase>UINT64_MAX-(unsigned)p->interval) {
-        gd_present_destroy_fence(gpu_fence);goto out;
-    }
     stage_start=p->profile?profile_time():0;
-    if (!gd_wire_present(p->wire, p->window, frame->pixmap, serial, p->interval, presentBase, frame->waitFence,
-                         gpu_fence)){
-        p->nextSlot=next;
-        goto out;
+    if (use_dx) {
+        if (!gd_displayx_present(p->dx, p->dxSwapchainId, currentSlot, ++p->dxPresentId, fence_fd)) {
+            dx_disable(p);
+            p->nextSlot = next;
+            goto out;
+        }
+        fence_fd = -1;
+    } else if (use_x11_fd && fence_fd >= 0) {
+        if (!gd_wire_present_fd(p->wire, p->window, frame->pixmap, serial, p->interval, fence_fd)) {
+            p->nextSlot = next;
+            goto out;
+        }
+        fence_fd = -1;
+    } else {
+        /* Queue consecutive MSC targets without synchronously awaiting each
+           CompleteNotify. Present Idle and the three export slots bound reuse. */
+        uint64_t presentBase=p->msc>p->queuedMsc?p->msc:p->queuedMsc;
+        if(p->interval && presentBase>UINT64_MAX-(unsigned)p->interval) {
+            if (fence_fd >= 0) close(fence_fd);
+            gd_present_destroy_fence(gpu_fence);goto out;
+        }
+        if (!gd_wire_present(p->wire, p->window, frame->pixmap, serial, p->interval, presentBase, frame->waitFence,
+                             gpu_fence)){
+            p->nextSlot=next;
+            goto out;
+        }
+        if(p->interval)p->queuedMsc=presentBase+(unsigned)p->interval;
     }
 
     profile_swap_stage(p,stages,SWAP_PRESENT,stage_start);
     submitted = 1;
-    if(p->interval)p->queuedMsc=presentBase+(unsigned)p->interval;
     currentRenderer->defaultBlitPending = false;
     frame->serial = serial;
     frame->busy = true;
@@ -518,8 +660,10 @@ static int swap_buffers(Display* dpy, GLXDrawable id, bool finish, bool front) {
         }
         profile_swap_stage(p,stages,SWAP_RESIZE,stage_start);
     }
-    profile_frame(p,swap_start,reuse_ns,prepare_ns,gpu_fence!=NULL,direct,stages);
+    profile_frame(p,swap_start,reuse_ns,prepare_ns,gpu_fence!=NULL||use_dx||use_x11_fd,direct,stages);
 out:
+    if (p && p->dx && *gd_displayx_error(p->dx))
+        println("gladio: DisplayX presentation failed: %s", gd_displayx_error(p->dx));
     if (p && p->wire && *gd_wire_error(p->wire))
         println("gladio: presentation failed: %s", gd_wire_error(p->wire));
     pthread_mutex_unlock(&mutex);

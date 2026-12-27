@@ -79,10 +79,19 @@ static EGLDisplay display;
 /* Guarded by runtime_mutex; all backend contexts use the same GLES config. */
 static bool rgbaBgraUploadVerified;
 static EGLConfig config;
+#ifndef EGL_SYNC_NATIVE_FENCE_ANDROID
+#define EGL_SYNC_NATIVE_FENCE_ANDROID 0x3144
+#endif
+#ifndef EGL_NO_NATIVE_FENCE_FD_ANDROID
+#define EGL_NO_NATIVE_FENCE_FD_ANDROID -1
+#endif
+typedef EGLint (EGLAPIENTRYP GD_PFNEGLDUPNATIVEFENCEFDANDROIDPROC)(EGLDisplay dpy, EGLSyncKHR sync);
 static PFNEGLCREATESYNCKHRPROC create_sync;
 static PFNEGLCLIENTWAITSYNCKHRPROC wait_sync;
 static PFNEGLDESTROYSYNCKHRPROC destroy_sync;
+static GD_PFNEGLDUPNATIVEFENCEFDANDROIDPROC dup_native_fence_fd;
 static bool fence_sync;
+static bool native_fence_sync;
 static GDContext* contexts;
 static GDTarget* targets;
 static pthread_mutex_t runtime_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -148,12 +157,18 @@ static int initialize(void) {
     create_sync=(PFNEGLCREATESYNCKHRPROC)host_GetProcAddress("eglCreateSyncKHR");
     wait_sync=(PFNEGLCLIENTWAITSYNCKHRPROC)host_GetProcAddress("eglClientWaitSyncKHR");
     destroy_sync=(PFNEGLDESTROYSYNCKHRPROC)host_GetProcAddress("eglDestroySyncKHR");
+    dup_native_fence_fd=(GD_PFNEGLDUPNATIVEFENCEFDANDROIDPROC)host_GetProcAddress("eglDupNativeFenceFDANDROID");
     const char* synchronous=getenv("GLADIO_SYNC_PRESENT");
+    const bool allow_async=!synchronous||strcmp(synchronous,"1")!=0;
     static const char fence_extension[]="EGL_KHR_fence_sync";
     const char* extension=extensions?strstr(extensions,fence_extension):NULL;
     fence_sync=extension&&(extension==extensions||extension[-1]==' ')&&
-        (extension[sizeof(fence_extension)-1]==' '||extension[sizeof(fence_extension)-1]=='\0')&&create_sync&&wait_sync&&destroy_sync&&
-        (!synchronous||strcmp(synchronous,"1")!=0);
+        (extension[sizeof(fence_extension)-1]==' '||extension[sizeof(fence_extension)-1]=='\0')&&create_sync&&wait_sync&&destroy_sync&&allow_async;
+    static const char native_fence_ext[]="EGL_ANDROID_native_fence_sync";
+    const char* nf_ext=extensions?strstr(extensions,native_fence_ext):NULL;
+    native_fence_sync=nf_ext&&(nf_ext==extensions||nf_ext[-1]==' ')&&
+        (nf_ext[sizeof(native_fence_ext)-1]==' '||nf_ext[sizeof(native_fence_ext)-1]=='\0')&&
+        create_sync&&destroy_sync&&dup_native_fence_fd&&allow_async;
     display = candidate;
     return 1;
 fail:
@@ -200,8 +215,56 @@ GDTarget* gd_target_create(int width, int height, int native) {
             /* Keep GL alpha even when X11 presents an opaque depth-24 visual. */
             .format=AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
             .usage=AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT|AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE};
-        if (native>0) desc.usage |= AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN|AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
-        if (AHardwareBuffer_allocate(&desc,&t->buffer)) goto fail;
+        int alloc_rc = -1;
+        if (native > 0) {
+            const char* dx_env = getenv("GLADIO_DISPLAYX");
+            const char* ahb_mode = getenv("GLADIO_AHB_MODE");
+            const bool dx_mode = (dx_env && strcmp(dx_env, "1") == 0) || (ahb_mode && ahb_mode[0] != '\0');
+            const uint64_t legacy_usage = desc.usage | AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
+            if (!dx_mode) {
+                desc.usage = legacy_usage;
+                alloc_rc = AHardwareBuffer_allocate(&desc, &t->buffer);
+            } else {
+                const uint64_t base_usage = desc.usage | AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+                const uint64_t ubwc_usage = base_usage | (1ULL << 28);
+                const uint64_t plain_usage = base_usage | AHARDWAREBUFFER_USAGE_CPU_READ_RARELY;
+                uint64_t primary = plain_usage;
+                uint64_t fallback = legacy_usage;
+                if (ahb_mode && ahb_mode[0] != '\0') {
+                    if (strcmp(ahb_mode, "legacy") == 0) { primary = legacy_usage; fallback = legacy_usage; }
+                    else if (strcmp(ahb_mode, "plain") == 0) { primary = plain_usage; fallback = legacy_usage; }
+                    else if (strcmp(ahb_mode, "gpu") == 0) { primary = base_usage; fallback = plain_usage; }
+                    else if (strcmp(ahb_mode, "ubwc") == 0) { primary = ubwc_usage; fallback = base_usage; }
+                } else {
+                    const char* rend = gd_host_renderer();
+                    const bool is_adreno = rend && (strstr(rend, "Adreno") || strstr(rend, "Turnip") || strstr(rend, "Freedreno"));
+                    if (is_adreno) {
+                        primary = ubwc_usage;
+                        fallback = base_usage;
+                    } else {
+                        primary = plain_usage;
+                        fallback = legacy_usage;
+                    }
+                }
+                desc.usage = primary;
+                alloc_rc = AHardwareBuffer_allocate(&desc, &t->buffer);
+                if (alloc_rc != 0 && fallback != desc.usage) {
+                    desc.usage = fallback;
+                    alloc_rc = AHardwareBuffer_allocate(&desc, &t->buffer);
+                }
+                if (alloc_rc != 0 && desc.usage != plain_usage) {
+                    desc.usage = plain_usage;
+                    alloc_rc = AHardwareBuffer_allocate(&desc, &t->buffer);
+                }
+                if (alloc_rc != 0 && desc.usage != legacy_usage) {
+                    desc.usage = legacy_usage;
+                    alloc_rc = AHardwareBuffer_allocate(&desc, &t->buffer);
+                }
+            }
+        } else {
+            alloc_rc = AHardwareBuffer_allocate(&desc, &t->buffer);
+        }
+        if (alloc_rc) goto fail;
         EGLint attrs[] = {EGL_IMAGE_PRESERVED_KHR,EGL_TRUE,EGL_NONE};
         t->image=create_image(display,EGL_NO_CONTEXT,EGL_NATIVE_BUFFER_ANDROID,client_buffer(t->buffer),attrs);
         if (!t->image) goto fail;
@@ -1130,6 +1193,9 @@ int gd_test_read_present(GDTarget* output, int x, int y, void* pixel) {
 bool gd_present_can_fence(void) {
     return fence_sync;
 }
+bool gd_present_can_fence_fd(void) {
+    return native_fence_sync;
+}
 void* gd_present_create_fence(uint64_t* create_ns, uint64_t* flush_ns) {
     if (!fence_sync)
         return NULL;
@@ -1142,6 +1208,21 @@ void* gd_present_create_fence(uint64_t* create_ns, uint64_t* flush_ns) {
         if (flush_ns) *flush_ns += gd_profile_now() - start;
     }
     return fence;
+}
+int gd_present_create_fence_fd(uint64_t* create_ns, uint64_t* flush_ns) {
+    if (!native_fence_sync)
+        return -1;
+    uint64_t start = create_ns ? gd_profile_now() : 0;
+    EGLSyncKHR fence = create_sync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
+    if (create_ns) *create_ns += gd_profile_now() - start;
+    if (!fence || fence == EGL_NO_SYNC_KHR)
+        return -1;
+    start = flush_ns ? gd_profile_now() : 0;
+    glFlush();
+    if (flush_ns) *flush_ns += gd_profile_now() - start;
+    int fd = dup_native_fence_fd(display, fence);
+    destroy_sync(display, fence);
+    return fd >= 0 ? fd : -1;
 }
 bool gd_present_wait_fence(void* fence) {
     return !fence || wait_sync(display, fence, 0, 5000000000ull) == EGL_CONDITION_SATISFIED_KHR;

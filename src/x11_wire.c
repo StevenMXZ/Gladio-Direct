@@ -30,6 +30,7 @@ struct GDWire {
     uint16_t sequence;
     uint32_t base, mask, next;
     unsigned dri3, present, sync;
+    bool present_fence_fd;
     GDVisual visuals[16];
     unsigned nvisual;
     GDWireEvent events[256];
@@ -357,6 +358,7 @@ GDWire* gd_wire_open(const char* display_name) {
         free(data);
         goto bad;
     }
+    uint32_t root = r32(data + off);
     unsigned depths = data[off + 39];
     off += 40;
     for (unsigned d = 0; d < depths && off + 8 <= size; d++) {
@@ -393,6 +395,29 @@ GDWire* gd_wire_open(const char* display_name) {
     if (!data)
         goto bad;
     free(data);
+    /* Safely probe X++ private acquire-fence fd capability (PresentQueryCapabilities bit 16).
+       Java XServer does not implement minor opcode 4 and replies with an X11 error, which we ignore. */
+    {
+        unsigned char caps[8] = {w->present, 4};
+        w32(caps + 4, root);
+        int cseq = send_request(w, caps, sizeof(caps), -1);
+        if (cseq) {
+            unsigned char head[32];
+            if (exact(w, head, sizeof(head), 0)) {
+                unsigned extra = (head[0] == 1 || head[0] == 35) ? r32(head + 4) : 0;
+                if (extra && extra <= 1024) {
+                    unsigned char* skip = malloc(extra * 4);
+                    if (skip) {
+                        exact(w, skip, extra * 4, 0);
+                        free(skip);
+                    }
+                }
+                if (head[0] == 1 && r16(head + 2) == (uint16_t)(cseq - 1)) {
+                    w->present_fence_fd = (r32(head + 8) & (1u << 16)) != 0;
+                }
+            }
+        }
+    }
     w->sync = extension(w, "SYNC");
     if (w->sync) {
         unsigned char init[8] = {w->sync, 0, 0, 0, 3, 1};
@@ -546,6 +571,21 @@ int gd_wire_present(GDWire* w, uint32_t window, uint32_t pixmap, uint32_t serial
     pthread_mutex_unlock(&w->fence_mutex);
     if (!ok)
         gd_present_destroy_fence(egl_fence);
+    return ok;
+}
+bool gd_wire_supports_fence_fd(GDWire* w) {
+    return w && w->present_fence_fd;
+}
+int gd_wire_present_fd(GDWire* w, uint32_t window, uint32_t pixmap, uint32_t serial, int interval, int fence_fd) {
+    unsigned char req[32] = {w->present, 0x70};
+    w32(req + 4, window);
+    w32(req + 8, pixmap);
+    w32(req + 12, serial);
+    if (interval <= 0)
+        w32(req + 20, 1); /* PresentOptionAsync */
+    int ok = send_request(w, req, sizeof(req), fence_fd) != 0;
+    if (fence_fd >= 0)
+        close(fence_fd);
     return ok;
 }
 int gd_wire_free_pixmap(GDWire* w, uint32_t pixmap) {
