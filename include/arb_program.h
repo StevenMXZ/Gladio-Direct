@@ -8,6 +8,11 @@ typedef struct ARBUniform {
     int location;
     int index;
     float value[4];
+    bool cached;
+    bool locationLookedUp;
+    GLuint cachedProgram;
+    GLuint locationProgram;
+    float cachedValue[4];
 } ARBUniform;
 
 typedef struct ARBVariable {

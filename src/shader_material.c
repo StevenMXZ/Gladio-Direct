@@ -805,30 +805,41 @@ static const GLfloat* arbUniformValue(ARBProgram* program, ARBUniform* uniform) 
     return uniform->value;
 }
 
+static void uploadARBUniform(ShaderMaterial* material, ARBProgram* program, ARBVariable* variable,
+                             ARBUniform* uniform, uint8_t typeIdx, int arrayIndex) {
+    if (!uniform->locationLookedUp || uniform->locationProgram != material->program) {
+        char uniformName[64];
+        if (arrayIndex >= 0)
+            sprintf(uniformName, "%s%u[%d]", variable->name, typeIdx, arrayIndex);
+        else
+            sprintf(uniformName, "%s%u", variable->name, typeIdx);
+        uniform->location = glGetUniformLocation(material->program, uniformName);
+        uniform->locationProgram = material->program;
+        uniform->locationLookedUp = true;
+        uniform->cached = false;
+    }
+    if (uniform->location == -1) return;
+    const GLfloat* value = arbUniformValue(program, uniform);
+    if (!uniform->cached || uniform->cachedProgram != material->program ||
+        memcmp(uniform->cachedValue, value, 4 * sizeof(GLfloat)) != 0) {
+        glUniform4fv(uniform->location, 1, value);
+        memcpy(uniform->cachedValue, value, 4 * sizeof(GLfloat));
+        uniform->cachedProgram = material->program;
+        uniform->cached = true;
+    }
+}
+
 static void setARBProgramUniforms(ShaderMaterial* material, ARBProgram* program) {
     const uint8_t typeIdx = indexOfGLTarget(program->type);
 
     for (int i = 0, j; i < program->variables.size; i++) {
         ARBVariable* variable = program->variables.elements[i];
         if (variable->arraySize > 0) {
-            for (j = 0; j < variable->arraySize; j++) {
-                ARBUniform* uniform = variable->uniforms.elements[j];
-                if (uniform->location == -1) {
-                    char uniformName[64];
-                    sprintf(uniformName, "%s%u[%d]", variable->name, typeIdx, j);
-                    uniform->location = glGetUniformLocation(material->program, uniformName);
-                }
-                glUniform4fv(uniform->location, 1, arbUniformValue(program, uniform));
-            }
+            for (j = 0; j < variable->arraySize; j++)
+                uploadARBUniform(material, program, variable, variable->uniforms.elements[j], typeIdx, j);
         }
         else {
-            ARBUniform* uniform = variable->uniforms.elements[0];
-            if (uniform->location == -1) {
-                char uniformName[64];
-                sprintf(uniformName, "%s%u", variable->name, typeIdx);
-                uniform->location = glGetUniformLocation(material->program, uniformName);
-            }
-            glUniform4fv(uniform->location, 1, arbUniformValue(program, uniform));
+            uploadARBUniform(material, program, variable, variable->uniforms.elements[0], typeIdx, -1);
         }
     }
 }
@@ -850,7 +861,7 @@ static bool fixed_uniform_changed(ShaderMaterial* m, unsigned slot, const void* 
     m->fixedUniforms[slot].size=(uint8_t)size;return true;
 }
 void ShaderMaterial_updateUniforms(ShaderMaterial* material, GLRenderer* renderer, MaterialOptions* options) {
-    bool cache=!options->vertexProgram&&!options->fragmentProgram;
+    bool cache = true;
     if (options->transformVertex) {
         static const float identityMat[16] = IDENTITY_MATRIX;
         const float* mv = renderer->batchPreTransformed

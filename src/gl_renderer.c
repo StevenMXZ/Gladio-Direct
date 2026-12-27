@@ -964,7 +964,8 @@ bool GLRenderer_drawLegacyFast(GLRenderer *r, GLenum mode, GLint first, GLsizei 
         ARBProgram* vp=s->arbProgram[indexOfGLTarget(GL_VERTEX_PROGRAM_ARB)];
         if(!vp||!vp->material)return reject_legacy(r,GD_MATERIAL);
         memcpy(locations,vp->material->location.attributes,GENERIC_VERTEX_ARRAY_INDEX*sizeof(GLint));
-        r->fastConstantMask=0;
+        int colorLoc=locations[COLOR_ARRAY_INDEX];
+        if(colorLoc>=0&&colorLoc<32)r->fastConstantMask&=~(1u<<colorLoc);
     }else{
         ShaderMaterial* material=setCurrentMaterial(r,&options);
         if(!material)return reject_legacy(r,GD_MATERIAL);
